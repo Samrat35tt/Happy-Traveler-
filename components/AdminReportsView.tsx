@@ -108,11 +108,11 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
 
   // Popular destinations visits
   const destinationVisits = [
-    { name: "Orlando", count: "36.4K", height: "91%", color: "bg-[#0c8756]" },
-    { name: "Miami", count: "24.1K", height: "60%", color: "bg-[#22c55e]" },
-    { name: "New York", count: "18.9K", height: "47%", color: "bg-[#4ade80]" },
-    { name: "Las Vegas", count: "12.7K", height: "32%", color: "bg-[#86efac]" },
-    { name: "Los Angeles", count: "9.8K", height: "24.5%", color: "bg-[#bbf7d0]" },
+    { name: "Orlando", count: "36.4K", height: "91%", color: "bg-[#1B2544]" },
+    { name: "Miami", count: "24.1K", height: "60%", color: "bg-[#4B5F9B]" },
+    { name: "New York", count: "18.9K", height: "47%", color: "bg-[#6B7FB5]" },
+    { name: "Las Vegas", count: "12.7K", height: "32%", color: "bg-[#9DB0DE]" },
+    { name: "Los Angeles", count: "9.8K", height: "24.5%", color: "bg-[#C4D2EF]" },
   ];
 
   return (
@@ -138,7 +138,7 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
 
           <button
             onClick={() => onShowToast("Consolidated PDF & CSV report exported successfully!")}
-            className="flex items-center gap-2 bg-white border border-[#0c8756] text-[#0c8756] hover:bg-[#F5F3EF] px-3.5 py-2 rounded-xl text-xs font-semibold shadow-2xs transition-colors"
+            className="flex items-center gap-2 bg-white border border-[#4B5F9B] text-[#4B5F9B] hover:bg-[#ECF1F9] px-3.5 py-2 rounded-xl text-xs font-semibold shadow-2xs transition-colors"
           >
             <Download className="w-3.5 h-3.5 stroke-[2.2]" />
             <span>Export Report</span>
@@ -149,8 +149,8 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
       {/* 2. 5 KPI CARDS ROW (EXACT NUMBERS & BADGES) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
         {/* Total Hotels */}
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-[#edf8f0] text-[#0c8756] flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4 shadow-2xs flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
             <Bed className="w-5 h-5 stroke-[2]" />
           </div>
           <div>
@@ -158,13 +158,13 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
               8,420
             </div>
             <div className="text-[11.5px] text-gray-500 mt-0.5">Total Hotels</div>
-            <div className="text-[11px] font-semibold text-emerald-600 mt-0.5">↑ +4.8%</div>
+            <div className="text-[11px] font-semibold text-blue-600 mt-0.5">↑ +4.8%</div>
           </div>
         </div>
 
         {/* Total Users */}
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-[#edf8f0] text-[#0c8756] flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4 shadow-2xs flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
             <Users className="w-5 h-5 stroke-[2]" />
           </div>
           <div>
@@ -172,13 +172,13 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
               12,480
             </div>
             <div className="text-[11.5px] text-gray-500 mt-0.5">Total Users</div>
-            <div className="text-[11px] font-semibold text-emerald-600 mt-0.5">↑ +11.2%</div>
+            <div className="text-[11px] font-semibold text-blue-600 mt-0.5">↑ +11.2%</div>
           </div>
         </div>
 
         {/* Total Queries */}
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-[#edf8f0] text-[#0c8756] flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4 shadow-2xs flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
             <MessageSquare className="w-5 h-5 stroke-[2]" />
           </div>
           <div>
@@ -186,13 +186,13 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
               5,642
             </div>
             <div className="text-[11.5px] text-gray-500 mt-0.5">Total Queries</div>
-            <div className="text-[11px] font-semibold text-emerald-600 mt-0.5">↑ +18.6%</div>
+            <div className="text-[11px] font-semibold text-blue-600 mt-0.5">↑ +18.6%</div>
           </div>
         </div>
 
         {/* Trips Planned */}
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-[#fef2f2] text-[#ef4444] flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4 shadow-2xs flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
             <Calendar className="w-5 h-5 stroke-[2]" />
           </div>
           <div>
@@ -200,12 +200,12 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
               3,892
             </div>
             <div className="text-[11.5px] text-gray-500 mt-0.5">Trips Planned</div>
-            <div className="text-[11px] font-semibold text-emerald-600 mt-0.5">↑ +14.3%</div>
+            <div className="text-[11px] font-semibold text-blue-600 mt-0.5">↑ +14.3%</div>
           </div>
         </div>
 
         {/* Total Views */}
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4 shadow-2xs flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-[#f5f3ff] text-[#8b5cf6] flex items-center justify-center shrink-0">
             <Eye className="w-5 h-5 stroke-[2]" />
           </div>
@@ -214,7 +214,7 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
               1.2M
             </div>
             <div className="text-[11.5px] text-gray-500 mt-0.5">Total Views</div>
-            <div className="text-[11px] font-semibold text-emerald-600 mt-0.5">↑ +9.7%</div>
+            <div className="text-[11px] font-semibold text-blue-600 mt-0.5">↑ +9.7%</div>
           </div>
         </div>
       </div>
@@ -222,7 +222,7 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
       {/* 3. ROW 2: Hotel Preference (Top 5) | Queries by Area (Top 5) | Popular Destinations (Visits) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Hotel Preference (Top 5) (4 cols) */}
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-gray-200/80 p-4.5 shadow-2xs">
+        <div className="lg:col-span-4 bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs">
           <h2 className="text-xs sm:text-sm font-bold text-gray-900 mb-3.5">
             Hotel Preference (Top 5)
           </h2>
@@ -248,7 +248,7 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
                 <div className="flex-1 flex items-center gap-2">
                   <div className="flex-1 h-3.5 bg-gray-100 rounded-xs overflow-hidden">
                     <div
-                      className="h-full bg-[#0c8756] rounded-xs"
+                      className="h-full bg-[#4B5F9B] rounded-xs"
                       style={{
                         width: hotel.pctWidth,
                         opacity: 1 - (hotel.rank - 1) * 0.12,
@@ -265,7 +265,7 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
         </div>
 
         {/* Queries by Area (Top 5) (4 cols) */}
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-gray-200/80 p-4.5 shadow-2xs">
+        <div className="lg:col-span-4 bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs">
           <h2 className="text-xs sm:text-sm font-bold text-gray-900 mb-2">
             Queries by Area (Top 5)
           </h2>
@@ -279,7 +279,7 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
                   cy="18"
                   r="13"
                   fill="transparent"
-                  stroke="#0c8756"
+                  stroke="#1B2544"
                   strokeWidth="5"
                   strokeDasharray="32.6 67.4"
                   strokeDashoffset="0"
@@ -289,7 +289,7 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
                   cy="18"
                   r="13"
                   fill="transparent"
-                  stroke="#22c55e"
+                  stroke="#4B5F9B"
                   strokeWidth="5"
                   strokeDasharray="18.9 81.1"
                   strokeDashoffset="-32.6"
@@ -299,7 +299,7 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
                   cy="18"
                   r="13"
                   fill="transparent"
-                  stroke="#86efac"
+                  stroke="#6B7FB5"
                   strokeWidth="5"
                   strokeDasharray="12.4 87.6"
                   strokeDashoffset="-51.5"
@@ -309,7 +309,7 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
                   cy="18"
                   r="13"
                   fill="transparent"
-                  stroke="#facc15"
+                  stroke="#9DB0DE"
                   strokeWidth="5"
                   strokeDasharray="8.7 91.3"
                   strokeDashoffset="-63.9"
@@ -336,7 +336,7 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
             <div className="space-y-1.5 text-[11.5px] pr-2">
               <div className="flex items-center justify-between gap-3">
                 <span className="flex items-center gap-1.5 text-gray-700">
-                  <span className="w-2 h-2 rounded-full bg-[#0c8756]" />
+                  <span className="w-2 h-2 rounded-full bg-[#1B2544]" />
                   <span>Orlando, FL</span>
                 </span>
                 <span className="font-bold text-gray-900">32.6%</span>
@@ -344,7 +344,7 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
 
               <div className="flex items-center justify-between gap-3">
                 <span className="flex items-center gap-1.5 text-gray-700">
-                  <span className="w-2 h-2 rounded-full bg-[#22c55e]" />
+                  <span className="w-2 h-2 rounded-full bg-[#4B5F9B]" />
                   <span>Miami, FL</span>
                 </span>
                 <span className="font-bold text-gray-900">18.9%</span>
@@ -352,7 +352,7 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
 
               <div className="flex items-center justify-between gap-3">
                 <span className="flex items-center gap-1.5 text-gray-700">
-                  <span className="w-2 h-2 rounded-full bg-[#86efac]" />
+                  <span className="w-2 h-2 rounded-full bg-[#6B7FB5]" />
                   <span>Tampa, FL</span>
                 </span>
                 <span className="font-bold text-gray-900">12.4%</span>
@@ -360,7 +360,7 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
 
               <div className="flex items-center justify-between gap-3">
                 <span className="flex items-center gap-1.5 text-gray-700">
-                  <span className="w-2 h-2 rounded-full bg-[#facc15]" />
+                  <span className="w-2 h-2 rounded-full bg-[#9DB0DE]" />
                   <span>Kissimmee, FL</span>
                 </span>
                 <span className="font-bold text-gray-900">8.7%</span>
@@ -378,7 +378,7 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
         </div>
 
         {/* Popular Destinations (Visits) (4 cols) */}
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-gray-200/80 p-4.5 shadow-2xs flex flex-col justify-between">
+        <div className="lg:col-span-4 bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex flex-col justify-between">
           <h2 className="text-xs sm:text-sm font-bold text-gray-900 mb-2">
             Popular Destinations (Visits)
           </h2>
@@ -415,7 +415,7 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
       {/* 4. ROW 3: Query Trends (Line Chart) | Top Hotels by Queries (Table) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Query Trends (7 cols) */}
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-gray-200/80 p-4.5 shadow-2xs">
+        <div className="lg:col-span-7 bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-xs sm:text-sm font-bold text-gray-900">
               Query Trends
@@ -432,8 +432,8 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
             <svg viewBox="0 0 520 160" className="w-full h-full overflow-visible">
               <defs>
                 <linearGradient id="queryGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#10b981" stopOpacity="0.28" />
-                  <stop offset="100%" stopColor="#10b981" stopOpacity="0.0" />
+                  <stop offset="0%" stopColor="#4B5F9B" stopOpacity="0.28" />
+                  <stop offset="100%" stopColor="#4B5F9B" stopOpacity="0.0" />
                 </linearGradient>
               </defs>
 
@@ -457,18 +457,18 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
                 fill="url(#queryGradient)"
               />
 
-              {/* Green Line */}
+              {/* Blue Line */}
               <path
                 d="M 35 140 Q 60 115, 80 120 T 130 95 T 180 115 T 230 110 T 280 90 T 320 28 T 370 78 T 420 95 T 470 85 T 510 98"
                 fill="none"
-                stroke="#059669"
+                stroke="#4B5F9B"
                 strokeWidth="2.2"
                 strokeLinecap="round"
               />
 
               {/* Peak Tooltip Line & Pin on Oct 21 */}
-              <line x1="320" y1="28" x2="320" y2="145" stroke="#10b981" strokeDasharray="2 2" />
-              <circle cx="320" cy="28" r="4.5" fill="#059669" stroke="#ffffff" strokeWidth="2" />
+              <line x1="320" y1="28" x2="320" y2="145" stroke="#4B5F9B" strokeDasharray="2 2" />
+              <circle cx="320" cy="28" r="4.5" fill="#4B5F9B" stroke="#ffffff" strokeWidth="2" />
             </svg>
 
             {/* Peak Tooltip popup matching screenshot */}
@@ -492,7 +492,7 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
         </div>
 
         {/* Top Hotels by Queries Table (5 cols) */}
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-gray-200/80 p-4.5 shadow-2xs">
+        <div className="lg:col-span-5 bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs">
           <h2 className="text-xs sm:text-sm font-bold text-gray-900 mb-2.5">
             Top Hotels by Queries
           </h2>
@@ -536,16 +536,16 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
       </div>
 
       {/* 5. ROW 4: Key Insights Banner (EXACT MATCH TO BOTTOM BANNER IN SCREENSHOT) */}
-      <div className="bg-white rounded-2xl border border-gray-200/80 p-3.5 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="bg-white rounded-2xl border border-[#d4deec] p-3.5 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         {/* Left Label */}
-        <div className="flex items-center gap-1.5 text-[#0c8756] font-bold text-xs shrink-0">
+        <div className="flex items-center gap-1.5 text-[#4B5F9B] font-bold text-xs shrink-0">
           <span>✦</span>
           <span>Key Insights</span>
         </div>
 
         {/* Insight 1: Hotel */}
         <div className="flex items-center gap-2 text-xs">
-          <div className="w-7 h-7 rounded-lg bg-[#edf8f0] text-[#0c8756] flex items-center justify-center shrink-0">
+          <div className="w-7 h-7 rounded-lg bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
             <Bed className="w-4 h-4" />
           </div>
           <div>
@@ -556,7 +556,7 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
 
         {/* Insight 2: Destination */}
         <div className="flex items-center gap-2 text-xs">
-          <div className="w-7 h-7 rounded-lg bg-[#edf8f0] text-[#0c8756] flex items-center justify-center shrink-0">
+          <div className="w-7 h-7 rounded-lg bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
             <MapPin className="w-4 h-4" />
           </div>
           <div>
@@ -567,7 +567,7 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
 
         {/* Insight 3: Trend */}
         <div className="flex items-center gap-2 text-xs">
-          <div className="w-7 h-7 rounded-lg bg-[#edf8f0] text-[#0c8756] flex items-center justify-center shrink-0">
+          <div className="w-7 h-7 rounded-lg bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
             <TrendingUp className="w-4 h-4" />
           </div>
           <div>

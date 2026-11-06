@@ -94,10 +94,10 @@ function AcceptInviteContent() {
       )}
 
       {success ? (
-        <div className="p-6 bg-emerald-50 border border-emerald-200 rounded-2xl text-center">
-          <CheckCircle className="w-10 h-10 text-emerald-600 mx-auto mb-2" />
-          <h3 className="text-sm font-bold text-emerald-800">Account Activated!</h3>
-          <p className="text-xs text-emerald-700 mt-1">
+        <div className="p-6 bg-[#ECF1F9] border border-[#d4deec] rounded-2xl text-center">
+          <CheckCircle className="w-10 h-10 text-[#4B5F9B] mx-auto mb-2" />
+          <h3 className="text-sm font-bold text-[#4B5F9B]">Account Activated!</h3>
+          <p className="text-xs text-[#4B5F9B]/80 mt-1">
             Redirecting you directly to the Admin Portal...
           </p>
         </div>

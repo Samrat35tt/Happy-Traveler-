@@ -145,7 +145,7 @@ export function AdminUsersManagement() {
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-6 right-6 z-50 bg-[#0c8756] text-white px-4.5 py-3 rounded-2xl shadow-xl text-sm font-semibold animate-in fade-in slide-in-from-top-2">
+        <div className="fixed top-6 right-6 z-50 bg-[#4B5F9B] text-white px-4.5 py-3 rounded-2xl shadow-xl text-sm font-semibold animate-in fade-in slide-in-from-top-2">
           {toastMessage}
         </div>
       )}
@@ -163,8 +163,8 @@ export function AdminUsersManagement() {
       {/* 2. 5 KPI METRIC CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {/* Total Users */}
-        <div className="bg-white rounded-3xl border border-gray-200/90 p-4.5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-2xl bg-[#edf8f0] text-[#0c8756] flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-2xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
             <Users className="w-5 h-5" />
           </div>
           <div>
@@ -176,8 +176,8 @@ export function AdminUsersManagement() {
         </div>
 
         {/* Active Users */}
-        <div className="bg-white rounded-3xl border border-gray-200/90 p-4.5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-2xl bg-[#edf8f0] text-[#0c8756] flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
             <CheckCircle2 className="w-5 h-5" />
           </div>
           <div>
@@ -189,7 +189,7 @@ export function AdminUsersManagement() {
         </div>
 
         {/* Suspended */}
-        <div className="bg-white rounded-3xl border border-gray-200/90 p-4.5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex items-center gap-3.5">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
             <PauseCircle className="w-5 h-5" />
           </div>
@@ -202,7 +202,7 @@ export function AdminUsersManagement() {
         </div>
 
         {/* Removed */}
-        <div className="bg-white rounded-3xl border border-gray-200/90 p-4.5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex items-center gap-3.5">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5">
           <div className="w-10 h-10 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
             <Trash2 className="w-5 h-5" />
           </div>
@@ -215,8 +215,8 @@ export function AdminUsersManagement() {
         </div>
 
         {/* New (Last 30 Days) */}
-        <div className="bg-white rounded-3xl border border-gray-200/90 p-4.5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-2xl bg-[#f5edfd] text-[#8b5cf6] flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5">
+          <div className="w-10 h-10 rounded-2xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
             <UserPlus className="w-5 h-5" />
           </div>
           <div>
@@ -229,7 +229,7 @@ export function AdminUsersManagement() {
       </div>
 
       {/* 3. FILTER & SEARCH CONTROLS BAR */}
-      <div className="bg-white rounded-2xl border border-gray-200/90 p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white rounded-2xl border border-[#d4deec] p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         {/* Search */}
         <div className="relative w-full sm:w-72">
           <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -238,7 +238,7 @@ export function AdminUsersManagement() {
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search by name, email, or phone..."
-            className="w-full pl-9 pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 placeholder-gray-400 outline-none focus:border-[#0c8756] focus:bg-white transition-all"
+            className="w-full pl-9 pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:bg-white transition-all"
           />
         </div>
 
@@ -250,7 +250,7 @@ export function AdminUsersManagement() {
             <select
               value={userTypeFilter}
               onChange={(e) => setUserTypeFilter(e.target.value)}
-              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#0c8756]"
+              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#4B5F9B]"
             >
               <option>All Users</option>
               <option>Traveler</option>
@@ -264,7 +264,7 @@ export function AdminUsersManagement() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#0c8756]"
+              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#4B5F9B]"
             >
               <option>All Status</option>
               <option>Active</option>
@@ -279,7 +279,7 @@ export function AdminUsersManagement() {
             <select
               value={joinedFilter}
               onChange={(e) => setJoinedFilter(e.target.value)}
-              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#0c8756]"
+              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#4B5F9B]"
             >
               <option>All Time</option>
               <option>Last 30 Days</option>
@@ -290,7 +290,7 @@ export function AdminUsersManagement() {
           {/* + Add User Button */}
           <button
             onClick={() => setIsAddUserModalOpen(true)}
-            className="flex items-center gap-1.5 rounded-xl bg-[#0c8756] hover:bg-[#096a43] active:scale-95 transition-all text-white font-semibold text-xs px-3.5 py-2 shadow-sm whitespace-nowrap ml-1"
+            className="flex items-center gap-1.5 rounded-xl bg-[#4B5F9B] hover:bg-[#3d4e80] active:scale-95 transition-all text-white font-semibold text-xs px-3.5 py-2 shadow-sm whitespace-nowrap ml-1"
           >
             <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
             <span>Add User</span>
@@ -299,9 +299,9 @@ export function AdminUsersManagement() {
       </div>
 
       {/* 4. USERS DATA TABLE */}
-      <div className="bg-white rounded-3xl border border-gray-200/90 shadow-[0_1px_3px_rgba(0,0,0,0.03)] overflow-hidden">
+      <div className="bg-white rounded-2xl border border-[#d4deec] shadow-2xs overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-left text-xs min-w-[750px]">
             <thead>
               <tr className="bg-gray-50/70 border-b border-gray-200 text-gray-600 font-semibold">
                 <th className="py-3 px-4 w-10">
@@ -309,7 +309,7 @@ export function AdminUsersManagement() {
                     type="checkbox"
                     checked={selectedRows.length === usersList.length}
                     onChange={toggleSelectAll}
-                    className="rounded border-gray-300 text-[#0c8756] focus:ring-[#0c8756] cursor-pointer"
+                    className="rounded border-gray-300 text-[#4B5F9B] focus:ring-[#4B5F9B] cursor-pointer"
                   />
                 </th>
                 <th className="py-3 px-3">User</th>
@@ -328,8 +328,8 @@ export function AdminUsersManagement() {
                 return (
                   <tr
                     key={user.id}
-                    className={`hover:bg-[#fbfdfb] transition-colors ${
-                      isChecked ? "bg-[#edf8f0]/40" : ""
+                    className={`hover:bg-[#ECF1F9]/30 transition-colors ${
+                      isChecked ? "bg-[#ECF1F9]/60" : ""
                     }`}
                   >
                     {/* Checkbox */}
@@ -338,7 +338,7 @@ export function AdminUsersManagement() {
                         type="checkbox"
                         checked={isChecked}
                         onChange={() => toggleSelectRow(user.id)}
-                        className="rounded border-gray-300 text-[#0c8756] focus:ring-[#0c8756] cursor-pointer"
+                        className="rounded border-gray-300 text-[#4B5F9B] focus:ring-[#4B5F9B] cursor-pointer"
                       />
                     </td>
 
@@ -368,7 +368,7 @@ export function AdminUsersManagement() {
                           Travel Agent
                         </span>
                       ) : (
-                        <span className="bg-[#edf8f0] text-[#0a7042] font-semibold text-[11px] px-2.5 py-0.5 rounded-full whitespace-nowrap">
+                        <span className="bg-[#ECF1F9] text-[#4B5F9B] font-semibold text-[11px] px-2.5 py-0.5 rounded-full whitespace-nowrap">
                           Traveler
                         </span>
                       )}
@@ -392,8 +392,8 @@ export function AdminUsersManagement() {
                     {/* Status Pill */}
                     <td className="py-3 px-3 whitespace-nowrap">
                       {user.status === "Active" ? (
-                        <span className="inline-flex items-center gap-1.5 bg-[#e7f5eb] text-emerald-800 font-semibold text-[11px] px-2.5 py-0.5 rounded-full">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#10b981]" />
+                        <span className="inline-flex items-center gap-1.5 bg-blue-50 text-blue-700 font-semibold text-[11px] px-2.5 py-0.5 rounded-full">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#4B5F9B]" />
                           <span>Active</span>
                         </span>
                       ) : user.status === "Suspended" ? (
@@ -426,7 +426,7 @@ export function AdminUsersManagement() {
                           <button
                             onClick={() => handleToggleStatus(user.id)}
                             title="Activate User"
-                            className="w-6.5 h-6.5 rounded-lg border border-gray-200 hover:bg-emerald-50 text-emerald-600 flex items-center justify-center transition-colors"
+                            className="w-6.5 h-6.5 rounded-lg border border-gray-200 hover:bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center transition-colors"
                           >
                             <Play className="w-3.5 h-3.5" />
                           </button>
@@ -488,7 +488,7 @@ export function AdminUsersManagement() {
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
 
-            <button className="w-7 h-7 rounded-lg bg-[#0c8756] text-white font-bold flex items-center justify-center shadow-xs">
+            <button className="w-7 h-7 rounded-lg bg-[#4B5F9B] text-white font-bold flex items-center justify-center shadow-xs">
               1
             </button>
             <button className="w-7 h-7 rounded-lg hover:bg-gray-100 text-gray-700 font-semibold flex items-center justify-center">
@@ -505,7 +505,7 @@ export function AdminUsersManagement() {
             </button>
             <span className="px-1 text-gray-400">...</span>
             <button className="w-8 h-7 rounded-lg hover:bg-gray-100 text-gray-700 font-semibold flex items-center justify-center">
-              1,560
+              {Math.max(1, Math.ceil(filteredUsers.length / 5))}
             </button>
 
             <button className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600">
@@ -521,7 +521,7 @@ export function AdminUsersManagement() {
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95 duration-200">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <div className="flex items-center gap-2 text-gray-900 font-bold text-base">
-                <UserPlus className="w-5 h-5 text-[#0c8756]" />
+                <UserPlus className="w-5 h-5 text-[#4B5F9B]" />
                 <span>Add / Invite User Account</span>
               </div>
               <button
@@ -538,7 +538,7 @@ export function AdminUsersManagement() {
                 <input
                   type="text"
                   placeholder="e.g. Rachel Green"
-                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0c8756]"
+                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#4B5F9B]"
                 />
               </div>
 
@@ -547,13 +547,13 @@ export function AdminUsersManagement() {
                 <input
                   type="email"
                   placeholder="rachel@example.com"
-                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0c8756]"
+                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#4B5F9B]"
                 />
               </div>
 
               <div>
                 <label className="font-semibold text-gray-700 block mb-1">Account Role & Access</label>
-                <select className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none cursor-pointer focus:border-[#0c8756] bg-white">
+                <select className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none cursor-pointer focus:border-[#4B5F9B] bg-white">
                   <option>Traveler (Standard User)</option>
                   <option>Travel Agent (Verified)</option>
                   <option>Hotel Partner (Listing Manager)</option>
@@ -573,7 +573,7 @@ export function AdminUsersManagement() {
                   setIsAddUserModalOpen(false);
                   showToast("Invitation email sent successfully!");
                 }}
-                className="px-4.5 py-2 bg-[#0c8756] text-white rounded-xl text-xs font-semibold hover:bg-[#096a43]"
+                className="px-4.5 py-2 bg-[#4B5F9B] text-white rounded-xl text-xs font-semibold hover:bg-[#3d4e80]"
               >
                 Create Account
               </button>

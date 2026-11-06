@@ -135,7 +135,7 @@ export function AdminHotelsView({
         <div className="flex items-center gap-3 self-start sm:self-auto">
           <button
             onClick={onAddNewHotel}
-            className="flex items-center gap-2 rounded-xl bg-[#0c8756] hover:bg-[#096a43] active:scale-95 transition-all text-white font-semibold text-xs sm:text-sm px-4 py-2.5 shadow-sm whitespace-nowrap"
+            className="flex items-center gap-2 rounded-xl bg-[#4B5F9B] hover:bg-[#3d4e80] active:scale-95 transition-all text-white font-semibold text-xs sm:text-sm px-4 py-2.5 shadow-sm whitespace-nowrap"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
             <span>Add New Hotel</span>
@@ -143,7 +143,7 @@ export function AdminHotelsView({
 
           <button
             onClick={onUploadCsv}
-            className="flex items-center gap-2 rounded-xl border border-[#0c8756] bg-white text-[#0c8756] hover:bg-[#edf8f0] active:scale-95 transition-all font-semibold text-xs sm:text-sm px-4 py-2.5 shadow-2xs whitespace-nowrap"
+            className="flex items-center gap-2 rounded-xl border border-[#4B5F9B] bg-white text-[#4B5F9B] hover:bg-[#ECF1F9] active:scale-95 transition-all font-semibold text-xs sm:text-sm px-4 py-2.5 shadow-2xs whitespace-nowrap"
           >
             <Upload className="w-4 h-4 stroke-[2.2]" />
             <span>Upload CSV</span>
@@ -154,8 +154,8 @@ export function AdminHotelsView({
       {/* 2. TOP 4 METRIC KPI CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: Total Hotels */}
-        <div className="bg-white rounded-3xl border border-gray-200/90 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex items-center gap-4">
-          <div className="w-11 h-11 rounded-2xl bg-[#edf8f0] text-[#0c8756] flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex items-center gap-4">
+          <div className="w-11 h-11 rounded-2xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
             <Bed className="w-5.5 h-5.5" />
           </div>
           <div>
@@ -167,8 +167,8 @@ export function AdminHotelsView({
         </div>
 
         {/* Card 2: Active */}
-        <div className="bg-white rounded-3xl border border-gray-200/90 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex items-center gap-4">
-          <div className="w-11 h-11 rounded-2xl bg-[#edf8f0] text-[#0c8756] flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex items-center gap-4">
+          <div className="w-11 h-11 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
             <Building2 className="w-5.5 h-5.5" />
           </div>
           <div>
@@ -180,7 +180,7 @@ export function AdminHotelsView({
         </div>
 
         {/* Card 3: Inactive */}
-        <div className="bg-white rounded-3xl border border-gray-200/90 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex items-center gap-4">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex items-center gap-4">
           <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
             <PauseCircle className="w-5.5 h-5.5" />
           </div>
@@ -193,7 +193,7 @@ export function AdminHotelsView({
         </div>
 
         {/* Card 4: Archived */}
-        <div className="bg-white rounded-3xl border border-gray-200/90 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex items-center gap-4">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex items-center gap-4">
           <div className="w-11 h-11 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
             <Trash2 className="w-5.5 h-5.5" />
           </div>
@@ -207,7 +207,7 @@ export function AdminHotelsView({
       </div>
 
       {/* 3. FILTER & SEARCH CONTROLS BAR */}
-      <div className="bg-white rounded-2xl border border-gray-200/90 p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+      <div className="bg-white rounded-2xl border border-[#d4deec] p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         {/* Search by Name */}
         <div className="relative w-full sm:w-64">
           <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -216,7 +216,7 @@ export function AdminHotelsView({
             value={searchName}
             onChange={(e) => setSearchName(e.target.value)}
             placeholder="Search hotels by name..."
-            className="w-full pl-9 pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 placeholder-gray-400 outline-none focus:border-[#0c8756] focus:bg-white transition-all"
+            className="w-full pl-9 pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:bg-white transition-all"
           />
         </div>
 
@@ -228,7 +228,7 @@ export function AdminHotelsView({
             <select
               value={selectedDestination}
               onChange={(e) => setSelectedDestination(e.target.value)}
-              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#0c8756]"
+              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#4B5F9B]"
             >
               <option>All Destinations</option>
               <option>Orlando, FL</option>
@@ -243,7 +243,7 @@ export function AdminHotelsView({
             <select
               value={selectedCategory}
               onChange={(e) => setSelectedCategory(e.target.value)}
-              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#0c8756]"
+              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#4B5F9B]"
             >
               <option>All Categories</option>
               <option>Resort</option>
@@ -257,7 +257,7 @@ export function AdminHotelsView({
             <select
               value={selectedStatus}
               onChange={(e) => setSelectedStatus(e.target.value)}
-              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#0c8756]"
+              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#4B5F9B]"
             >
               <option>All Status</option>
               <option>Active</option>
@@ -271,7 +271,7 @@ export function AdminHotelsView({
             <select
               value={selectedSort}
               onChange={(e) => setSelectedSort(e.target.value)}
-              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#0c8756]"
+              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#4B5F9B]"
             >
               <option>Most Queries</option>
               <option>Highest Rating</option>
@@ -282,9 +282,9 @@ export function AdminHotelsView({
       </div>
 
       {/* 4. HOTELS DATA TABLE */}
-      <div className="bg-white rounded-3xl border border-gray-200/90 shadow-[0_1px_3px_rgba(0,0,0,0.03)] overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+      <div className="bg-white rounded-2xl border border-[#d4deec] shadow-2xs overflow-hidden">
+        <div className="overflow-x-auto min-w-full">
+          <table className="w-full text-left text-xs min-w-[800px]">
             <thead>
               <tr className="bg-gray-50/70 border-b border-gray-200 text-gray-600 font-semibold">
                 <th className="py-3 px-4 w-10">
@@ -292,7 +292,7 @@ export function AdminHotelsView({
                     type="checkbox"
                     checked={selectedRows.length === hotelsList.length}
                     onChange={toggleSelectAll}
-                    className="rounded border-gray-300 text-[#0c8756] focus:ring-[#0c8756] cursor-pointer"
+                    className="rounded border-gray-300 text-[#4B5F9B] focus:ring-[#4B5F9B] cursor-pointer"
                   />
                 </th>
                 <th className="py-3 px-3">Hotel Details</th>
@@ -311,8 +311,8 @@ export function AdminHotelsView({
                 return (
                   <tr
                     key={hotel.id}
-                    className={`hover:bg-[#fbfdfb] transition-colors ${
-                      isChecked ? "bg-[#edf8f0]/40" : ""
+                    className={`hover:bg-[#ECF1F9]/30 transition-colors ${
+                      isChecked ? "bg-[#ECF1F9]/60" : ""
                     }`}
                   >
                     {/* Checkbox */}
@@ -321,7 +321,7 @@ export function AdminHotelsView({
                         type="checkbox"
                         checked={isChecked}
                         onChange={() => toggleSelectRow(hotel.id)}
-                        className="rounded border-gray-300 text-[#0c8756] focus:ring-[#0c8756] cursor-pointer"
+                        className="rounded border-gray-300 text-[#4B5F9B] focus:ring-[#4B5F9B] cursor-pointer"
                       />
                     </td>
 
@@ -352,7 +352,7 @@ export function AdminHotelsView({
 
                     {/* Category Pill */}
                     <td className="py-3.5 px-3">
-                      <span className="bg-[#edf8f0] text-[#0a7042] font-semibold text-[11px] px-2.5 py-0.5 rounded-full">
+                      <span className="bg-[#ECF1F9] text-[#4B5F9B] font-semibold text-[11px] px-2.5 py-0.5 rounded-full">
                         {hotel.category}
                       </span>
                     </td>
@@ -381,8 +381,8 @@ export function AdminHotelsView({
                     {/* Status Badge */}
                     <td className="py-3.5 px-3 whitespace-nowrap">
                       {hotel.status === "Active" ? (
-                        <span className="inline-flex items-center gap-1.5 bg-[#e7f5eb] text-emerald-800 font-semibold text-[11px] px-2.5 py-0.5 rounded-full">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#10b981]" />
+                        <span className="inline-flex items-center gap-1.5 bg-blue-50 text-blue-700 font-semibold text-[11px] px-2.5 py-0.5 rounded-full">
+                          <span className="w-1.5 h-1.5 rounded-full bg-[#4B5F9B]" />
                           <span>Active</span>
                         </span>
                       ) : (
@@ -440,7 +440,7 @@ export function AdminHotelsView({
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
 
-            <button className="w-7 h-7 rounded-lg bg-[#0c8756] text-white font-bold flex items-center justify-center shadow-xs">
+            <button className="w-7 h-7 rounded-lg bg-[#4B5F9B] text-white font-bold flex items-center justify-center shadow-xs">
               1
             </button>
             <button className="w-7 h-7 rounded-lg hover:bg-gray-100 text-gray-700 font-semibold flex items-center justify-center">
@@ -451,7 +451,7 @@ export function AdminHotelsView({
             </button>
             <span className="px-1 text-gray-400">...</span>
             <button className="w-8 h-7 rounded-lg hover:bg-gray-100 text-gray-700 font-semibold flex items-center justify-center">
-              1,684
+              {Math.max(1, Math.ceil(filteredHotels.length / 5))}
             </button>
 
             <button

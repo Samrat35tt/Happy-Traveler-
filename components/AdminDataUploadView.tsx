@@ -47,11 +47,11 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
       id: 1,
       fileName: "hotels_orlando.csv",
       type: "Hotels",
-      typeColor: "bg-[#e2f3e8] text-[#0c8756]",
+      typeColor: "bg-[#ECF1F9] text-[#4B5F9B]",
       records: "3,200",
       status: "Completed",
-      statusBadge: "bg-[#edf8f0] text-[#0c8756]",
-      statusDot: "bg-[#0c8756]",
+      statusBadge: "bg-[#ECF1F9] text-[#4B5F9B]",
+      statusDot: "bg-[#4B5F9B]",
       uploadedBy: "Admin",
       dateTime: "Nov 6, 2026, 10:24 AM",
     },
@@ -59,11 +59,11 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
       id: 2,
       fileName: "hotels_miami.csv",
       type: "Hotels",
-      typeColor: "bg-[#e2f3e8] text-[#0c8756]",
+      typeColor: "bg-[#ECF1F9] text-[#4B5F9B]",
       records: "2,480",
       status: "Completed",
-      statusBadge: "bg-[#edf8f0] text-[#0c8756]",
-      statusDot: "bg-[#0c8756]",
+      statusBadge: "bg-[#ECF1F9] text-[#4B5F9B]",
+      statusDot: "bg-[#4B5F9B]",
       uploadedBy: "Admin",
       dateTime: "Nov 4, 2026, 4:10 PM",
     },
@@ -74,8 +74,8 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
       typeColor: "bg-[#f3e8ff] text-[#7e22ce]",
       records: "120",
       status: "Completed",
-      statusBadge: "bg-[#edf8f0] text-[#0c8756]",
-      statusDot: "bg-[#0c8756]",
+      statusBadge: "bg-[#ECF1F9] text-[#4B5F9B]",
+      statusDot: "bg-[#4B5F9B]",
       uploadedBy: "Admin",
       dateTime: "Nov 2, 2026, 11:32 AM",
     },
@@ -83,7 +83,7 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
       id: 4,
       fileName: "hotels_update.csv",
       type: "Hotels",
-      typeColor: "bg-[#e2f3e8] text-[#0c8756]",
+      typeColor: "bg-[#ECF1F9] text-[#4B5F9B]",
       records: "980",
       status: "Updated",
       statusBadge: "bg-[#fef3c7] text-[#92400e]",
@@ -95,7 +95,7 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
       id: 5,
       fileName: "hotels_bulk.csv",
       type: "Hotels",
-      typeColor: "bg-[#e2f3e8] text-[#0c8756]",
+      typeColor: "bg-[#ECF1F9] text-[#4B5F9B]",
       records: "40",
       status: "Failed",
       statusBadge: "bg-[#fee2e2] text-[#b91c1c]",
@@ -131,11 +131,11 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
               id: recentUploads.length + 1,
               fileName: file.name,
               type: activeCategory,
-              typeColor: "bg-[#e2f3e8] text-[#0c8756]",
+              typeColor: "bg-[#ECF1F9] text-[#4B5F9B]",
               records: String(json.count || "1,520"),
               status: "Completed",
-              statusBadge: "bg-[#edf8f0] text-[#0c8756]",
-              statusDot: "bg-[#0c8756]",
+              statusBadge: "bg-[#ECF1F9] text-[#4B5F9B]",
+              statusDot: "bg-[#4B5F9B]",
               uploadedBy: "Admin",
               dateTime: "Just now",
             };
@@ -175,7 +175,7 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
           onClick={() => setActiveCategory("Hotels")}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
             activeCategory === "Hotels"
-              ? "bg-[#0c8756] text-white shadow-2xs"
+              ? "bg-[#4B5F9B] text-white shadow-2xs"
               : "bg-white border border-[#d4deec] text-[#4B5F9B] hover:bg-[#F5F3EF]"
           }`}
         >
@@ -187,7 +187,7 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
           onClick={() => setActiveCategory("Destinations")}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
             activeCategory === "Destinations"
-              ? "bg-[#0c8756] text-white shadow-2xs"
+              ? "bg-[#4B5F9B] text-white shadow-2xs"
               : "bg-white border border-[#d4deec] text-[#4B5F9B] hover:bg-[#F5F3EF]"
           }`}
         >
@@ -199,7 +199,7 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
           onClick={() => setActiveCategory("Amenities")}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
             activeCategory === "Amenities"
-              ? "bg-[#0c8756] text-white shadow-2xs"
+              ? "bg-[#4B5F9B] text-white shadow-2xs"
               : "bg-white border border-[#d4deec] text-[#4B5F9B] hover:bg-[#F5F3EF]"
           }`}
         >
@@ -211,7 +211,7 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
           onClick={() => setActiveCategory("Hotel Images")}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
             activeCategory === "Hotel Images"
-              ? "bg-[#0c8756] text-white shadow-2xs"
+              ? "bg-[#4B5F9B] text-white shadow-2xs"
               : "bg-white border border-[#d4deec] text-[#4B5F9B] hover:bg-[#F5F3EF]"
           }`}
         >
@@ -223,7 +223,7 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
           onClick={() => setActiveCategory("Others")}
           className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
             activeCategory === "Others"
-              ? "bg-[#0c8756] text-white shadow-2xs"
+              ? "bg-[#4B5F9B] text-white shadow-2xs"
               : "bg-white border border-[#d4deec] text-[#4B5F9B] hover:bg-[#F5F3EF]"
           }`}
         >
@@ -235,9 +235,9 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
       {/* 3. ROW 1: Upload Box (Left) & CSV Guidelines (Right) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left: Drag and Drop Upload Card (8 cols) */}
-        <div className="lg:col-span-8 bg-white rounded-2xl border border-dashed border-[#86efac] bg-[#f9fdfa] p-8 text-center flex flex-col items-center justify-center min-h-[220px]">
+        <div className="lg:col-span-8 bg-white rounded-2xl border-2 border-dashed border-[#d4deec] bg-[#ECF1F9]/30 p-8 text-center flex flex-col items-center justify-center min-h-[220px]">
           {/* Cloud Icon */}
-          <div className="w-12 h-12 rounded-full bg-[#edf8f0] text-[#0c8756] flex items-center justify-center mb-2">
+          <div className="w-12 h-12 rounded-full bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center mb-2">
             <UploadCloud className="w-7 h-7 stroke-[1.8]" />
           </div>
 
@@ -258,7 +258,7 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
           />
           <label
             htmlFor="csv-file-upload-input"
-            className={`mt-4 inline-flex items-center gap-2 bg-[#0c8756] hover:bg-[#096a43] text-white text-xs font-bold px-4.5 py-2.5 rounded-xl cursor-pointer shadow-xs transition-colors ${
+            className={`mt-4 inline-flex items-center gap-2 bg-[#4B5F9B] hover:bg-[#3d4e80] text-white text-xs font-bold px-4.5 py-2.5 rounded-xl cursor-pointer shadow-xs transition-colors ${
               isProcessing ? "opacity-60 pointer-events-none" : ""
             }`}
           >
@@ -272,28 +272,28 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
         </div>
 
         {/* Right: CSV Guidelines Card (4 cols) */}
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-gray-200/80 p-5 shadow-2xs flex flex-col justify-between">
+        <div className="lg:col-span-4 bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex flex-col justify-between">
           <div>
             <div className="flex items-center gap-2 mb-3 text-xs sm:text-sm font-bold text-gray-900">
-              <FileSpreadsheet className="w-4.5 h-4.5 text-[#0c8756]" />
+              <FileSpreadsheet className="w-4.5 h-4.5 text-[#4B5F9B]" />
               <span>CSV Guidelines</span>
             </div>
 
             <ul className="space-y-2 text-xs text-gray-600">
               <li className="flex items-start gap-2">
-                <span className="text-[#0c8756] font-bold text-xs">✔</span>
+                <span className="text-[#4B5F9B] font-bold text-xs">✔</span>
                 <span>Use a CSV file with hotel details (e.g., name, location, price, rating, etc.).</span>
               </li>
               <li className="flex items-start gap-2">
-                <span className="text-[#0c8756] font-bold text-xs">✔</span>
+                <span className="text-[#4B5F9B] font-bold text-xs">✔</span>
                 <span>Keep column headers as per the template.</span>
               </li>
               <li className="flex items-start gap-2">
-                <span className="text-[#0c8756] font-bold text-xs">✔</span>
+                <span className="text-[#4B5F9B] font-bold text-xs">✔</span>
                 <span>Use UTF-8 encoding for best compatibility.</span>
               </li>
               <li className="flex items-start gap-2">
-                <span className="text-[#0c8756] font-bold text-xs">✔</span>
+                <span className="text-[#4B5F9B] font-bold text-xs">✔</span>
                 <span>Maximum 50,000 rows per upload.</span>
               </li>
             </ul>
@@ -301,7 +301,7 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
 
           <button
             onClick={() => onShowToast("Downloading Sample CSV Template...")}
-            className="mt-4 flex items-center justify-center gap-2 w-full bg-white border border-[#0c8756] text-[#0c8756] hover:bg-[#edf8f0] py-2 rounded-xl text-xs font-semibold shadow-2xs transition-colors"
+            className="mt-4 flex items-center justify-center gap-2 w-full bg-white border border-[#4B5F9B] text-[#4B5F9B] hover:bg-[#ECF1F9] py-2 rounded-xl text-xs font-semibold shadow-2xs transition-colors"
           >
             <Download className="w-3.5 h-3.5 stroke-[2.2]" />
             <span>Download Sample CSV Template</span>
@@ -312,8 +312,8 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
       {/* 4. ROW 2: 5 SUMMARY KPI CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
         {/* Total Hotels */}
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-[#edf8f0] text-[#0c8756] flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4 shadow-2xs flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
             <Bed className="w-5 h-5 stroke-[2]" />
           </div>
           <div>
@@ -325,8 +325,8 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
         </div>
 
         {/* Upload Batches */}
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-[#edf8f0] text-[#0c8756] flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4 shadow-2xs flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
             <Upload className="w-5 h-5 stroke-[2]" />
           </div>
           <div>
@@ -338,8 +338,8 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
         </div>
 
         {/* Successfully Added */}
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-[#edf8f0] text-[#0c8756] flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4 shadow-2xs flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
             <CheckCircle2 className="w-5 h-5 stroke-[2]" />
           </div>
           <div>
@@ -351,7 +351,7 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
         </div>
 
         {/* Updated */}
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4 shadow-2xs flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-[#fef3c7] text-[#d97706] flex items-center justify-center shrink-0">
             <AlertTriangle className="w-5 h-5 stroke-[2]" />
           </div>
@@ -364,7 +364,7 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
         </div>
 
         {/* Failed / Skipped */}
-        <div className="bg-white rounded-2xl border border-gray-200/80 p-4 shadow-2xs flex items-center gap-3">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4 shadow-2xs flex items-center gap-3">
           <div className="w-10 h-10 rounded-2xl bg-[#fee2e2] text-[#ef4444] flex items-center justify-center shrink-0">
             <X className="w-5 h-5 stroke-[2.2]" />
           </div>
@@ -380,13 +380,13 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
       {/* 5. ROW 3: Recent Uploads Table (Left, 8 cols) & Field Mapping (Right, 4 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left: Recent Uploads (8 cols) */}
-        <div className="lg:col-span-8 bg-white rounded-2xl border border-gray-200/80 p-4.5 shadow-2xs">
+        <div className="lg:col-span-8 bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs">
           <h2 className="text-xs sm:text-sm font-bold text-gray-900 mb-3">
             Recent Uploads
           </h2>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-left text-xs min-w-[650px]">
               <thead>
                 <tr className="border-b border-gray-100 text-[10.5px] uppercase font-bold text-gray-400">
                   <th className="pb-2 font-semibold w-6">#</th>
@@ -450,9 +450,9 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
         </div>
 
         {/* Right: Field Mapping (Optional) Card (4 cols) */}
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-gray-200/80 p-4.5 shadow-2xs">
+        <div className="lg:col-span-4 bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs">
           <div className="flex items-center gap-2 mb-1">
-            <Sliders className="w-4 h-4 text-[#0c8756]" />
+            <Sliders className="w-4 h-4 text-[#4B5F9B]" />
             <h2 className="text-xs sm:text-sm font-bold text-gray-900">
               Field Mapping (Optional)
             </h2>
@@ -484,7 +484,7 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
 
           <button
             onClick={() => onShowToast("Field mappings saved successfully!")}
-            className="w-full mt-4 bg-[#edf8f0] text-[#0c8756] hover:bg-[#dff3e5] text-xs font-bold py-2 rounded-xl transition-colors"
+            className="w-full mt-4 bg-[#ECF1F9] text-[#4B5F9B] hover:bg-[#d8e3f5] text-xs font-bold py-2 rounded-xl transition-colors"
           >
             Save Field Mappings
           </button>

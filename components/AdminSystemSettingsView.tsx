@@ -46,8 +46,8 @@ export function AdminSystemSettingsView({
             </p>
           </div>
 
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 border border-emerald-200 rounded-full text-xs font-semibold text-emerald-800 self-start sm:self-auto">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#ECF1F9] border border-[#d4deec] rounded-full text-xs font-semibold text-[#4B5F9B] self-start sm:self-auto">
+            <span className="w-2 h-2 rounded-full bg-[#4B5F9B] animate-pulse" />
             <span>All Systems Healthy</span>
           </span>
         </div>
@@ -58,8 +58,8 @@ export function AdminSystemSettingsView({
             onClick={() => setSubTab("users")}
             className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all ${
               subTab === "users"
-                ? "bg-[#0c8756] text-white shadow-xs"
-                : "bg-[#F8F3EC] text-gray-700 border border-[#e5dfd4] hover:bg-white"
+                ? "bg-[#4B5F9B] text-white shadow-xs"
+                : "bg-white text-gray-700 border border-[#d4deec] hover:bg-[#ECF1F9]"
             }`}
           >
             <Users className="w-4 h-4" />
@@ -68,7 +68,7 @@ export function AdminSystemSettingsView({
               className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${
                 subTab === "users"
                   ? "bg-white/20 text-white"
-                  : "bg-white text-gray-700 border border-gray-200"
+                  : "bg-gray-100 text-gray-700 border border-gray-200"
               }`}
             >
               Active
@@ -79,8 +79,8 @@ export function AdminSystemSettingsView({
             onClick={() => setSubTab("roles")}
             className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all ${
               subTab === "roles"
-                ? "bg-[#0c8756] text-white shadow-xs"
-                : "bg-[#F8F3EC] text-gray-700 border border-[#e5dfd4] hover:bg-white"
+                ? "bg-[#4B5F9B] text-white shadow-xs"
+                : "bg-white text-gray-700 border border-[#d4deec] hover:bg-[#ECF1F9]"
             }`}
           >
             <Shield className="w-4 h-4" />
@@ -91,8 +91,8 @@ export function AdminSystemSettingsView({
             onClick={() => setSubTab("security")}
             className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all ${
               subTab === "security"
-                ? "bg-[#0c8756] text-white shadow-xs"
-                : "bg-[#F8F3EC] text-gray-700 border border-[#e5dfd4] hover:bg-white"
+                ? "bg-[#4B5F9B] text-white shadow-xs"
+                : "bg-white text-gray-700 border border-[#d4deec] hover:bg-[#ECF1F9]"
             }`}
           >
             <Settings className="w-4 h-4" />
@@ -111,7 +111,7 @@ export function AdminSystemSettingsView({
       {/* 4. Sub-Tab 2: ROLES & PERMISSIONS */}
       {subTab === "roles" && (
         <div className="space-y-6">
-          <div className="bg-white rounded-3xl border border-gray-200/90 p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+          <div className="bg-white rounded-2xl border border-[#d4deec] p-6 shadow-2xs">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="text-base font-bold text-gray-900">
@@ -124,7 +124,7 @@ export function AdminSystemSettingsView({
 
               <button
                 onClick={() => onShowToast("Role permissions changes saved successfully")}
-                className="flex items-center gap-1.5 bg-[#0c8756] hover:bg-[#096a43] text-white text-xs font-bold px-4 py-2 rounded-xl transition-colors"
+                className="flex items-center gap-1.5 bg-[#4B5F9B] hover:bg-[#3d4e80] text-white text-xs font-bold px-4 py-2 rounded-xl transition-colors"
               >
                 <Save className="w-3.5 h-3.5" />
                 <span>Save Permissions</span>
@@ -132,7 +132,7 @@ export function AdminSystemSettingsView({
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
+              <table className="w-full text-left text-xs min-w-[700px]">
                 <thead>
                   <tr className="border-b border-gray-200 bg-gray-50/75 text-gray-500 font-semibold text-[11px] uppercase tracking-wider">
                     <th className="py-3 px-4">Role Name</th>
@@ -191,35 +191,35 @@ export function AdminSystemSettingsView({
                         <input
                           type="checkbox"
                           defaultChecked={item.manageHotels}
-                          className="w-4 h-4 accent-[#0c8756] rounded cursor-pointer"
+                          className="w-4 h-4 accent-[#4B5F9B] rounded cursor-pointer"
                         />
                       </td>
                       <td className="py-3.5 px-4 text-center">
                         <input
                           type="checkbox"
                           defaultChecked={item.manageUsers}
-                          className="w-4 h-4 accent-[#0c8756] rounded cursor-pointer"
+                          className="w-4 h-4 accent-[#4B5F9B] rounded cursor-pointer"
                         />
                       </td>
                       <td className="py-3.5 px-4 text-center">
                         <input
                           type="checkbox"
                           defaultChecked={item.csvUpload}
-                          className="w-4 h-4 accent-[#0c8756] rounded cursor-pointer"
+                          className="w-4 h-4 accent-[#4B5F9B] rounded cursor-pointer"
                         />
                       </td>
                       <td className="py-3.5 px-4 text-center">
                         <input
                           type="checkbox"
                           defaultChecked={item.viewReports}
-                          className="w-4 h-4 accent-[#0c8756] rounded cursor-pointer"
+                          className="w-4 h-4 accent-[#4B5F9B] rounded cursor-pointer"
                         />
                       </td>
                       <td className="py-3.5 px-4 text-center">
                         <input
                           type="checkbox"
                           defaultChecked={item.systemSettings}
-                          className="w-4 h-4 accent-[#0c8756] rounded cursor-pointer"
+                          className="w-4 h-4 accent-[#4B5F9B] rounded cursor-pointer"
                         />
                       </td>
                     </tr>
@@ -234,7 +234,7 @@ export function AdminSystemSettingsView({
       {/* 5. Sub-Tab 3: SECURITY & API CONFIGURATION */}
       {subTab === "security" && (
         <div className="space-y-6">
-          <div className="bg-white rounded-3xl border border-gray-200/90 p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)] space-y-6">
+          <div className="bg-white rounded-2xl border border-[#d4deec] p-6 shadow-2xs space-y-6">
             <div>
               <h3 className="text-base font-bold text-gray-900">
                 Security & Authentication Policies
@@ -262,7 +262,7 @@ export function AdminSystemSettingsView({
                     onShowToast(`2FA is now ${!twoFactorEnforced ? "Enforced" : "Optional"}`);
                   }}
                   className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                    twoFactorEnforced ? "bg-[#0c8756]" : "bg-gray-300"
+                    twoFactorEnforced ? "bg-[#4B5F9B]" : "bg-gray-300"
                   }`}
                 >
                   <span
@@ -289,7 +289,7 @@ export function AdminSystemSettingsView({
                     setSessionTimeoutMinutes(e.target.value);
                     onShowToast(`Idle timeout updated to ${e.target.value} minutes`);
                   }}
-                  className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-1.5 text-xs font-semibold text-gray-700 outline-none focus:border-[#0c8756]"
+                  className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-1.5 text-xs font-semibold text-gray-700 outline-none focus:border-[#4B5F9B]"
                 >
                   <option value="15">15 minutes</option>
                   <option value="30">30 minutes</option>
@@ -314,7 +314,7 @@ export function AdminSystemSettingsView({
                     setDataRetentionDays(e.target.value);
                     onShowToast(`Retention policy updated to ${e.target.value} days`);
                   }}
-                  className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-1.5 text-xs font-semibold text-gray-700 outline-none focus:border-[#0c8756]"
+                  className="bg-gray-50 border border-gray-200 rounded-xl px-3 py-1.5 text-xs font-semibold text-gray-700 outline-none focus:border-[#4B5F9B]"
                 >
                   <option value="90">90 days</option>
                   <option value="180">180 days</option>
@@ -326,7 +326,7 @@ export function AdminSystemSettingsView({
           </div>
 
           {/* API Keys & External Integrations */}
-          <div className="bg-white rounded-3xl border border-gray-200/90 p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)] space-y-4">
+          <div className="bg-white rounded-2xl border border-[#d4deec] p-6 shadow-2xs space-y-4">
             <div>
               <h3 className="text-base font-bold text-gray-900">
                 Connected Services & API Keys
@@ -341,7 +341,7 @@ export function AdminSystemSettingsView({
                 <div>
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-gray-900">Google Maps Geocoding API</span>
-                    <span className="text-[10.5px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">Active</span>
+                    <span className="text-[10.5px] font-bold text-[#4B5F9B] bg-[#ECF1F9] px-2 py-0.5 rounded-full">Active</span>
                   </div>
                   <p className="text-[11px] text-gray-500 mt-1 font-mono">
                     AIzaSyD9************************
@@ -349,7 +349,7 @@ export function AdminSystemSettingsView({
                 </div>
                 <button
                   onClick={() => onShowToast("Regenerated Google Maps API Key")}
-                  className="mt-3 text-left text-xs font-bold text-[#0c8756] hover:underline"
+                  className="mt-3 text-left text-xs font-bold text-[#4B5F9B] hover:underline"
                 >
                   Rotate Key
                 </button>
@@ -359,7 +359,7 @@ export function AdminSystemSettingsView({
                 <div>
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-bold text-gray-900">Hotel Bed Bank API (Expedia / Booking)</span>
-                    <span className="text-[10.5px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">Active</span>
+                    <span className="text-[10.5px] font-bold text-[#4B5F9B] bg-[#ECF1F9] px-2 py-0.5 rounded-full">Active</span>
                   </div>
                   <p className="text-[11px] text-gray-500 mt-1 font-mono">
                     ht_live_8f7b2c99***************
@@ -367,7 +367,7 @@ export function AdminSystemSettingsView({
                 </div>
                 <button
                   onClick={() => onShowToast("Refreshed Hotel Partner API Feed")}
-                  className="mt-3 text-left text-xs font-bold text-[#0c8756] hover:underline"
+                  className="mt-3 text-left text-xs font-bold text-[#4B5F9B] hover:underline"
                 >
                   Test Connection
                 </button>

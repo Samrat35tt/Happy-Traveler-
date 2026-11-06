@@ -106,24 +106,26 @@ export function AdminDashboardView({
       </div>
 
       {/* 2. Top 5 KPI Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4.5">
         {/* Total Users */}
         <div
           onClick={onNavigateToUsers}
-          className="bg-white rounded-3xl border border-gray-200/90 p-4.5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between cursor-pointer hover:border-[#0c8756] transition-colors"
+          className="bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex flex-col justify-between cursor-pointer hover:border-[#4B5F9B] hover:shadow-xs transition-all"
         >
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-2xl bg-[#edf8f0] text-[#0c8756] flex items-center justify-center shrink-0">
-              <Users className="w-4.5 h-4.5" />
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Total Users</span>
+            <div className="w-10 h-10 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
+              <Users className="w-5 h-5" />
             </div>
-            <span className="text-xs font-semibold text-gray-500">Total Users</span>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-bold text-gray-900 tracking-tight">
+            <div className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">
               {stats.isLoading ? "..." : stats.totalUsers.toLocaleString()}
             </div>
-            <div className="text-[11.5px] font-semibold text-emerald-600 mt-0.5 flex items-center gap-1">
-              <span>Live in Supabase</span>
+            <div className="mt-2 flex items-center gap-1.5">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#ECF1F9] text-[#4B5F9B]">
+                Live in Supabase
+              </span>
             </div>
           </div>
         </div>
@@ -131,73 +133,79 @@ export function AdminDashboardView({
         {/* Total Hotels */}
         <div
           onClick={onNavigateToHotels}
-          className="bg-white rounded-3xl border border-gray-200/90 p-4.5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between cursor-pointer hover:border-[#0c8756] transition-colors"
+          className="bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex flex-col justify-between cursor-pointer hover:border-[#4B5F9B] hover:shadow-xs transition-all"
         >
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-2xl bg-[#edf8f0] text-[#0c8756] flex items-center justify-center shrink-0">
-              <Bed className="w-4.5 h-4.5" />
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Total Hotels</span>
+            <div className="w-10 h-10 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
+              <Bed className="w-5 h-5" />
             </div>
-            <span className="text-xs font-semibold text-gray-500">Total Hotels</span>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-bold text-gray-900 tracking-tight">
+            <div className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">
               {stats.isLoading ? "..." : stats.totalHotels.toLocaleString()}
             </div>
-            <div className="text-[11.5px] font-semibold text-emerald-600 mt-0.5 flex items-center gap-1">
-              <span>Live in Supabase</span>
+            <div className="mt-2 flex items-center gap-1.5">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#ECF1F9] text-[#4B5F9B]">
+                Verified Catalog
+              </span>
             </div>
           </div>
         </div>
 
         {/* Total Queries */}
-        <div className="bg-white rounded-3xl border border-gray-200/90 p-4.5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-2xl bg-[#edf8f0] text-[#0c8756] flex items-center justify-center shrink-0">
-              <MessageSquare className="w-4.5 h-4.5" />
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex flex-col justify-between hover:border-[#4B5F9B] transition-all">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Total Queries</span>
+            <div className="w-10 h-10 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
+              <MessageSquare className="w-5 h-5" />
             </div>
-            <span className="text-xs font-semibold text-gray-500">Total Queries</span>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-bold text-gray-900 tracking-tight">
+            <div className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">
               {stats.isLoading ? "..." : stats.totalQueries.toLocaleString()}
             </div>
-            <div className="text-[11.5px] font-semibold text-emerald-600 mt-0.5 flex items-center gap-1">
-              <span>Live Queries</span>
+            <div className="mt-2 flex items-center gap-1.5">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#ECF1F9] text-[#4B5F9B]">
+                Live Inquiries
+              </span>
             </div>
           </div>
         </div>
 
         {/* Saved Hotels */}
-        <div className="bg-white rounded-3xl border border-gray-200/90 p-4.5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-2xl bg-[#edf8f0] text-[#0c8756] flex items-center justify-center shrink-0">
-              <Bookmark className="w-4.5 h-4.5" />
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex flex-col justify-between hover:border-[#4B5F9B] transition-all">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Saved Hotels</span>
+            <div className="w-10 h-10 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
+              <Bookmark className="w-5 h-5" />
             </div>
-            <span className="text-xs font-semibold text-gray-500">Saved Hotels</span>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-bold text-gray-900 tracking-tight">
+            <div className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">
               {stats.isLoading ? "..." : stats.totalSaves.toLocaleString()}
             </div>
-            <div className="text-[11.5px] font-semibold text-emerald-600 mt-0.5 flex items-center gap-1">
-              <span>User Bookmarks</span>
+            <div className="mt-2 flex items-center gap-1.5">
+              <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-[#ECF1F9] text-[#4B5F9B]">
+                User Bookmarks
+              </span>
             </div>
           </div>
         </div>
 
         {/* Top Destination */}
-        <div className="bg-white rounded-3xl border border-gray-200/90 p-4.5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-2xl bg-[#edf8f0] text-[#0c8756] flex items-center justify-center shrink-0">
-              <MapPin className="w-4.5 h-4.5" />
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex flex-col justify-between hover:border-[#4B5F9B] transition-all sm:col-span-2 lg:col-span-1">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Top Destination</span>
+            <div className="w-10 h-10 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
+              <MapPin className="w-5 h-5" />
             </div>
-            <span className="text-xs font-semibold text-gray-500">Top Destination</span>
           </div>
           <div className="mt-3">
-            <div className="text-lg font-bold text-gray-900 truncate">
+            <div className="text-xl sm:text-2xl font-extrabold text-gray-900 truncate">
               {stats.isLoading ? "..." : stats.topDestination}
             </div>
-            <div className="text-[11.5px] text-gray-500 mt-0.5">
+            <div className="mt-2 text-xs font-medium text-gray-500">
               {stats.totalHotels} properties active
             </div>
           </div>
@@ -206,14 +214,14 @@ export function AdminDashboardView({
 
       {/* 3. Row 2: Queries Trend, Queries by Region, Top Destinations */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Queries Trend (7 cols) */}
-        <div className="lg:col-span-6 bg-white rounded-3xl border border-gray-200/90 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+        {/* Queries Trend (6 cols) */}
+        <div className="lg:col-span-6 bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-2">
               <h2 className="text-sm font-bold text-gray-900">Queries Trend</h2>
               <span className="text-gray-400 text-xs">ⓘ</span>
             </div>
-            <span className="text-xs font-semibold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full">
+            <span className="text-xs font-semibold text-[#4B5F9B] bg-[#ECF1F9] px-2.5 py-1 rounded-full">
               +18.2% vs prev
             </span>
           </div>
@@ -223,8 +231,8 @@ export function AdminDashboardView({
             <svg viewBox="0 0 500 180" className="w-full h-full overflow-visible">
               <defs>
                 <linearGradient id="trendGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#10b981" stopOpacity="0.35" />
-                  <stop offset="100%" stopColor="#10b981" stopOpacity="0.0" />
+                  <stop offset="0%" stopColor="#4B5F9B" stopOpacity="0.35" />
+                  <stop offset="100%" stopColor="#4B5F9B" stopOpacity="0.0" />
                 </linearGradient>
               </defs>
 
@@ -250,13 +258,13 @@ export function AdminDashboardView({
               <path
                 d="M 40 150 Q 80 145, 110 135 T 180 120 T 240 130 T 300 95 T 360 115 T 420 85 T 480 40"
                 fill="none"
-                stroke="#059669"
+                stroke="#4B5F9B"
                 strokeWidth="2.5"
                 strokeLinecap="round"
               />
 
               {/* Peak marker */}
-              <circle cx="480" cy="40" r="4.5" fill="#059669" stroke="#ffffff" strokeWidth="2" />
+              <circle cx="480" cy="40" r="4.5" fill="#4B5F9B" stroke="#ffffff" strokeWidth="2" />
             </svg>
 
             {/* X Axis dates */}
@@ -275,40 +283,64 @@ export function AdminDashboardView({
         </div>
 
         {/* Queries by Region (3 cols) */}
-        <div className="lg:col-span-3 bg-white rounded-3xl border border-gray-200/90 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
-          <h2 className="text-sm font-bold text-gray-900 mb-3">Queries by Region</h2>
+        <div className="lg:col-span-3 bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex flex-col justify-between">
+          <h2 className="text-sm font-bold text-gray-900 mb-2">Queries by Region</h2>
 
           <div className="flex flex-col items-center">
             {/* Donut Chart representation */}
-            <div className="relative w-32 h-32 my-1 flex items-center justify-center">
+            <div className="relative w-28 h-28 my-1 flex items-center justify-center">
               <svg viewBox="0 0 36 36" className="w-full h-full -rotate-90">
-                <circle cx="18" cy="18" r="14" fill="transparent" stroke="#047857" strokeWidth="4.5" strokeDasharray="34.8 65.2" strokeDashoffset="0" />
-                <circle cx="18" cy="18" r="14" fill="transparent" stroke="#10b981" strokeWidth="4.5" strokeDasharray="15.6 84.4" strokeDashoffset="-34.8" />
-                <circle cx="18" cy="18" r="14" fill="transparent" stroke="#fbbf24" strokeWidth="4.5" strokeDasharray="12.4 87.6" strokeDashoffset="-50.4" />
-                <circle cx="18" cy="18" r="14" fill="transparent" stroke="#f97316" strokeWidth="4.5" strokeDasharray="9.7 90.3" strokeDashoffset="-62.8" />
-                <circle cx="18" cy="18" r="14" fill="transparent" stroke="#6366f1" strokeWidth="4.5" strokeDasharray="6.8 93.2" strokeDashoffset="-72.5" />
-                <circle cx="18" cy="18" r="14" fill="transparent" stroke="#cbd5e1" strokeWidth="4.5" strokeDasharray="20.7 79.3" strokeDashoffset="-79.3" />
+                <circle cx="18" cy="18" r="14" fill="transparent" stroke="#1B2544" strokeWidth="4.5" strokeDasharray="34.8 65.2" strokeDashoffset="0" />
+                <circle cx="18" cy="18" r="14" fill="transparent" stroke="#4B5F9B" strokeWidth="4.5" strokeDasharray="15.6 84.4" strokeDashoffset="-34.8" />
+                <circle cx="18" cy="18" r="14" fill="transparent" stroke="#6B7FB5" strokeWidth="4.5" strokeDasharray="12.4 87.6" strokeDashoffset="-50.4" />
+                <circle cx="18" cy="18" r="14" fill="transparent" stroke="#9DB0DE" strokeWidth="4.5" strokeDasharray="9.7 90.3" strokeDashoffset="-62.8" />
+                <circle cx="18" cy="18" r="14" fill="transparent" stroke="#3d4e80" strokeWidth="4.5" strokeDasharray="6.8 93.2" strokeDashoffset="-72.5" />
+                <circle cx="18" cy="18" r="14" fill="transparent" stroke="#d4deec" strokeWidth="4.5" strokeDasharray="20.7 79.3" strokeDashoffset="-79.3" />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                <span className="text-xs font-bold text-gray-900 leading-none">18,763</span>
-                <span className="text-[9px] text-gray-400 mt-0.5">Total Queries</span>
+                <span className="text-xs font-bold text-gray-900 leading-none">
+                  {stats.isLoading ? "..." : stats.totalQueries.toLocaleString()}
+                </span>
+                <span className="text-[9px] text-gray-400 mt-0.5">Queries</span>
               </div>
             </div>
 
-            {/* Region Legend */}
-            <div className="w-full grid grid-cols-2 gap-x-2 gap-y-1.5 text-[11px] mt-2">
-              <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-[#047857]" /><span className="text-gray-600 truncate">Florida (34.8%)</span></div>
-              <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-[#10b981]" /><span className="text-gray-600 truncate">California (15.6%)</span></div>
-              <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-[#fbbf24]" /><span className="text-gray-600 truncate">New York (12.4%)</span></div>
-              <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-[#f97316]" /><span className="text-gray-600 truncate">Texas (9.7%)</span></div>
-              <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-[#6366f1]" /><span className="text-gray-600 truncate">Georgia (6.8%)</span></div>
-              <div className="flex items-center gap-1.5"><span className="w-2 h-2 rounded-full bg-[#cbd5e1]" /><span className="text-gray-600 truncate">Others (20.7%)</span></div>
+            {/* Region Legend - Clear unclipped layout */}
+            <div className="w-full space-y-1.5 mt-3 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-gray-600">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#1B2544] shrink-0" />
+                  Florida
+                </span>
+                <span className="font-semibold text-gray-900">34.8%</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-gray-600">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#4B5F9B] shrink-0" />
+                  California
+                </span>
+                <span className="font-semibold text-gray-900">15.6%</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-gray-600">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#6B7FB5] shrink-0" />
+                  New York
+                </span>
+                <span className="font-semibold text-gray-900">12.4%</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-gray-600">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#9DB0DE] shrink-0" />
+                  Texas
+                </span>
+                <span className="font-semibold text-gray-900">9.7%</span>
+              </div>
             </div>
           </div>
         </div>
 
         {/* Top Destinations by Queries (3 cols) */}
-        <div className="lg:col-span-3 bg-white rounded-3xl border border-gray-200/90 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
+        <div className="lg:col-span-3 bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm font-bold text-gray-900">Top Destinations</h2>
@@ -336,7 +368,7 @@ export function AdminDashboardView({
 
           <button
             onClick={() => onShowToast("Loaded all 50 US destinations rankings")}
-            className="w-full text-center text-xs font-semibold text-[#0c8756] hover:text-[#096a43] mt-3 pt-2 border-t border-gray-100 flex items-center justify-center gap-1"
+            className="w-full text-center text-xs font-semibold text-[#4B5F9B] hover:text-[#3d4e80] mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-center gap-1 transition-colors"
           >
             <span>View All Destinations</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -347,12 +379,12 @@ export function AdminDashboardView({
       {/* 4. Row 3: Most Preferred Hotels, Popular Destinations, Hotel Data Upload */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Most Preferred Hotels (6 cols) */}
-        <div className="lg:col-span-6 bg-white rounded-3xl border border-gray-200/90 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+        <div className="lg:col-span-6 bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-sm font-bold text-gray-900">Most Preferred Hotels</h2>
             <button
               onClick={onNavigateToHotels}
-              className="text-xs font-semibold text-[#0c8756] hover:underline flex items-center gap-1"
+              className="text-xs font-semibold text-[#4B5F9B] hover:underline flex items-center gap-1"
             >
               <span>View All</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -386,7 +418,7 @@ export function AdminDashboardView({
                     <td className="py-2.5">
                       <div className="flex items-center gap-2">
                         <div className="w-16 h-2 bg-gray-100 rounded-full overflow-hidden">
-                          <div className="h-full bg-[#10b981] rounded-full" style={{ width: hotel.pct }} />
+                          <div className="h-full bg-[#4B5F9B] rounded-full" style={{ width: hotel.pct }} />
                         </div>
                         <span className="text-[11px] font-semibold text-gray-700">{hotel.pct}</span>
                       </div>
@@ -399,13 +431,13 @@ export function AdminDashboardView({
         </div>
 
         {/* Popular Destinations Bar Chart (3 cols) */}
-        <div className="lg:col-span-3 bg-white rounded-3xl border border-gray-200/90 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
+        <div className="lg:col-span-3 bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm font-bold text-gray-900">Popular Destinations</h2>
               <button
                 onClick={() => onShowToast("Destinations breakdown")}
-                className="text-xs font-semibold text-[#0c8756] hover:underline flex items-center gap-1"
+                className="text-xs font-semibold text-[#4B5F9B] hover:underline flex items-center gap-1"
               >
                 <span>View All</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -426,7 +458,7 @@ export function AdminDashboardView({
                     <span className="font-bold text-gray-900">{dest.pct}%</span>
                   </div>
                   <div className="h-2 w-full bg-gray-100 rounded-full overflow-hidden">
-                    <div className="h-full bg-[#10b981] rounded-full" style={{ width: `${dest.pct}%` }} />
+                    <div className="h-full bg-[#4B5F9B] rounded-full" style={{ width: `${dest.pct}%` }} />
                   </div>
                 </div>
               ))}
@@ -435,11 +467,11 @@ export function AdminDashboardView({
         </div>
 
         {/* Hotel Data Upload (CSV) Quick Action Card (3 cols) */}
-        <div className="lg:col-span-3 bg-white rounded-3xl border border-gray-200/90 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between text-center">
+        <div className="lg:col-span-3 bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex flex-col justify-between text-center">
           <div>
             <h2 className="text-sm font-bold text-gray-900 mb-3 text-left">Hotel Data Upload (CSV)</h2>
-            <div className="border-2 border-dashed border-[#bbf7d0] bg-[#f0fdf4] rounded-2xl p-5 my-2">
-              <div className="w-10 h-10 rounded-2xl bg-[#dcfce7] text-[#0c8756] flex items-center justify-center mx-auto mb-2">
+            <div className="border-2 border-dashed border-[#d4deec] bg-[#ECF1F9]/50 rounded-2xl p-5 my-2">
+              <div className="w-10 h-10 rounded-2xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center mx-auto mb-2">
                 <UploadCloud className="w-5 h-5" />
               </div>
               <div className="text-xs font-bold text-gray-900">Upload Hotel Data (CSV)</div>
@@ -449,7 +481,7 @@ export function AdminDashboardView({
 
               <button
                 onClick={onNavigateToUpload}
-                className="mt-3 w-full bg-[#0c8756] hover:bg-[#096a43] text-white text-xs font-bold py-2 px-3 rounded-xl shadow-xs transition-colors"
+                className="mt-3 w-full bg-[#4B5F9B] hover:bg-[#3d4e80] text-white text-xs font-bold py-2 px-3 rounded-xl shadow-xs transition-colors"
               >
                 Choose CSV File
               </button>
@@ -458,7 +490,7 @@ export function AdminDashboardView({
 
           <button
             onClick={() => onShowToast("Downloading HappyTraveler_Hotels_Template.csv")}
-            className="text-[11px] font-semibold text-[#0c8756] hover:underline flex items-center justify-center gap-1 mt-1"
+            className="text-[11px] font-semibold text-[#4B5F9B] hover:underline flex items-center justify-center gap-1 mt-1"
           >
             <span>↓ Download Sample CSV</span>
           </button>
@@ -468,12 +500,12 @@ export function AdminDashboardView({
       {/* 5. Row 4: Recent Queries, User Management Summary, Quick Actions */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Recent Queries (5 cols) */}
-        <div className="lg:col-span-5 bg-white rounded-3xl border border-gray-200/90 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+        <div className="lg:col-span-5 bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-sm font-bold text-gray-900">Recent Queries</h2>
             <button
               onClick={() => onShowToast("Loaded live query monitor")}
-              className="text-xs font-semibold text-[#0c8756] hover:underline flex items-center gap-1"
+              className="text-xs font-semibold text-[#4B5F9B] hover:underline flex items-center gap-1"
             >
               <span>View All</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -485,7 +517,7 @@ export function AdminDashboardView({
               {
                 initials: "JD",
                 name: "John D.",
-                color: "bg-emerald-100 text-emerald-800",
+                color: "bg-[#ECF1F9] text-[#4B5F9B]",
                 query: "Family resort with kids club in Orlando",
                 dest: "Orlando, FL",
                 time: "5 min ago",
@@ -493,7 +525,7 @@ export function AdminDashboardView({
               {
                 initials: "SM",
                 name: "Sarah M.",
-                color: "bg-teal-100 text-teal-800",
+                color: "bg-blue-100 text-[#3d4e80]",
                 query: "Best beach hotels for a family vacation",
                 dest: "Miami, FL",
                 time: "8 min ago",
@@ -501,7 +533,7 @@ export function AdminDashboardView({
               {
                 initials: "RK",
                 name: "Rahul K.",
-                color: "bg-green-100 text-green-800",
+                color: "bg-indigo-100 text-indigo-800",
                 query: "Disney-area hotel with connecting rooms",
                 dest: "Orlando, FL",
                 time: "12 min ago",
@@ -528,13 +560,13 @@ export function AdminDashboardView({
         </div>
 
         {/* User Management Overview Card (3 cols) */}
-        <div className="lg:col-span-3 bg-white rounded-3xl border border-gray-200/90 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
+        <div className="lg:col-span-3 bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-sm font-bold text-gray-900">User Management</h2>
               <button
                 onClick={onNavigateToUsers}
-                className="text-xs font-semibold text-[#0c8756] hover:underline flex items-center gap-1"
+                className="text-xs font-semibold text-[#4B5F9B] hover:underline flex items-center gap-1"
               >
                 <span>View All</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -543,7 +575,7 @@ export function AdminDashboardView({
 
             <div className="grid grid-cols-2 gap-3 text-center my-2">
               <div className="p-3 rounded-2xl bg-gray-50 border border-gray-100">
-                <div className="w-7 h-7 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-1">
+                <div className="w-7 h-7 rounded-full bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center mx-auto mb-1">
                   <Users className="w-3.5 h-3.5" />
                 </div>
                 <div className="text-base font-bold text-gray-900">
@@ -553,7 +585,7 @@ export function AdminDashboardView({
               </div>
 
               <div className="p-3 rounded-2xl bg-gray-50 border border-gray-100">
-                <div className="w-7 h-7 rounded-full bg-green-50 text-green-600 flex items-center justify-center mx-auto mb-1">
+                <div className="w-7 h-7 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center mx-auto mb-1">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                 </div>
                 <div className="text-base font-bold text-gray-900">
@@ -566,7 +598,7 @@ export function AdminDashboardView({
                 <div className="w-7 h-7 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center mx-auto mb-1">
                   <Clock className="w-3.5 h-3.5" />
                 </div>
-                <div className="text-base font-bold text-gray-900">562</div>
+                <div className="text-base font-bold text-gray-900">0</div>
                 <div className="text-[10px] text-gray-500">Suspended</div>
               </div>
 
@@ -574,7 +606,7 @@ export function AdminDashboardView({
                 <div className="w-7 h-7 rounded-full bg-rose-50 text-rose-600 flex items-center justify-center mx-auto mb-1">
                   <Shield className="w-3.5 h-3.5" />
                 </div>
-                <div className="text-base font-bold text-gray-900">227</div>
+                <div className="text-base font-bold text-gray-900">0</div>
                 <div className="text-[10px] text-gray-500">Removed</div>
               </div>
             </div>
@@ -582,24 +614,24 @@ export function AdminDashboardView({
 
           <button
             onClick={onNavigateToUsers}
-            className="w-full bg-[#edf8f0] text-[#0c8756] hover:bg-[#dff3e5] text-xs font-bold py-2 rounded-xl transition-colors mt-2"
+            className="w-full bg-[#ECF1F9] text-[#4B5F9B] hover:bg-[#d8e3f5] text-xs font-bold py-2 rounded-xl transition-colors mt-2"
           >
             Manage User Access
           </button>
         </div>
 
         {/* Quick Actions (4 cols) */}
-        <div className="lg:col-span-4 bg-white rounded-3xl border border-gray-200/90 p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
+        <div className="lg:col-span-4 bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex flex-col justify-between">
           <div>
             <h2 className="text-sm font-bold text-gray-900 mb-3">Quick Actions</h2>
 
             <div className="space-y-2">
               <button
                 onClick={onAddNewHotel}
-                className="w-full flex items-center justify-between p-3 rounded-2xl border border-gray-100 hover:border-[#0c8756] hover:bg-emerald-50/40 text-left transition-all"
+                className="w-full flex items-center justify-between p-3 rounded-2xl border border-gray-100 hover:border-[#4B5F9B] hover:bg-[#ECF1F9]/40 text-left transition-all"
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#0c8756] flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center">
                     <Plus className="w-4 h-4" />
                   </div>
                   <div>
@@ -612,10 +644,10 @@ export function AdminDashboardView({
 
               <button
                 onClick={onNavigateToUpload}
-                className="w-full flex items-center justify-between p-3 rounded-2xl border border-gray-100 hover:border-[#0c8756] hover:bg-emerald-50/40 text-left transition-all"
+                className="w-full flex items-center justify-between p-3 rounded-2xl border border-gray-100 hover:border-[#4B5F9B] hover:bg-[#ECF1F9]/40 text-left transition-all"
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#0c8756] flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center">
                     <UploadCloud className="w-4 h-4" />
                   </div>
                   <div>
@@ -628,10 +660,10 @@ export function AdminDashboardView({
 
               <button
                 onClick={onAddNewUser}
-                className="w-full flex items-center justify-between p-3 rounded-2xl border border-gray-100 hover:border-[#0c8756] hover:bg-emerald-50/40 text-left transition-all"
+                className="w-full flex items-center justify-between p-3 rounded-2xl border border-gray-100 hover:border-[#4B5F9B] hover:bg-[#ECF1F9]/40 text-left transition-all"
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#0c8756] flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center">
                     <Plus className="w-4 h-4" />
                   </div>
                   <div>
@@ -644,10 +676,10 @@ export function AdminDashboardView({
 
               <button
                 onClick={onNavigateToUsers}
-                className="w-full flex items-center justify-between p-3 rounded-2xl border border-gray-100 hover:border-[#0c8756] hover:bg-emerald-50/40 text-left transition-all"
+                className="w-full flex items-center justify-between p-3 rounded-2xl border border-gray-100 hover:border-[#4B5F9B] hover:bg-[#ECF1F9]/40 text-left transition-all"
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-8 h-8 rounded-xl bg-emerald-50 text-[#0c8756] flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center">
                     <Shield className="w-4 h-4" />
                   </div>
                   <div>

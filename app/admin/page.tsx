@@ -64,28 +64,21 @@ export default function AdminPortalPage() {
     <div className="flex min-h-screen w-screen overflow-x-hidden bg-[#ECF1F9] text-gray-900 font-sans">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-6 right-6 z-50 bg-[#0c8756] text-white px-4.5 py-3 rounded-2xl shadow-xl text-sm font-semibold animate-in fade-in slide-in-from-top-2">
+        <div className="fixed top-6 right-6 z-50 bg-[#4B5F9B] text-white px-4.5 py-3 rounded-2xl shadow-xl text-sm font-semibold animate-in fade-in slide-in-from-top-2">
           {toastMessage}
         </div>
       )}
 
-      {/* 1. LEFT ADMIN SIDEBAR (DARK EMERALD GREEN - EXACT 5 OPTIONS) */}
-      <aside className="w-[260px] bg-[#072d1f] text-white flex flex-col justify-between p-4.5 shrink-0 select-none">
+      {/* 1. LEFT ADMIN SIDEBAR (BRAND DEEP NAVY THEME) */}
+      <aside className="w-[260px] bg-[#1B2544] text-white flex flex-col justify-between p-4.5 shrink-0 select-none">
         <div className="overflow-y-auto">
-          {/* Logo & Admin Portal Badge */}
-          <div className="pb-4 border-b border-[#143e2f]">
-            <div className="flex items-center gap-2">
-              <HappyTravelerLogo size={32} />
-              <div className="flex items-center text-[21px] tracking-tight leading-none text-white">
-                <span className="font-semibold text-[#1ed788]">Happy</span>
-                <span className="font-bold text-white">Traveler</span>
-              </div>
+          {/* Logo Centered at Top of Sidebar - No text as requested */}
+          <div className="flex flex-col items-center justify-center pt-2 pb-4 border-b border-[#2D3A60]/80">
+            <div className="w-12 h-12 flex items-center justify-center bg-white/10 rounded-2xl shadow-sm">
+              <HappyTravelerLogo size={36} />
             </div>
-
-            {/* Admin Portal Crown Badge */}
-            <div className="mt-2.5 inline-flex items-center gap-1.5 bg-[#0e3b2b] border border-[#1b553e] px-2.5 py-0.5 rounded-xl text-xs text-amber-300 font-medium">
-              <span>👑</span>
-              <span className="text-[11px] font-semibold">Admin Portal</span>
+            <div className="mt-2.5 px-3 py-0.5 rounded-full bg-[#4B5F9B]/30 border border-[#4B5F9B]/50 text-[11px] font-semibold text-white/90 tracking-wide">
+              Admin Portal
             </div>
           </div>
 
@@ -101,8 +94,8 @@ export default function AdminPortalPage() {
               }}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
                 activeMenu === "Dashboard"
-                  ? "bg-[#107c4b] text-white shadow-xs font-semibold"
-                  : "text-white/80 hover:bg-[#0e3c2b] hover:text-white"
+                  ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
+                  : "text-white/80 hover:bg-[#253258] hover:text-white"
               }`}
             >
               <LayoutDashboard className="w-4.5 h-4.5 shrink-0" />
@@ -118,8 +111,8 @@ export default function AdminPortalPage() {
                 }}
                 className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
                   activeMenu === "Hotels"
-                    ? "bg-[#107c4b] text-white shadow-xs font-semibold"
-                    : "text-white/80 hover:bg-[#0e3c2b] hover:text-white"
+                    ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
+                    : "text-white/80 hover:bg-[#253258] hover:text-white"
                 }`}
               >
                 <div className="flex items-center gap-3">
@@ -134,7 +127,7 @@ export default function AdminPortalPage() {
               </button>
 
               {isHotelsOpen && (
-                <div className="ml-7 pl-3 border-l border-[#1b553e] mt-1 space-y-1 text-xs">
+                <div className="ml-7 pl-3 border-l border-[#2D3A60] mt-1 space-y-1 text-xs">
                   {["All Hotels", "Add New Hotel", "Bulk Upload (CSV)", "Hotel Categories", "Amenities"].map(
                     (sub) => (
                       <button
@@ -147,7 +140,7 @@ export default function AdminPortalPage() {
                         }}
                         className={`w-full text-left py-1.5 px-2 rounded-xl transition-colors flex items-center gap-2 ${
                           activeMenu === "Hotels" && activeSubMenu === sub
-                            ? "text-[#22c55e] font-bold"
+                            ? "text-[#8299D6] font-bold"
                             : "text-white/70 hover:text-white"
                         }`}
                       >
@@ -169,8 +162,8 @@ export default function AdminPortalPage() {
                 }}
                 className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
                   activeMenu === "Reports"
-                    ? "bg-[#107c4b] text-white shadow-xs font-semibold"
-                    : "text-white/80 hover:bg-[#0e3c2b] hover:text-white"
+                    ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
+                    : "text-white/80 hover:bg-[#253258] hover:text-white"
                 }`}
               >
                 <div className="flex items-center gap-3">
@@ -185,7 +178,7 @@ export default function AdminPortalPage() {
               </button>
 
               {isReportsOpen && (
-                <div className="ml-7 pl-3 border-l border-[#1b553e] mt-1 space-y-1 text-xs">
+                <div className="ml-7 pl-3 border-l border-[#2D3A60] mt-1 space-y-1 text-xs">
                   {[
                     "Overview",
                     "Hotel Reports",
@@ -202,7 +195,7 @@ export default function AdminPortalPage() {
                       }}
                       className={`w-full text-left py-1.5 px-2 rounded-xl transition-colors flex items-center gap-2 ${
                         activeMenu === "Reports" && activeSubMenu === sub
-                          ? "text-[#22c55e] font-bold"
+                          ? "text-[#8299D6] font-bold"
                           : "text-white/70 hover:text-white"
                       }`}
                     >
@@ -223,8 +216,8 @@ export default function AdminPortalPage() {
                 }}
                 className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
                   activeMenu === "Data Upload"
-                    ? "bg-[#107c4b] text-white shadow-xs font-semibold"
-                    : "text-white/80 hover:bg-[#0e3c2b] hover:text-white"
+                    ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
+                    : "text-white/80 hover:bg-[#253258] hover:text-white"
                 }`}
               >
                 <div className="flex items-center gap-3">
@@ -239,7 +232,7 @@ export default function AdminPortalPage() {
               </button>
 
               {isUploadOpen && (
-                <div className="ml-7 pl-3 border-l border-[#1b553e] mt-1 space-y-1 text-xs">
+                <div className="ml-7 pl-3 border-l border-[#2D3A60] mt-1 space-y-1 text-xs">
                   {[
                     "Upload Hotels",
                     "Upload Destinations",
@@ -254,7 +247,7 @@ export default function AdminPortalPage() {
                       }}
                       className={`w-full text-left py-1.5 px-2 rounded-xl transition-colors flex items-center gap-2 ${
                         activeMenu === "Data Upload" && activeSubMenu === sub
-                          ? "text-[#22c55e] font-bold"
+                          ? "text-[#8299D6] font-bold"
                           : "text-white/70 hover:text-white"
                       }`}
                     >
@@ -276,8 +269,8 @@ export default function AdminPortalPage() {
               }}
               className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
                 activeMenu === "System Settings"
-                  ? "bg-[#107c4b] text-white shadow-xs font-semibold"
-                  : "text-white/80 hover:bg-[#0e3c2b] hover:text-white"
+                  ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
+                  : "text-white/80 hover:bg-[#253258] hover:text-white"
               }`}
             >
               <div className="flex items-center gap-3">
@@ -288,7 +281,7 @@ export default function AdminPortalPage() {
                 className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
                   activeMenu === "System Settings"
                     ? "bg-white/20 text-white"
-                    : "bg-[#0e3c2b] text-emerald-400"
+                    : "bg-[#253258] text-[#8299D6]"
                 }`}
               >
                 Users
@@ -298,10 +291,10 @@ export default function AdminPortalPage() {
         </div>
 
         {/* Bottom Super Admin Profile & Segregated Back to App Link */}
-        <div className="pt-3 border-t border-[#143e2f] space-y-2">
+        <div className="pt-3 border-t border-[#2D3A60] space-y-2">
           {/* Admin Identity */}
           <div className="flex items-center gap-2.5 px-1 py-1">
-            <div className="w-8 h-8 rounded-full bg-white text-[#072d1f] font-bold text-xs flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-full bg-[#4B5F9B] text-white font-bold text-xs flex items-center justify-center shrink-0">
               S
             </div>
             <div className="min-w-0">
@@ -313,9 +306,9 @@ export default function AdminPortalPage() {
           {/* Strictly separate Back to User App Link */}
           <Link
             href="/"
-            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl border border-[#1b553e] hover:bg-[#0e3c2b] text-white/80 text-xs font-medium transition-colors"
+            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl border border-[#2D3A60] hover:bg-[#253258] text-white/80 text-xs font-medium transition-colors"
           >
-            <LogOut className="w-3.5 h-3.5 text-emerald-400 rotate-180" />
+            <LogOut className="w-3.5 h-3.5 text-[#8299D6] rotate-180" />
             <span>Back to User App</span>
           </Link>
         </div>
@@ -351,7 +344,7 @@ export default function AdminPortalPage() {
 
             {/* Super Admin User Dropdown */}
             <div className="flex items-center gap-2 pl-2 border-l border-[#d4deec]">
-              <div className="w-8.5 h-8.5 rounded-full bg-[#dff3e5] text-[#0c8756] font-bold text-xs flex items-center justify-center">
+              <div className="w-8.5 h-8.5 rounded-full bg-[#4B5F9B]/15 text-[#4B5F9B] font-bold text-xs flex items-center justify-center">
                 S
               </div>
               <span className="text-xs sm:text-sm font-semibold text-[#4B5F9B]">
@@ -363,7 +356,7 @@ export default function AdminPortalPage() {
         </header>
 
         {/* Dynamic Admin View: strictly rendering based on the 5 options */}
-        <div className="p-6 sm:p-8 space-y-6 max-w-7xl">
+        <div className="p-6 sm:p-8 space-y-6 max-w-[1600px] w-full">
           {activeMenu === "Dashboard" && (
             <AdminDashboardView
               onNavigateToHotels={() => setActiveMenu("Hotels")}
@@ -412,7 +405,7 @@ export default function AdminPortalPage() {
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95 duration-200">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <div className="flex items-center gap-2 text-gray-900 font-bold text-base">
-                <FileUp className="w-5 h-5 text-[#0c8756]" />
+                <FileUp className="w-5 h-5 text-[#4B5F9B]" />
                 <span>Bulk Upload Hotel Inventory (CSV)</span>
               </div>
               <button
@@ -423,8 +416,8 @@ export default function AdminPortalPage() {
               </button>
             </div>
 
-            <div className="mt-4 border-2 border-dashed border-[#a7dfb8] rounded-2xl p-6 text-center bg-[#f7fcf8]">
-              <UploadCloud className="w-10 h-10 text-[#0c8756] mx-auto" />
+            <div className="mt-4 border-2 border-dashed border-[#d4deec] rounded-2xl p-6 text-center bg-[#ECF1F9]/50">
+              <UploadCloud className="w-10 h-10 text-[#4B5F9B] mx-auto" />
               <p className="font-semibold text-xs text-gray-800 mt-2">
                 Drag and drop your hotel CSV file here, or click to browse
               </p>
@@ -444,7 +437,7 @@ export default function AdminPortalPage() {
               />
               <label
                 htmlFor="admin-csv-file-modal"
-                className="mt-3 inline-block bg-[#0c8756] text-white text-xs font-semibold px-4 py-2 rounded-xl cursor-pointer hover:bg-[#096a43]"
+                className="mt-3 inline-block bg-[#4B5F9B] text-white text-xs font-semibold px-4 py-2 rounded-xl cursor-pointer hover:bg-[#3d4e80] transition-colors"
               >
                 {csvFile ? `Selected: ${csvFile.name}` : "Select File"}
               </label>
@@ -491,7 +484,7 @@ export default function AdminPortalPage() {
                   };
                   reader.readAsText(csvFile);
                 }}
-                className="px-4.5 py-2 bg-[#0c8756] disabled:opacity-50 text-white rounded-xl text-xs font-semibold hover:bg-[#096a43]"
+                className="px-4.5 py-2 bg-[#4B5F9B] disabled:opacity-50 text-white rounded-xl text-xs font-semibold hover:bg-[#3d4e80] transition-colors"
               >
                 Process CSV Import
               </button>
@@ -506,7 +499,7 @@ export default function AdminPortalPage() {
           <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95 duration-200">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <div className="flex items-center gap-2 text-gray-900 font-bold text-base">
-                <Building2 className="w-5 h-5 text-[#0c8756]" />
+                <Building2 className="w-5 h-5 text-[#4B5F9B]" />
                 <span>Add New Family Hotel Listing</span>
               </div>
               <button
@@ -525,7 +518,7 @@ export default function AdminPortalPage() {
                   placeholder="e.g. Disney's Polynesian Village Resort"
                   value={newHotelForm.name}
                   onChange={(e) => setNewHotelForm({ ...newHotelForm, name: e.target.value })}
-                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0c8756]"
+                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#4B5F9B]"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -536,7 +529,7 @@ export default function AdminPortalPage() {
                     placeholder="Orlando, FL"
                     value={newHotelForm.destination}
                     onChange={(e) => setNewHotelForm({ ...newHotelForm, destination: e.target.value })}
-                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0c8756]"
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#4B5F9B]"
                   />
                 </div>
                 <div>
@@ -546,7 +539,7 @@ export default function AdminPortalPage() {
                     placeholder="320"
                     value={newHotelForm.startingPrice}
                     onChange={(e) => setNewHotelForm({ ...newHotelForm, startingPrice: e.target.value })}
-                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0c8756]"
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#4B5F9B]"
                   />
                 </div>
               </div>
@@ -557,7 +550,7 @@ export default function AdminPortalPage() {
                   placeholder="Ages 4–12 (CPR Certified)"
                   value={newHotelForm.kidsClub}
                   onChange={(e) => setNewHotelForm({ ...newHotelForm, kidsClub: e.target.value })}
-                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0c8756]"
+                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#4B5F9B]"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -566,7 +559,7 @@ export default function AdminPortalPage() {
                   <select
                     value={newHotelForm.infantCare}
                     onChange={(e) => setNewHotelForm({ ...newHotelForm, infantCare: e.target.value })}
-                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0c8756]"
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#4B5F9B]"
                   >
                     <option value="Available (Certified Nanny)">Available (Certified Nanny)</option>
                     <option value="Available upon request">Available upon request</option>
@@ -579,7 +572,7 @@ export default function AdminPortalPage() {
                   <select
                     value={newHotelForm.connectingRooms}
                     onChange={(e) => setNewHotelForm({ ...newHotelForm, connectingRooms: e.target.value })}
-                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0c8756]"
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#4B5F9B]"
                   >
                     <option value="Guaranteed at booking">Guaranteed at booking</option>
                     <option value="Available">Available</option>
@@ -638,7 +631,7 @@ export default function AdminPortalPage() {
                     showToast(err.message || "Failed to add hotel.");
                   }
                 }}
-                className="px-4.5 py-2 bg-[#0c8756] disabled:opacity-50 text-white rounded-xl text-xs font-semibold hover:bg-[#096a43]"
+                className="px-4.5 py-2 bg-[#4B5F9B] disabled:opacity-50 text-white rounded-xl text-xs font-semibold hover:bg-[#3d4e80] transition-colors"
               >
                 Save Hotel
               </button>
