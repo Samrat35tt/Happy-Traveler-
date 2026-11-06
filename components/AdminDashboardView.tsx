@@ -226,58 +226,34 @@ export function AdminDashboardView({
             </span>
           </div>
 
-          {/* SVG Line Graph */}
-          <div className="relative h-48 w-full pt-2">
-            <svg viewBox="0 0 500 180" className="w-full h-full overflow-visible">
-              <defs>
-                <linearGradient id="trendGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#4B5F9B" stopOpacity="0.35" />
-                  <stop offset="100%" stopColor="#4B5F9B" stopOpacity="0.0" />
-                </linearGradient>
-              </defs>
-
-              {/* Grid Lines */}
-              <line x1="30" y1="20" x2="490" y2="20" stroke="#f1f5f9" strokeDasharray="3 3" />
-              <line x1="30" y1="65" x2="490" y2="65" stroke="#f1f5f9" strokeDasharray="3 3" />
-              <line x1="30" y1="110" x2="490" y2="110" stroke="#f1f5f9" strokeDasharray="3 3" />
-              <line x1="30" y1="155" x2="490" y2="155" stroke="#e2e8f0" />
-
-              {/* Y Axis labels */}
-              <text x="22" y="24" textAnchor="end" className="text-[10px] fill-gray-400">2,000</text>
-              <text x="22" y="69" textAnchor="end" className="text-[10px] fill-gray-400">1,600</text>
-              <text x="22" y="114" textAnchor="end" className="text-[10px] fill-gray-400">1,200</text>
-              <text x="22" y="159" textAnchor="end" className="text-[10px] fill-gray-400">800</text>
-
-              {/* Area fill */}
-              <path
-                d="M 40 150 Q 80 145, 110 135 T 180 120 T 240 130 T 300 95 T 360 115 T 420 85 T 480 40 L 480 155 L 40 155 Z"
-                fill="url(#trendGradient)"
-              />
-
-              {/* Line */}
-              <path
-                d="M 40 150 Q 80 145, 110 135 T 180 120 T 240 130 T 300 95 T 360 115 T 420 85 T 480 40"
-                fill="none"
-                stroke="#4B5F9B"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-              />
-
-              {/* Peak marker */}
-              <circle cx="480" cy="40" r="4.5" fill="#4B5F9B" stroke="#ffffff" strokeWidth="2" />
-            </svg>
-
-            {/* X Axis dates */}
-            <div className="flex justify-between text-[10px] text-gray-400 px-7 mt-1">
-              <span>Oct 7</span>
-              <span>Oct 11</span>
-              <span>Oct 15</span>
-              <span>Oct 19</span>
-              <span>Oct 23</span>
-              <span>Oct 27</span>
-              <span>Oct 31</span>
-              <span>Nov 4</span>
-              <span>Nov 6</span>
+          {/* Multi-Colored Bar Chart */}
+          <div className="relative h-48 w-full flex flex-col justify-between pt-1">
+            <div className="flex-1 flex items-end justify-between gap-1.5 sm:gap-2 px-1 sm:px-2 pb-2 border-b border-gray-100">
+              {[
+                { date: "Oct 7", value: 850, pct: "42%", color: "bg-[#4B5F9B]" },
+                { date: "Oct 11", value: 920, pct: "46%", color: "bg-[#6366F1]" },
+                { date: "Oct 15", value: 1040, pct: "52%", color: "bg-[#3B82F6]" },
+                { date: "Oct 19", value: 1180, pct: "59%", color: "bg-[#0EA5E9]" },
+                { date: "Oct 23", value: 960, pct: "48%", color: "bg-[#10B981]" },
+                { date: "Oct 27", value: 1420, pct: "71%", color: "bg-[#F59E0B]" },
+                { date: "Oct 31", value: 890, pct: "44%", color: "bg-[#EC4899]" },
+                { date: "Nov 4", value: 1842, pct: "92%", color: "bg-[#8B5CF6]" },
+                { date: "Nov 6", value: 1680, pct: "84%", color: "bg-[#3D4E80]" },
+              ].map((item, idx) => (
+                <div key={idx} className="flex-1 flex flex-col items-center gap-1 group h-full justify-end">
+                  <span className="text-[10px] font-bold text-gray-700 opacity-0 group-hover:opacity-100 transition-opacity">
+                    {item.value}
+                  </span>
+                  <div
+                    style={{ height: item.pct }}
+                    className={`w-full max-w-[28px] rounded-t-lg ${item.color} shadow-xs transition-all duration-300 group-hover:scale-y-105 group-hover:brightness-110 cursor-pointer`}
+                    title={`${item.date}: ${item.value.toLocaleString()} queries`}
+                  />
+                  <span className="text-[10px] font-semibold text-gray-500 whitespace-nowrap">
+                    {item.date}
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
         </div>

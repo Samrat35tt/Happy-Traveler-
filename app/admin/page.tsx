@@ -185,7 +185,7 @@ export default function AdminPortalPage() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search reports, hotels, users..."
-              className="w-full pl-9.5 pr-4 py-2 bg-white border border-[#d4deec] rounded-xl text-xs sm:text-sm text-[#4B5F9B] placeholder-[#4B5F9B]/50 outline-none focus:border-[#4B5F9B] focus:bg-white transition-all shadow-2xs"
+              className="w-full pl-11 pr-4 py-2 bg-white border border-[#d4deec] rounded-xl text-xs sm:text-sm text-[#4B5F9B] placeholder-[#4B5F9B]/50 outline-none focus:border-[#4B5F9B] focus:bg-white transition-all shadow-2xs"
             />
           </div>
 

@@ -53,50 +53,41 @@ export function AdminSystemSettingsView({
         </div>
 
         {/* 2. Top Sub-Navigation Tabs */}
-        <div className="flex items-center gap-2 mt-5">
+        <div className="flex flex-wrap items-center gap-2 mt-4">
           <button
             onClick={() => setSubTab("users")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
               subTab === "users"
                 ? "bg-[#4B5F9B] text-white shadow-xs"
                 : "bg-white text-gray-700 border border-[#d4deec] hover:bg-[#ECF1F9]"
             }`}
           >
             <Users className="w-4 h-4" />
-            <span>User Access & Management</span>
-            <span
-              className={`text-[11px] px-2 py-0.5 rounded-full font-semibold ${
-                subTab === "users"
-                  ? "bg-white/20 text-white"
-                  : "bg-gray-100 text-gray-700 border border-gray-200"
-              }`}
-            >
-              Active
-            </span>
+            <span>User Access &amp; Management</span>
           </button>
 
           <button
             onClick={() => setSubTab("roles")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
               subTab === "roles"
                 ? "bg-[#4B5F9B] text-white shadow-xs"
                 : "bg-white text-gray-700 border border-[#d4deec] hover:bg-[#ECF1F9]"
             }`}
           >
             <Shield className="w-4 h-4" />
-            <span>Roles & Permissions</span>
+            <span>Roles &amp; Permissions</span>
           </button>
 
           <button
             onClick={() => setSubTab("security")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold transition-all ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
               subTab === "security"
                 ? "bg-[#4B5F9B] text-white shadow-xs"
                 : "bg-white text-gray-700 border border-[#d4deec] hover:bg-[#ECF1F9]"
             }`}
           >
             <Settings className="w-4 h-4" />
-            <span>Security & API Configuration</span>
+            <span>Security &amp; API Configuration</span>
           </button>
         </div>
       </div>

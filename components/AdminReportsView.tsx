@@ -379,13 +379,16 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
 
         {/* Popular Destinations (Visits) (4 cols) */}
         <div className="lg:col-span-4 bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex flex-col justify-between">
-          <h2 className="text-xs sm:text-sm font-bold text-gray-900 mb-2">
-            Popular Destinations (Visits)
-          </h2>
+          <div className="flex items-center justify-between mb-2">
+            <h2 className="text-xs sm:text-sm font-bold text-gray-900">
+              Popular Destinations (Visits)
+            </h2>
+            <span className="text-[11px] font-semibold text-[#4B5F9B]">98.5K Total</span>
+          </div>
 
-          <div className="relative h-36 flex items-end justify-between px-2 pt-4">
+          <div className="relative h-40 flex items-end justify-between pt-2">
             {/* Left Y-axis labels */}
-            <div className="absolute left-0 top-0 bottom-4 flex flex-col justify-between text-[9px] text-gray-400">
+            <div className="flex flex-col justify-between h-[82%] text-[9px] text-gray-400 shrink-0 pr-2">
               <span>40K</span>
               <span>30K</span>
               <span>20K</span>
@@ -393,16 +396,23 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
               <span>0</span>
             </div>
 
-            {/* Vertical Bars */}
-            <div className="w-full flex items-end justify-around pl-6 pb-4 h-full border-b border-gray-100">
-              {destinationVisits.map((dest) => (
-                <div key={dest.name} className="flex flex-col items-center gap-1 w-10">
-                  <span className="text-[10px] font-bold text-gray-800">{dest.count}</span>
+            {/* Vertical Multi-Colored Bars */}
+            <div className="flex-1 flex items-end justify-between gap-1.5 h-full border-b border-gray-100 pb-2">
+              {[
+                { name: "Orlando", count: "36.4K", height: "88%", color: "bg-[#4B5F9B]" },
+                { name: "Miami", count: "24.1K", height: "62%", color: "bg-[#0EA5E9]" },
+                { name: "New York", count: "18.9K", height: "50%", color: "bg-[#6366F1]" },
+                { name: "Las Vegas", count: "12.7K", height: "35%", color: "bg-[#F59E0B]" },
+                { name: "Los Angeles", count: "9.8K", height: "26%", color: "bg-[#EC4899]" },
+              ].map((dest) => (
+                <div key={dest.name} className="flex-1 flex flex-col items-center gap-1 min-w-0 group h-full justify-end">
+                  <span className="text-[9.5px] font-bold text-gray-800 leading-tight">{dest.count}</span>
                   <div
-                    className={`w-7 rounded-t-xs ${dest.color} transition-all`}
+                    className={`w-full max-w-[26px] rounded-t-lg ${dest.color} shadow-xs transition-all duration-300 group-hover:scale-y-105 group-hover:brightness-110 cursor-pointer`}
                     style={{ height: dest.height }}
+                    title={`${dest.name}: ${dest.count} visits`}
                   />
-                  <span className="text-[9.5px] text-gray-500 font-medium truncate mt-1">
+                  <span className="text-[9.5px] text-gray-600 font-semibold truncate w-full text-center mt-0.5" title={dest.name}>
                     {dest.name}
                   </span>
                 </div>
@@ -412,14 +422,19 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
         </div>
       </div>
 
-      {/* 4. ROW 3: Query Trends (Line Chart) | Top Hotels by Queries (Table) */}
+      {/* 4. ROW 3: Query Trends (Multi-Colored Bar Chart) | Top Hotels by Queries (Table) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Query Trends (7 cols) */}
         <div className="lg:col-span-7 bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs">
           <div className="flex items-center justify-between mb-3">
-            <h2 className="text-xs sm:text-sm font-bold text-gray-900">
-              Query Trends
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-xs sm:text-sm font-bold text-gray-900">
+                Query Trends
+              </h2>
+              <span className="text-[10px] text-[#4B5F9B] bg-[#ECF1F9] px-2 py-0.5 rounded-full font-bold">
+                Daily Distribution
+              </span>
+            </div>
 
             <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1 text-xs text-gray-700">
               <span>{queryMetric}</span>
@@ -427,66 +442,38 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
             </div>
           </div>
 
-          {/* SVG Line Graph */}
-          <div className="relative h-44 w-full pt-1">
-            <svg viewBox="0 0 520 160" className="w-full h-full overflow-visible">
-              <defs>
-                <linearGradient id="queryGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor="#4B5F9B" stopOpacity="0.28" />
-                  <stop offset="100%" stopColor="#4B5F9B" stopOpacity="0.0" />
-                </linearGradient>
-              </defs>
-
-              {/* Grid Lines */}
-              <line x1="30" y1="20" x2="510" y2="20" stroke="#f8fafc" strokeDasharray="3 3" />
-              <line x1="30" y1="55" x2="510" y2="55" stroke="#f8fafc" strokeDasharray="3 3" />
-              <line x1="30" y1="90" x2="510" y2="90" stroke="#f8fafc" strokeDasharray="3 3" />
-              <line x1="30" y1="125" x2="510" y2="125" stroke="#f8fafc" strokeDasharray="3 3" />
-              <line x1="30" y1="145" x2="510" y2="145" stroke="#e2e8f0" />
-
-              {/* Y Axis */}
-              <text x="22" y="24" textAnchor="end" className="text-[9px] fill-gray-400">2,000</text>
-              <text x="22" y="59" textAnchor="end" className="text-[9px] fill-gray-400">1,500</text>
-              <text x="22" y="94" textAnchor="end" className="text-[9px] fill-gray-400">1,000</text>
-              <text x="22" y="129" textAnchor="end" className="text-[9px] fill-gray-400">500</text>
-              <text x="22" y="148" textAnchor="end" className="text-[9px] fill-gray-400">0</text>
-
-              {/* Area path */}
-              <path
-                d="M 35 140 Q 60 115, 80 120 T 130 95 T 180 115 T 230 110 T 280 90 T 320 28 T 370 78 T 420 95 T 470 85 T 510 98 L 510 145 L 35 145 Z"
-                fill="url(#queryGradient)"
-              />
-
-              {/* Blue Line */}
-              <path
-                d="M 35 140 Q 60 115, 80 120 T 130 95 T 180 115 T 230 110 T 280 90 T 320 28 T 370 78 T 420 95 T 470 85 T 510 98"
-                fill="none"
-                stroke="#4B5F9B"
-                strokeWidth="2.2"
-                strokeLinecap="round"
-              />
-
-              {/* Peak Tooltip Line & Pin on Oct 21 */}
-              <line x1="320" y1="28" x2="320" y2="145" stroke="#4B5F9B" strokeDasharray="2 2" />
-              <circle cx="320" cy="28" r="4.5" fill="#4B5F9B" stroke="#ffffff" strokeWidth="2" />
-            </svg>
-
-            {/* Peak Tooltip popup matching screenshot */}
-            <div className="absolute top-0 left-[58%] -translate-x-1/2 bg-white border border-gray-200/90 rounded-lg px-2 py-1 shadow-md text-center pointer-events-none">
-              <div className="text-[9.5px] text-gray-500 font-medium">Oct 21, 2026</div>
-              <div className="text-[11px] font-bold text-gray-900 leading-tight">1,842 Queries</div>
-            </div>
-
-            {/* X Axis dates */}
-            <div className="flex justify-between text-[9px] text-gray-400 px-7 mt-1">
-              <span>Oct 1</span>
-              <span>Oct 5</span>
-              <span>Oct 9</span>
-              <span>Oct 13</span>
-              <span>Oct 17</span>
-              <span>Oct 21</span>
-              <span>Oct 25</span>
-              <span>Oct 29</span>
+          {/* Multi-Colored Bar Chart */}
+          <div className="relative h-44 w-full flex flex-col justify-between pt-1">
+            <div className="flex-1 flex items-end justify-between gap-1.5 sm:gap-2 px-1 sm:px-2 pb-2 border-b border-gray-100">
+              {[
+                { date: "Oct 1", value: 520, pct: "28%", color: "bg-[#4B5F9B]" },
+                { date: "Oct 5", value: 780, pct: "42%", color: "bg-[#6366F1]" },
+                { date: "Oct 9", value: 1100, pct: "58%", color: "bg-[#3B82F6]" },
+                { date: "Oct 13", value: 950, pct: "50%", color: "bg-[#0EA5E9]" },
+                { date: "Oct 17", value: 1350, pct: "70%", color: "bg-[#10B981]" },
+                { date: "Oct 21", value: 1842, pct: "94%", color: "bg-[#F59E0B]", isPeak: true },
+                { date: "Oct 25", value: 890, pct: "46%", color: "bg-[#EC4899]" },
+                { date: "Oct 29", value: 1540, pct: "80%", color: "bg-[#8B5CF6]" },
+              ].map((item, idx) => (
+                <div key={idx} className="flex-1 flex flex-col items-center gap-1 group h-full justify-end relative">
+                  {item.isPeak && (
+                    <div className="absolute -top-6 bg-white border border-gray-200 rounded-md px-1.5 py-0.5 shadow-xs text-[9px] font-bold text-gray-800 whitespace-nowrap z-10">
+                      {item.value} Queries
+                    </div>
+                  )}
+                  <span className="text-[9.5px] font-bold text-gray-700 opacity-0 group-hover:opacity-100 transition-opacity">
+                    {item.value}
+                  </span>
+                  <div
+                    style={{ height: item.pct }}
+                    className={`w-full max-w-[32px] rounded-t-lg ${item.color} shadow-xs transition-all duration-300 group-hover:scale-y-105 group-hover:brightness-110 cursor-pointer`}
+                    title={`${item.date}: ${item.value.toLocaleString()} queries`}
+                  />
+                  <span className="text-[10px] font-semibold text-gray-500 whitespace-nowrap">
+                    {item.date}
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
         </div>

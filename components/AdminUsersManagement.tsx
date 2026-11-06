@@ -161,69 +161,69 @@ export function AdminUsersManagement() {
       </div>
 
       {/* 2. 5 KPI METRIC CARDS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 sm:gap-4">
         {/* Total Users */}
-        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-2xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5 min-w-0">
+          <div className="w-11 h-11 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
             <Users className="w-5 h-5" />
           </div>
-          <div>
-            <div className="text-2xl font-bold text-gray-900 tracking-tight leading-none">
+          <div className="min-w-0 flex-1">
+            <div className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight leading-none truncate">
               {isLoading ? "..." : totalUsersCount.toLocaleString()}
             </div>
-            <div className="text-xs text-gray-500 mt-1">Total Users</div>
+            <div className="text-[11.5px] text-gray-500 font-medium truncate mt-1">Total Users</div>
           </div>
         </div>
 
         {/* Active Users */}
-        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5 min-w-0">
+          <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
             <CheckCircle2 className="w-5 h-5" />
           </div>
-          <div>
-            <div className="text-2xl font-bold text-gray-900 tracking-tight leading-none">
+          <div className="min-w-0 flex-1">
+            <div className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight leading-none truncate">
               {isLoading ? "..." : activeUsersCount.toLocaleString()}
             </div>
-            <div className="text-xs text-gray-500 mt-1">Active Users</div>
+            <div className="text-[11.5px] text-gray-500 font-medium truncate mt-1">Active Users</div>
           </div>
         </div>
 
         {/* Suspended */}
-        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5 min-w-0">
+          <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
             <PauseCircle className="w-5 h-5" />
           </div>
-          <div>
-            <div className="text-2xl font-bold text-gray-900 tracking-tight leading-none">
+          <div className="min-w-0 flex-1">
+            <div className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight leading-none truncate">
               {isLoading ? "..." : suspendedUsersCount.toLocaleString()}
             </div>
-            <div className="text-xs text-gray-500 mt-1">Suspended</div>
+            <div className="text-[11.5px] text-gray-500 font-medium truncate mt-1">Suspended</div>
           </div>
         </div>
 
         {/* Removed */}
-        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5 min-w-0">
+          <div className="w-11 h-11 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
             <Trash2 className="w-5 h-5" />
           </div>
-          <div>
-            <div className="text-2xl font-bold text-gray-900 tracking-tight leading-none">
+          <div className="min-w-0 flex-1">
+            <div className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight leading-none truncate">
               {isLoading ? "..." : removedUsersCount.toLocaleString()}
             </div>
-            <div className="text-xs text-gray-500 mt-1">Removed</div>
+            <div className="text-[11.5px] text-gray-500 font-medium truncate mt-1">Removed</div>
           </div>
         </div>
 
         {/* New (Last 30 Days) */}
-        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5">
-          <div className="w-10 h-10 rounded-2xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5 min-w-0 col-span-2 sm:col-span-1">
+          <div className="w-11 h-11 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
             <UserPlus className="w-5 h-5" />
           </div>
-          <div>
-            <div className="text-2xl font-bold text-gray-900 tracking-tight leading-none">
+          <div className="min-w-0 flex-1">
+            <div className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight leading-none truncate">
               {isLoading ? "..." : totalUsersCount.toLocaleString()}
             </div>
-            <div className="text-xs text-gray-500 mt-1">Live Registered</div>
+            <div className="text-[11.5px] text-gray-500 font-medium truncate mt-1">Live Registered</div>
           </div>
         </div>
       </div>
@@ -231,14 +231,14 @@ export function AdminUsersManagement() {
       {/* 3. FILTER & SEARCH CONTROLS BAR */}
       <div className="bg-white rounded-2xl border border-[#d4deec] p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
         {/* Search */}
-        <div className="relative w-full sm:w-72">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="relative w-full sm:w-80">
+          <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search by name, email, or phone..."
-            className="w-full pl-9 pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:bg-white transition-all"
+            className="w-full pl-10 pr-3 h-10 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:bg-white transition-all shadow-2xs"
           />
         </div>
 
@@ -250,7 +250,7 @@ export function AdminUsersManagement() {
             <select
               value={userTypeFilter}
               onChange={(e) => setUserTypeFilter(e.target.value)}
-              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#4B5F9B]"
+              className="h-10 bg-white border border-gray-200 rounded-xl px-3 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#4B5F9B]"
             >
               <option>All Users</option>
               <option>Traveler</option>
@@ -264,7 +264,7 @@ export function AdminUsersManagement() {
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#4B5F9B]"
+              className="h-10 bg-white border border-gray-200 rounded-xl px-3 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#4B5F9B]"
             >
               <option>All Status</option>
               <option>Active</option>
@@ -279,7 +279,7 @@ export function AdminUsersManagement() {
             <select
               value={joinedFilter}
               onChange={(e) => setJoinedFilter(e.target.value)}
-              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#4B5F9B]"
+              className="h-10 bg-white border border-gray-200 rounded-xl px-3 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#4B5F9B]"
             >
               <option>All Time</option>
               <option>Last 30 Days</option>
@@ -290,7 +290,7 @@ export function AdminUsersManagement() {
           {/* + Add User Button */}
           <button
             onClick={() => setIsAddUserModalOpen(true)}
-            className="flex items-center gap-1.5 rounded-xl bg-[#4B5F9B] hover:bg-[#3d4e80] active:scale-95 transition-all text-white font-semibold text-xs px-3.5 py-2 shadow-sm whitespace-nowrap ml-1"
+            className="h-10 flex items-center gap-1.5 rounded-xl bg-[#4B5F9B] hover:bg-[#3d4e80] active:scale-95 transition-all text-white font-semibold text-xs px-4 shadow-sm whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
             <span>Add User</span>
@@ -323,7 +323,24 @@ export function AdminUsersManagement() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 font-medium text-gray-700">
-              {filteredUsers.map((user) => {
+              {filteredUsers.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-12 text-center text-gray-500">
+                    <div className="flex flex-col items-center justify-center gap-2">
+                      <div className="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center text-gray-400">
+                        <Users className="w-6 h-6" />
+                      </div>
+                      <p className="font-semibold text-gray-700 text-sm">No user accounts found</p>
+                      <p className="text-xs text-gray-500 max-w-sm">
+                        {usersList.length === 0
+                          ? "There are currently no registered users in the database."
+                          : "No users match your active search or filter criteria. Try resetting filters."}
+                      </p>
+                    </div>
+                  </td>
+                </tr>
+              ) : (
+                filteredUsers.map((user) => {
                 const isChecked = selectedRows.includes(user.id);
                 return (
                   <tr
@@ -474,44 +491,32 @@ export function AdminUsersManagement() {
                     </td>
                   </tr>
                 );
-              })}
+              }))}
             </tbody>
           </table>
         </div>
 
         {/* 5. PAGINATION BAR */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-3.5 border-t border-gray-100 bg-white text-xs text-gray-500">
-          <div>Showing {filteredUsers.length > 0 ? 1 : 0}–{filteredUsers.length} of {filteredUsers.length.toLocaleString()} users</div>
-
-          <div className="flex items-center gap-1">
-            <button className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600">
-              <ChevronLeft className="w-3.5 h-3.5" />
-            </button>
-
-            <button className="w-7 h-7 rounded-lg bg-[#4B5F9B] text-white font-bold flex items-center justify-center shadow-xs">
-              1
-            </button>
-            <button className="w-7 h-7 rounded-lg hover:bg-gray-100 text-gray-700 font-semibold flex items-center justify-center">
-              2
-            </button>
-            <button className="w-7 h-7 rounded-lg hover:bg-gray-100 text-gray-700 font-semibold flex items-center justify-center">
-              3
-            </button>
-            <button className="w-7 h-7 rounded-lg hover:bg-gray-100 text-gray-700 font-semibold flex items-center justify-center">
-              4
-            </button>
-            <button className="w-7 h-7 rounded-lg hover:bg-gray-100 text-gray-700 font-semibold flex items-center justify-center">
-              5
-            </button>
-            <span className="px-1 text-gray-400">...</span>
-            <button className="w-8 h-7 rounded-lg hover:bg-gray-100 text-gray-700 font-semibold flex items-center justify-center">
-              {Math.max(1, Math.ceil(filteredUsers.length / 5))}
-            </button>
-
-            <button className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600">
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
+          <div>
+            Showing {filteredUsers.length > 0 ? 1 : 0}–{filteredUsers.length} of {filteredUsers.length.toLocaleString()} users
           </div>
+
+          {filteredUsers.length > 0 && (
+            <div className="flex items-center gap-1">
+              <button className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600">
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+
+              <button className="w-7 h-7 rounded-lg bg-[#4B5F9B] text-white font-bold flex items-center justify-center shadow-xs">
+                1
+              </button>
+
+              <button className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600">
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
