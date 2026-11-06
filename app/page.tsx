@@ -305,8 +305,24 @@ export default function HappyTravelerApp() {
   // Open existing chat session
   const handleSelectSession = (session: ChatSession) => {
     setActiveSessionId(session.id);
-    setActiveRecentChat(session.title);
-    setMessages(session.messages || []);
+    setActiveRecentChat(session.title || "Chat");
+    const rawMsgs = Array.isArray(session.messages) ? session.messages : [];
+    const safeMsgs: ChatMessage[] = rawMsgs.map((m) => ({
+      id: m.id || `msg-${Date.now()}-${Math.random()}`,
+      sender: m.sender || "assistant",
+      text: m.text || "",
+      timestamp: m.timestamp || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      horizontalHotels: Array.isArray(m.horizontalHotels)
+        ? m.horizontalHotels.map((h: any) => ({
+            ...h,
+            rating: typeof h.rating === "number" && !isNaN(h.rating) ? h.rating : 4.5,
+            reviewCount: h.reviewCount || "2,400",
+            priceFormatted: h.priceFormatted || h.pricePerNight || "$280",
+            amenitiesList: Array.isArray(h.amenitiesList) ? h.amenitiesList : [],
+          }))
+        : undefined,
+    }));
+    setMessages(safeMsgs);
     setCurrentTab("chats");
     setIsSidebarOpen(false);
     setIsViewAllChatsOpen(false);
@@ -1063,11 +1079,11 @@ export default function HappyTravelerApp() {
                           onClick={() => handleSelectSession(session)}
                           className="flex-1 cursor-pointer"
                         >
-                          <div className="text-sm font-bold text-gray-900 group-hover:text-[#0c8756] transition-colors">
+                          <div className="text-sm font-bold text-gray-900 group-hover:text-[#4B5F9B] transition-colors">
                             {session.title}
                           </div>
                           <div className="text-[11px] text-gray-500 mt-0.5">
-                            {session.messages.length} messages • Updated {new Date(session.updatedAt).toLocaleDateString()}
+                            {(session.messages || []).length} messages • Updated {session.updatedAt ? new Date(session.updatedAt).toLocaleDateString() : "Recently"}
                           </div>
                         </div>
 
@@ -1091,7 +1107,7 @@ export default function HappyTravelerApp() {
                           </button>
                           <button
                             onClick={() => handleSelectSession(session)}
-                            className="px-3 py-1.5 rounded-xl bg-[#0c8756]/10 text-[#0c8756] font-semibold text-xs hover:bg-[#0c8756] hover:text-white transition-colors"
+                            className="px-3 py-1.5 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] font-semibold text-xs hover:bg-[#4B5F9B] hover:text-white transition-colors"
                           >
                             Open
                           </button>

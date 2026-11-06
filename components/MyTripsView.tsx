@@ -38,11 +38,25 @@ export interface Trip {
   travelers: string;
   description: string;
   imageUrl: string;
-  tags: {
-    label: string;
-    icon: React.ReactNode;
-  }[];
+  tags?: Array<{ label: string } | string>;
 }
+
+export function getTripTagIcon(tag: { label: string } | string) {
+  const label = typeof tag === "string" ? tag : (tag?.label || "");
+  const lower = label.toLowerCase();
+  if (
+    lower.includes("suite") ||
+    lower.includes("hotel") ||
+    lower.includes("vacation") ||
+    lower.includes("resort") ||
+    lower.includes("building")
+  ) {
+    return <Building2 className="w-3.5 h-3.5 text-[#4B5F9B]" />;
+  }
+  return <KidsClubIcon />;
+}
+
+export const renderTripTagIcon = (label: string) => getTripTagIcon(label);
 
 const LOCAL_TRIPS_KEY = "happytraveler_trips_v1";
 
@@ -88,8 +102,8 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
               description: `Family vacation to ${t.destination} with family-friendly accommodation preferences.`,
               imageUrl: "/images/miami-beach.jpg",
               tags: [
-                { label: "Family Suites", icon: <Building2 className="w-3.5 h-3.5 text-[#4B5F9B]" /> },
-                { label: "Kids Club", icon: <KidsClubIcon /> },
+                { label: "Family Suites" },
+                { label: "Kids Club" },
               ],
             }));
             setTrips(mapped);
@@ -103,7 +117,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
         if (local) {
           const parsed = JSON.parse(local);
           if (Array.isArray(parsed)) {
-            setTrips(parsed);
+            setTrips(parsed.filter(Boolean));
           }
         }
       } catch (err) {
@@ -119,9 +133,22 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
     e.preventDefault();
     if (!newTitle.trim() || !newDestination.trim()) return;
 
-    const start = new Date(newStartDate || Date.now());
-    const end = new Date(newEndDate || Date.now() + 5 * 86400000);
-    const nights = Math.max(1, Math.round((end.getTime() - start.getTime()) / (1000 * 3600 * 24)));
+    const now = Date.now();
+    const parsedStart = newStartDate ? new Date(newStartDate) : new Date(now);
+    const parsedEnd = newEndDate ? new Date(newEndDate) : new Date(now + 5 * 86400000);
+
+    const startTime = !isNaN(parsedStart.getTime()) ? parsedStart.getTime() : now;
+    const endTime = !isNaN(parsedEnd.getTime()) ? parsedEnd.getTime() : (startTime + 5 * 86400000);
+
+    const diffDays = Math.round((endTime - startTime) / (1000 * 3600 * 24));
+    const nights = Math.max(1, isNaN(diffDays) ? 5 : diffDays);
+
+    const safeStartDateStr = newStartDate && !isNaN(parsedStart.getTime())
+      ? parsedStart.toISOString().split("T")[0]
+      : new Date(startTime).toISOString().split("T")[0];
+    const safeEndDateStr = newEndDate && !isNaN(parsedEnd.getTime())
+      ? parsedEnd.toISOString().split("T")[0]
+      : new Date(endTime).toISOString().split("T")[0];
 
     const createdTrip: Trip = {
       id: `trip-${Date.now()}`,
@@ -129,19 +156,19 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
       destination: newDestination.trim(),
       status: "Planned",
       dates: `${newStartDate || "TBD"} – ${newEndDate || "TBD"}`,
-      startDate: newStartDate,
-      endDate: newEndDate,
+      startDate: newStartDate || safeStartDateStr,
+      endDate: newEndDate || safeEndDateStr,
       duration: `${nights} nights`,
       travelers: newTravelers.trim() || "Family Trip",
       description: newDescription.trim() || `Vacation to ${newDestination.trim()} planned with HappyTraveler.`,
       imageUrl: "/images/miami-beach.jpg",
       tags: [
-        { label: "Family Vacation", icon: <Building2 className="w-3.5 h-3.5 text-[#4B5F9B]" /> },
-        { label: "Kids Activities", icon: <KidsClubIcon /> },
+        { label: "Family Vacation" },
+        { label: "Kids Activities" },
       ],
     };
 
-    const updated = [createdTrip, ...trips];
+    const updated = [createdTrip, ...(trips || []).filter(Boolean)];
     setTrips(updated);
     try {
       localStorage.setItem(LOCAL_TRIPS_KEY, JSON.stringify(updated));
@@ -151,8 +178,8 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
           user_id: user.id,
           title: createdTrip.title,
           destination: createdTrip.destination,
-          start_date: newStartDate || new Date().toISOString().split("T")[0],
-          end_date: newEndDate || new Date(Date.now() + 5 * 86400000).toISOString().split("T")[0],
+          start_date: safeStartDateStr,
+          end_date: safeEndDateStr,
           nights,
           travelers_summary: createdTrip.travelers,
           status: "Planned",
@@ -170,7 +197,9 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
     setNewDescription("");
   };
 
-  const displayedTrips = trips.filter((t) => {
+  const validTrips = (trips || []).filter(Boolean);
+
+  const displayedTrips = validTrips.filter((t) => {
     if (activeTab === "upcoming") return t.status === "Planned";
     return t.status === "Completed" || t.status === "Cancelled";
   });
@@ -205,7 +234,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
       </div>
 
       {/* 2. FILTER PILL TABS */}
-      {trips.length > 0 && (
+      {validTrips.length > 0 && (
         <div className="flex items-center gap-2.5 pt-1">
           <button
             onClick={() => setActiveTab("upcoming")}
@@ -215,7 +244,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
                 : "bg-[#F8F3EC] border border-[#e5dfd4] text-gray-700 hover:bg-white"
             }`}
           >
-            Upcoming ({trips.filter((t) => t.status === "Planned").length})
+            Upcoming ({validTrips.filter((t) => t.status === "Planned").length})
           </button>
 
           <button
@@ -226,7 +255,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
                 : "bg-[#F8F3EC] border border-[#e5dfd4] text-gray-700 hover:bg-white"
             }`}
           >
-            Past ({trips.filter((t) => t.status !== "Planned").length})
+            Past ({validTrips.filter((t) => t.status !== "Planned").length})
           </button>
         </div>
       )}
@@ -237,7 +266,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
           <div className="w-8 h-8 border-3 border-[#4B5F9B] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
           <p className="text-sm text-gray-500">Loading your family itineraries...</p>
         </div>
-      ) : trips.length === 0 ? (
+      ) : validTrips.length === 0 ? (
         <div className="bg-white rounded-3xl border border-gray-200/90 p-12 text-center shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
           <div className="w-16 h-16 rounded-full bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center mx-auto mb-4">
             <Calendar className="w-8 h-8 stroke-[1.8]" />
@@ -319,15 +348,22 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
 
                 <div className="flex items-center justify-between gap-3 pt-3 mt-3 border-t border-gray-100/70">
                   <div className="flex flex-wrap items-center gap-2">
-                    {(trip.tags || []).map((tag, idx) => (
-                      <div
-                        key={idx}
-                        className="flex items-center gap-1.5 bg-[#ECF1F9] text-gray-900 px-3 py-1.5 rounded-xl text-xs font-medium hover:bg-[#DCE4F3] transition-colors"
-                      >
-                        <span className="shrink-0">{tag.icon}</span>
-                        <span>{tag.label}</span>
-                      </div>
-                    ))}
+                    {(trip.tags && trip.tags.length > 0
+                      ? trip.tags
+                      : [{ label: "Family Vacation" }, { label: "Kids Activities" }]
+                    ).map((tag, idx) => {
+                      const label = typeof tag === "string" ? tag : (tag?.label || "");
+                      if (!label) return null;
+                      return (
+                        <div
+                          key={idx}
+                          className="flex items-center gap-1.5 bg-[#ECF1F9] text-gray-900 px-3 py-1.5 rounded-xl text-xs font-medium hover:bg-[#DCE4F3] transition-colors"
+                        >
+                          <span className="shrink-0">{getTripTagIcon(tag)}</span>
+                          <span>{label}</span>
+                        </div>
+                      );
+                    })}
                   </div>
 
                   <button

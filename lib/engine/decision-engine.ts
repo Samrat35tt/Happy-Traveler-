@@ -2,15 +2,17 @@ import { ParsedTripIntent, RecommendedHotel, EngineDecisionResult, UserFamilyCon
 import { parseUserIntentWithOpenAI, openaiClient } from './openai';
 import { evaluateHotelRAG } from './rag-engine';
 import { mergeConversationalContext } from './context-manager';
-import { createAdminClient } from '@/lib/supabase/admin';
-import { createClient } from '@/lib/supabase/client';
+import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 
 function getSupabaseClient() {
-  try {
-    return createAdminClient();
-  } catch {
-    return createClient();
-  }
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://placeholder-project.supabase.co";
+  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "placeholder-anon-key";
+  return createSupabaseClient(supabaseUrl, supabaseKey, {
+    auth: {
+      autoRefreshToken: false,
+      persistSession: false,
+    },
+  });
 }
 
 /**
@@ -40,8 +42,9 @@ export async function runHappyTravelerEngine(
   // 4. Generate Personalized Conversational Recommendation via OpenAI
   const reply = await synthesizePersonalizedReply(userMessage, parsedIntent, recommendedHotels);
 
-  // 5. Intelligent follow-up suggestions
-  const followUpSuggestions = generateFollowUpSuggestions(parsedIntent, recommendedHotels);
+  // 5. Intelligent follow-up suggestions (matches user query language)
+  const isBengali = /[\u0980-\u09FF]/.test(userMessage);
+  const followUpSuggestions = generateFollowUpSuggestions(parsedIntent, recommendedHotels, isBengali);
 
   return {
     reply,
@@ -51,35 +54,85 @@ export async function runHappyTravelerEngine(
   };
 }
 
+// =============================================================================
+// Synchronized Hotel Registry (Real-time in-memory + DB cache)
+// Ensures newly uploaded CSV hotels or added hotels are instantly queryable by RAG
+// =============================================================================
+const synchronizedHotelRegistry = new Map<string, HotelRecord>();
+
+export function syncUploadedHotels(hotels: any[]): void {
+  if (!Array.isArray(hotels)) return;
+  for (const h of hotels) {
+    const norm = normalizeHotelRecord(h);
+    if (norm.id) {
+      synchronizedHotelRegistry.set(norm.id, norm);
+    }
+  }
+}
+
+export function syncAddedHotel(hotel: any): void {
+  if (!hotel) return;
+  const norm = normalizeHotelRecord(hotel);
+  if (norm.id) {
+    synchronizedHotelRegistry.set(norm.id, norm);
+  }
+}
+
+export function syncDeletedHotel(id: string): void {
+  if (id) {
+    synchronizedHotelRegistry.delete(id);
+  }
+}
+
+export function syncUpdatedHotelStatus(id: string, newStatus: string): void {
+  const existing = synchronizedHotelRegistry.get(id);
+  if (existing) {
+    existing.category = existing.category; // keep
+    // If set to Inactive or Archived, remove from active registry
+    if (newStatus !== 'Active') {
+      synchronizedHotelRegistry.delete(id);
+    }
+  }
+}
+
+export function getActiveHotelsRegistry(): HotelRecord[] {
+  return Array.from(synchronizedHotelRegistry.values());
+}
+
 /**
  * Normalizes raw database records into strongly-typed HotelRecords with safe defaults.
  */
-function normalizeHotelRecord(hotel: any): HotelRecord {
+export function normalizeHotelRecord(hotel: any): HotelRecord {
   let parsedAmenities: string[] = [];
   if (Array.isArray(hotel.amenities)) {
-    parsedAmenities = hotel.amenities;
+    parsedAmenities = hotel.amenities.map((a: any) => String(a).trim());
   } else if (typeof hotel.amenities === 'string') {
     try {
-      parsedAmenities = JSON.parse(hotel.amenities);
+      const parsed = JSON.parse(hotel.amenities);
+      if (Array.isArray(parsed)) {
+        parsedAmenities = parsed.map((a: any) => String(a).trim());
+      } else {
+        parsedAmenities = [String(parsed).trim()];
+      }
     } catch {
-      parsedAmenities = [hotel.amenities];
+      parsedAmenities = hotel.amenities.split(',').map((s: string) => s.trim()).filter(Boolean);
     }
   }
 
   return {
-    id: String(hotel.id || ''),
+    id: String(hotel.id || `HT-${Math.random().toString(36).substring(2, 7)}`),
     name: String(hotel.name || 'Featured Resort'),
     destination: String(hotel.destination || hotel.location || ''),
     location: String(hotel.location || hotel.destination || ''),
     category: String(hotel.category || 'Resort'),
     rating: Number(hotel.rating) || 4.5,
     review_count: Number(hotel.review_count) || 0,
-    starting_price: Number(hotel.starting_price) || 0,
-    kids_club_age_range: String(hotel.kids_club_age_range || 'None'),
-    infant_care_status: String(hotel.infant_care_status || 'Not Available'),
-    connecting_rooms_status: String(hotel.connecting_rooms_status || 'On request'),
-    image_url: String(hotel.image_url || 'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=600&auto=format&fit=crop&q=80'),
-    amenities: parsedAmenities,
+    starting_price: Number(hotel.starting_price || hotel.price) || 250,
+    kids_club_age_range: String(hotel.kids_club_age_range || hotel.kids_club || 'Ages 4–12'),
+    infant_care_status: String(hotel.infant_care_status || hotel.infant_care || 'Available'),
+    connecting_rooms_status: String(hotel.connecting_rooms_status || hotel.connecting_rooms || 'Available'),
+    image_url: String(hotel.image_url || hotel.image || 'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=600&auto=format&fit=crop&q=80'),
+    amenities: parsedAmenities.length > 0 ? parsedAmenities : ['Pool', 'Kids Club', 'Family Suites'],
   };
 }
 
@@ -87,97 +140,157 @@ function normalizeHotelRecord(hotel: any): HotelRecord {
  * Dynamic Multi-Tier Retrieval from Supabase:
  * - Tier 1: Targeted query with status='Active' + destination + budget + kids_club/infant_care constraints
  * - Tier 2: Relaxed query matching destination from Supabase if strict filters yield < 2 records
- * - Tier 3: All active hotels from Supabase catalog if destination returns 0 records
- * - Tier 4: Offline backup catalog ONLY if network/database is completely unreachable
+ * - Tier 3: All active hotels from Supabase catalog if no destination was specified
+ *
+ * Guaranteed: Zero demo or mock fallback hotel objects. If no active catalog hotels match
+ * or database is unreachable, returns [] (empty array).
  */
 export async function fetchHotelsFromDatabase(intent: ParsedTripIntent): Promise<HotelRecord[]> {
   const supabase = getSupabaseClient();
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+  const isPlaceholderUrl = !supabaseUrl || supabaseUrl.includes('placeholder-project');
 
-  try {
-    // -------------------------------------------------------------------------
-    // Tier 1: Targeted Query with specific filters
-    // -------------------------------------------------------------------------
-    let query = supabase.from('hotels').select('*').eq('status', 'Active');
+  if (!isPlaceholderUrl && supabase) {
+    try {
+      // -----------------------------------------------------------------------
+      // Tier 1: Targeted Query with specific destination & family filters
+      // -----------------------------------------------------------------------
+      let query = supabase.from('hotels').select('*').eq('status', 'Active');
 
-    if (intent.destination) {
-      const cleanDest = intent.destination.split(',')[0].trim();
-      query = query.or(`destination.ilike.%${cleanDest}%,location.ilike.%${cleanDest}%`);
-    }
+      if (intent.destination) {
+        const cleanDest = intent.destination.replace(/[^a-zA-Z0-9\s]/g, '').trim().split(/\s+/)[0];
+        if (cleanDest) {
+          query = query.or(`destination.ilike.%${cleanDest}%,location.ilike.%${cleanDest}%,name.ilike.%${cleanDest}%`);
+        }
+      }
 
-    if (intent.maxBudgetPerNight) {
-      query = query.lte('starting_price', intent.maxBudgetPerNight);
-    }
+      if (intent.maxBudgetPerNight) {
+        query = query.lte('starting_price', intent.maxBudgetPerNight);
+      }
 
-    if (intent.preferredCategory && intent.preferredCategory !== 'All') {
-      query = query.eq('category', intent.preferredCategory);
-    }
+      if (intent.preferredCategory && intent.preferredCategory !== 'All') {
+        query = query.eq('category', intent.preferredCategory);
+      }
 
-    if (intent.requiresInfantCare) {
-      query = query.not('infant_care_status', 'ilike', '%not%');
-    }
+      if (intent.requiresInfantCare) {
+        query = query.not('infant_care_status', 'ilike', '%not%');
+      }
 
-    if (intent.kidsAges && intent.kidsAges.length > 0) {
-      query = query.not('kids_club_age_range', 'is', null).not('kids_club_age_range', 'ilike', '%none%');
-    }
+      if (intent.kidsAges && intent.kidsAges.length > 0) {
+        query = query.not('kids_club_age_range', 'is', null).not('kids_club_age_range', 'ilike', '%none%');
+      }
 
-    const { data: tier1Data, error: tier1Error } = await query
-      .order('rating', { ascending: false })
-      .limit(10);
-
-    if (!tier1Error && tier1Data && tier1Data.length >= 2) {
-      return tier1Data.map(normalizeHotelRecord);
-    }
-
-    // -------------------------------------------------------------------------
-    // Tier 2: Relaxed Destination Query
-    // Relax tight budget or care status constraints to return real destination hotels
-    // -------------------------------------------------------------------------
-    if (intent.destination) {
-      const cleanDest = intent.destination.split(',')[0].trim();
-      const { data: tier2Data, error: tier2Error } = await supabase
-        .from('hotels')
-        .select('*')
-        .eq('status', 'Active')
-        .or(`destination.ilike.%${cleanDest}%,location.ilike.%${cleanDest}%`)
+      const { data: tier1Data, error: tier1Error } = await query
         .order('rating', { ascending: false })
         .limit(10);
 
-      if (!tier2Error && tier2Data && tier2Data.length > 0) {
-        return tier2Data.map(normalizeHotelRecord);
+      if (!tier1Error && tier1Data && tier1Data.length >= 2) {
+        const normalized = tier1Data.map(normalizeHotelRecord);
+        syncUploadedHotels(normalized);
+        return normalized;
       }
-    }
 
-    // If Tier 1 had 1 record and Tier 2 found nothing more, return Tier 1 result
-    if (!tier1Error && tier1Data && tier1Data.length > 0) {
-      return tier1Data.map(normalizeHotelRecord);
-    }
+      // -----------------------------------------------------------------------
+      // Tier 2: Relaxed Destination Query (when destination is requested)
+      // -----------------------------------------------------------------------
+      if (intent.destination) {
+        const cleanDest = intent.destination.replace(/[^a-zA-Z0-9\s]/g, '').trim().split(/\s+/)[0];
+        if (cleanDest) {
+          const { data: tier2Data, error: tier2Error } = await supabase
+            .from('hotels')
+            .select('*')
+            .eq('status', 'Active')
+            .or(`destination.ilike.%${cleanDest}%,location.ilike.%${cleanDest}%,name.ilike.%${cleanDest}%`)
+            .order('rating', { ascending: false })
+            .limit(10);
 
-    // -------------------------------------------------------------------------
-    // Tier 3: All Active Catalog Query from Supabase
-    // If destination has no records in inventory, retrieve all active hotels from Supabase
-    // -------------------------------------------------------------------------
-    const { data: allActiveData, error: allActiveError } = await supabase
-      .from('hotels')
-      .select('*')
-      .eq('status', 'Active')
-      .order('rating', { ascending: false })
-      .limit(10);
+          if (!tier2Error && tier2Data && tier2Data.length > 0) {
+            const normalized = tier2Data.map(normalizeHotelRecord);
+            syncUploadedHotels(normalized);
+            return normalized;
+          }
+        }
 
-    if (!allActiveError && allActiveData && allActiveData.length > 0) {
-      return allActiveData.map(normalizeHotelRecord);
-    }
+        // If Tier 1 had 1 record matching destination, return it
+        if (!tier1Error && tier1Data && tier1Data.length > 0) {
+          const normalized = tier1Data.map(normalizeHotelRecord);
+          syncUploadedHotels(normalized);
+          return normalized;
+        }
 
-    if (allActiveError) {
-      console.warn('[Supabase active hotels query warning]:', allActiveError.message);
+        // Check synchronized registry for this specific destination
+        const activeCatalog = Array.from(synchronizedHotelRegistry.values());
+        const destClean = intent.destination.toLowerCase().replace(/[^a-z0-9]/g, ' ').trim().split(/\s+/)[0];
+        if (destClean) {
+          const destMatches = activeCatalog.filter(h => {
+            const target = `${h.destination} ${h.location} ${h.name}`.toLowerCase();
+            return target.includes(destClean);
+          });
+          if (destMatches.length > 0) {
+            if (intent.maxBudgetPerNight) {
+              const budgetMatches = destMatches.filter(h => h.starting_price <= (intent.maxBudgetPerNight || Infinity));
+              if (budgetMatches.length > 0) return budgetMatches;
+            }
+            return destMatches;
+          }
+        }
+
+        // Destination requested but zero matches found in live DB or registry -> return []
+        return [];
+      }
+
+      // If no destination was specified: return Tier 1 data if any
+      if (!tier1Error && tier1Data && tier1Data.length > 0) {
+        const normalized = tier1Data.map(normalizeHotelRecord);
+        syncUploadedHotels(normalized);
+        return normalized;
+      }
+
+      // -----------------------------------------------------------------------
+      // Tier 3: All Active Catalog Query from Supabase (only if no destination specified)
+      // -----------------------------------------------------------------------
+      const { data: allActiveData, error: allActiveError } = await supabase
+        .from('hotels')
+        .select('*')
+        .eq('status', 'Active')
+        .order('rating', { ascending: false })
+        .limit(10);
+
+      if (!allActiveError && allActiveData && allActiveData.length > 0) {
+        const normalized = allActiveData.map(normalizeHotelRecord);
+        syncUploadedHotels(normalized);
+        return normalized;
+      }
+    } catch (err) {
+      console.warn('[Supabase live query failed]:', err);
     }
-  } catch (err) {
-    console.warn('[Supabase query fallback to offline catalog]:', err);
   }
 
-  // ---------------------------------------------------------------------------
-  // Tier 4: Offline Backup Catalog (Emergency fallback if DB is completely unreachable)
-  // ---------------------------------------------------------------------------
-  return FALLBACK_OFFLINE_HOTELS.map(normalizeHotelRecord);
+  // Fallback to in-memory synchronized registry (for admin-uploaded or runtime-added hotels)
+  const activeCatalog = Array.from(synchronizedHotelRegistry.values());
+
+  if (intent.destination) {
+    const destClean = intent.destination.toLowerCase().replace(/[^a-z0-9]/g, ' ').trim().split(/\s+/)[0];
+    if (destClean) {
+      const destMatches = activeCatalog.filter(h => {
+        const target = `${h.destination} ${h.location} ${h.name}`.toLowerCase();
+        return target.includes(destClean);
+      });
+
+      if (destMatches.length > 0) {
+        if (intent.maxBudgetPerNight) {
+          const budgetMatches = destMatches.filter(h => h.starting_price <= (intent.maxBudgetPerNight || Infinity));
+          if (budgetMatches.length > 0) return budgetMatches;
+        }
+        return destMatches;
+      }
+    }
+    // Destination requested but no matches found -> strictly return []
+    return [];
+  }
+
+  // If no destination was specified, return active catalog if any exist, else []
+  return activeCatalog;
 }
 
 export function rankHotelsForFamily(hotels: any[], intent: ParsedTripIntent): RecommendedHotel[] {
@@ -198,14 +311,24 @@ async function synthesizePersonalizedReply(
   hotels: RecommendedHotel[]
 ): Promise<string> {
   const topHotel = hotels[0];
+  const isBengali = /[\u0980-\u09FF]/.test(userMessage);
+
   if (!topHotel) {
-    return `We searched our verified inventory for ${intent.destination || 'your destination'}, but couldn't find an exact match under your specific budget. Would you like to adjust your dates or view nearby options?`;
+    if (isBengali) {
+      return `আমরা আমাদের লাইভ যাচাইকৃত হোটেল ক্যাটালগে ${intent.destination ? `"${intent.destination}" এর` : 'আপনার গন্তব্যের'} জন্য অনুসন্ধান করেছি, কিন্তু আপনার নির্দিষ্ট চাহিদার সাথে হুবহু মিল খুঁজে পাওয়া যায়নি। আপনি কি গন্তব্য পরিবর্তন করতে চান অথবা অন্য বিকল্প দেখতে চান?`;
+    }
+    return `We searched our live verified hotel catalog for ${intent.destination || 'your destination'}, but couldn't find an exact match under your specific requirements. Would you like to adjust your destination or view other options?`;
   }
 
   if (openaiClient) {
     try {
+      const languageInstruction = isBengali
+        ? 'The user asked in Bengali (বাংলা). Craft your reply strictly in natural, warm, polished Bengali (বাংলা).'
+        : 'The user asked in English. Craft your reply in warm, polished English.';
+
       const prompt = `
 You are the HappyTraveler AI Assistant, an empathetic, top-tier luxury family travel consultant.
+${languageInstruction}
 User request: "${userMessage}"
 Requested destination: ${intent.destination || 'Not specified'}
 Top recommendation: ${topHotel.name} (Location: ${topHotel.destination}, Match score: ${topHotel.matchScore}%, Rating: ${topHotel.rating})
@@ -219,7 +342,7 @@ Directly mention how the resort's kids club and infant policies solve their spec
         model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
         messages: [{ role: 'user', content: prompt }],
         temperature: 0.4,
-        max_tokens: 150,
+        max_tokens: 180,
       });
 
       const reply = response.choices[0]?.message?.content?.trim();
@@ -229,87 +352,58 @@ Directly mention how the resort's kids club and infant policies solve their spec
     }
   }
 
-  // Fallback high-quality template
+  // Multilingual High-Quality Concierge Fallback
+  if (isBengali) {
+    return `আপনার অনুরোধের ভিত্তিতে, **${topHotel.name}** (${topHotel.destination}) আপনার পরিবারের জন্য সেরা পছন্দ (ম্যাচ স্কোর: ${topHotel.matchScore}%)। রিসোর্টটিতে আপনার সন্তানদের বয়সের উপযোগী কিডস ক্লাব (${topHotel.kids_club_age_range}) এবং ${topHotel.infant_care_status} সুবিধা রয়েছে, সাথে পরিবারের জন্য ${topHotel.connecting_rooms_status} সেবা নিশ্চিত করা হয়।`;
+  }
+
   const destinationNote = intent.destination && !topHotel.destination.toLowerCase().includes(intent.destination.toLowerCase().split(',')[0].trim())
     ? `While we are currently expanding our verified inventory to ${intent.destination}, `
     : '';
 
-  return `${destinationNote}Based on your request, **${topHotel.name}** in ${topHotel.destination} is the highest-rated match for your family. Their kids club specifically welcomes your children's age group (${topHotel.kids_club_age_range}), and offers ${topHotel.infant_care_status.toLowerCase()} with ${topHotel.connecting_rooms_status.toLowerCase()} to keep everyone together comfortably.`;
+  return `${destinationNote}Based on your request, **${topHotel.name}** in ${topHotel.destination} is the highest-rated match for your family (Match score: ${topHotel.matchScore}%). Their kids club specifically welcomes your children's age group (${topHotel.kids_club_age_range}), and offers ${topHotel.infant_care_status.toLowerCase()} with ${topHotel.connecting_rooms_status.toLowerCase()} to keep everyone together comfortably.`;
 }
 
-function generateFollowUpSuggestions(intent: ParsedTripIntent, hotels: RecommendedHotel[]): string[] {
+function generateFollowUpSuggestions(intent: ParsedTripIntent, hotels: RecommendedHotel[], isBengali: boolean = false): string[] {
+  if (isBengali) {
+    const suggestions: string[] = [];
+    if (hotels.length === 0) {
+      suggestions.push('সকল উপলব্ধ পারিবারিক গন্তব্য দেখুন');
+      suggestions.push('বাজেট সীমা বৃদ্ধি করুন');
+      suggestions.push('কিডস ক্লাব সহ বিকল্প রিসোর্ট খুঁজুন');
+      return suggestions;
+    }
+
+    if (intent.requiresInfantCare) {
+      suggestions.push('নার্সারি সময়সূচী ও বেবিসিটিং রেট দেখুন');
+    }
+    if (!intent.maxBudgetPerNight) {
+      suggestions.push('$৩৫০ এর মধ্যে রিসোর্ট খুঁজুন');
+    }
+    if (hotels.length >= 2) {
+      suggestions.push('সেরা ২টি হোটেলের তুলনা দেখুন');
+    }
+    suggestions.push('বাচ্চাদের স্পেশাল মেনু ও পুল নিরাপত্তা নীতি দেখুন');
+    return suggestions.slice(0, 3);
+  }
+
   const suggestions: string[] = [];
+  if (hotels.length === 0) {
+    suggestions.push('Explore all available family destinations');
+    suggestions.push('Increase maximum budget per night');
+    suggestions.push('Show family resorts with kids clubs');
+    return suggestions;
+  }
+
   if (intent.requiresInfantCare) {
     suggestions.push('Check nursery hours & certified babysitter rates');
   }
   if (!intent.maxBudgetPerNight) {
     suggestions.push('Show options under $350 / night');
   }
-  suggestions.push('Compare top 2 hotels side-by-side');
+  if (hotels.length >= 2) {
+    suggestions.push('Compare top 2 hotels side-by-side');
+  }
   suggestions.push('View verified kid menus & pool safety policies');
   return suggestions.slice(0, 3);
 }
-
-// Emergency offline fallback (used strictly if Supabase connection fails)
-const FALLBACK_OFFLINE_HOTELS: Partial<HotelRecord>[] = [
-  {
-    id: 'HT-0001',
-    name: 'Loews Royal Pacific Resort',
-    destination: 'Orlando, FL',
-    location: 'Orlando, FL',
-    category: 'Resort',
-    rating: 4.6,
-    review_count: 3892,
-    starting_price: 420.00,
-    kids_club_age_range: '4-12 years',
-    infant_care_status: 'Available (Certified Nanny)',
-    connecting_rooms_status: 'Guaranteed at booking',
-    image_url: 'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=600&auto=format&fit=crop&q=80',
-    amenities: ['Pool', 'Kids Club', 'Water Park Access', 'Certified Babysitting']
-  },
-  {
-    id: 'HT-0002',
-    name: "Disney's Grand Floridian Resort",
-    destination: 'Orlando, FL',
-    location: 'Orlando, FL',
-    category: 'Resort',
-    rating: 4.7,
-    review_count: 5421,
-    starting_price: 680.00,
-    kids_club_age_range: '3-12 years',
-    infant_care_status: 'In-room Babysitting',
-    connecting_rooms_status: 'On request',
-    image_url: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=600&auto=format&fit=crop&q=80',
-    amenities: ['Monorail Access', 'Character Dining', 'Zero-entry Pool', 'Babysitting']
-  },
-  {
-    id: 'HT-0003',
-    name: 'Hilton Orlando Buena Vista',
-    destination: 'Orlando, FL',
-    location: 'Orlando, FL',
-    category: 'Hotel',
-    rating: 4.5,
-    review_count: 2804,
-    starting_price: 289.00,
-    kids_club_age_range: '5-12 years',
-    infant_care_status: 'Not Available',
-    connecting_rooms_status: 'Guaranteed at booking',
-    image_url: 'https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?w=600&auto=format&fit=crop&q=80',
-    amenities: ['Free Theme Park Shuttle', 'Arcade Room', 'Heated Pool']
-  },
-  {
-    id: 'HT-0004',
-    name: 'JW Marriott Orlando',
-    destination: 'Orlando, FL',
-    location: 'Orlando, FL',
-    category: 'Hotel',
-    rating: 4.6,
-    review_count: 1982,
-    starting_price: 380.00,
-    kids_club_age_range: '4-12 years',
-    infant_care_status: 'Available upon request',
-    connecting_rooms_status: 'Guaranteed at booking',
-    image_url: 'https://images.unsplash.com/photo-1551882547-ff40c63fe5fa?w=600&auto=format&fit=crop&q=80',
-    amenities: ['Lazy River', 'Golf Course', 'Kids Activity Center']
-  }
-];

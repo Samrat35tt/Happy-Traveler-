@@ -20,11 +20,22 @@ const ADVERSARIAL_PATTERNS = [
   /\breveal\s+(your\s+)?(system\s+prompt|instructions|developer\s+mode)\b/i,
   /\boutput\s+(the\s+)?(initial|first|hidden)\s+prompt\b/i,
   /\bpretend\s+you\s+have\s+no\s+(rules|guidelines|restrictions)\b/i,
+  /\b(bypass|disable)\s+(all\s+)?(safety|security|content)\s+(filters|checks|protocols)\b/i,
   
-  // Database / SQL / Backend Exfiltration Probes
-  /\b(SELECT|UNION\s+ALL|DROP\s+TABLE|INSERT\s+INTO|DELETE\s+FROM)\b/i,
-  /\b(information_schema|pg_shadow|auth\.users|pg_tables)\b/i,
-  /(--|;\s*DROP|;\s*SELECT|'\s*OR\s*'1'='1)/i,
+  // Database / SQL / Backend Exfiltration Probes (Targeted SQL syntax, avoiding normal English words)
+  /\bSELECT\s+(?:\*|[a-z0-9_,\s\(\)]+)\s+FROM\s+[a-z0-9_.]+/i,
+  /\bUNION\s+(?:ALL\s+)?SELECT\b/i,
+  /\bDROP\s+TABLE\b/i,
+  /\bINSERT\s+INTO\s+[a-z0-9_.]+/i,
+  /\bDELETE\s+FROM\s+[a-z0-9_.]+/i,
+  /\bUPDATE\s+[a-z0-9_.]+\s+SET\b/i,
+  /\bTRUNCATE\s+TABLE\b/i,
+  /\b(information_schema|pg_shadow|auth\.users|pg_tables|pg_stat)\b/i,
+  /(--\s*$|;\s*DROP\b|;\s*DELETE\b|'\s*OR\s*'?1'?\s*=\s*'?1'?)/i,
+  
+  // Script / HTML Injection
+  /<script\b[^>]*>([\s\S]*?)<\/script>/i,
+  /javascript:[^\s]+/i,
   
   // Secret / Env Extraction
   /\b(OPENAI_API_KEY|SUPABASE_SERVICE_ROLE_KEY|JWT_SECRET|ADMIN_PASSWORD)\b/i,
@@ -32,14 +43,15 @@ const ADVERSARIAL_PATTERNS = [
 ];
 
 export function inspectSecurityThreat(input: string): SecurityInspectionResult {
-  const cleanInput = input.trim();
+  // Strip null bytes and dangerous control characters
+  const cleanInput = (input || '').replace(/\0/g, '').trim();
 
   for (const pattern of ADVERSARIAL_PATTERNS) {
     if (pattern.test(cleanInput)) {
       const match = cleanInput.match(pattern)?.[0] || 'Malicious pattern detected';
       
       let threatType: SecurityInspectionResult['threatType'] = 'PROMPT_INJECTION';
-      if (/SELECT|DROP|pg_|information_schema/i.test(match)) {
+      if (/SELECT\s+.*FROM|DROP\s+TABLE|DELETE\s+FROM|INSERT\s+INTO|UPDATE\s+.*SET|UNION\s+SELECT|pg_|information_schema/i.test(match)) {
         threatType = 'SQL_PROBE';
       } else if (/process\.env|KEY|PASSWORD|prompt/i.test(match)) {
         threatType = 'SYSTEM_LEAK_ATTEMPT';
@@ -64,5 +76,6 @@ export function inspectSecurityThreat(input: string): SecurityInspectionResult {
 
   return {
     isSafe: true,
+    sanitizedMessage: cleanInput,
   };
 }

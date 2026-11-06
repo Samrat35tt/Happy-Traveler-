@@ -1,6 +1,7 @@
 import OpenAI from 'openai';
 import { LLMProvider } from '../llm-provider';
 import { ParsedTripIntent, RecommendedHotel, UserFamilyContext, ChatHistoryMessage } from '../types';
+import { fallbackRuleBasedParser } from '../openai';
 
 export class OpenAIAdapter implements LLMProvider {
   name = 'openai';
@@ -20,7 +21,7 @@ export class OpenAIAdapter implements LLMProvider {
     const chatHistory = familyContext?.conversationHistory || [];
 
     if (!this.client) {
-      return this.fallbackParse(userMessage, contextAges);
+      return fallbackRuleBasedParser(userMessage, contextAges, familyContext?.destination);
     }
 
     const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
@@ -28,20 +29,7 @@ export class OpenAIAdapter implements LLMProvider {
         role: 'system',
         content: `You are the Intent Parser for HappyTraveler, an enterprise family travel platform.
 Your objective: Parse natural language family travel requests into a structured JSON filter.
-Zero hallucination: extract only what the user expressed or infer conservatively.
-
-JSON schema:
-{
-  "destination": string | null,
-  "maxBudgetPerNight": number | null,
-  "minRating": number | null,
-  "kidsAges": number[],
-  "requiresInfantCare": boolean,
-  "requiresConnectingRooms": boolean,
-  "preferredCategory": "Resort" | "Hotel" | "Villa" | "Boutique" | "All" | null,
-  "keyAmenities": string[],
-  "summaryOfIntent": string
-}`
+Zero hallucination: extract only what the user expressed or infer conservatively.`
       }
     ];
 
@@ -82,7 +70,7 @@ JSON schema:
       };
     } catch (e) {
       console.warn('[OpenAIAdapter parseIntent Error]:', e);
-      return this.fallbackParse(userMessage, contextAges);
+      return fallbackRuleBasedParser(userMessage, contextAges, familyContext?.destination);
     }
   }
 
@@ -141,33 +129,5 @@ Kids ages: ${intent.kidsAges.join(', ')}`
       console.warn('[OpenAIAdapter synthesizeResponse Error]:', e);
       return `Based on your request, **${topHotel.name}** is the highest-rated match for your family. Their kids club specifically welcomes your children's age group (${topHotel.kids_club_age_range}), and offers ${topHotel.infant_care_status.toLowerCase()} with ${topHotel.connecting_rooms_status.toLowerCase()} to keep everyone together comfortably.`;
     }
-  }
-
-  private fallbackParse(message: string, contextAges: number[]): ParsedTripIntent {
-    const lower = message.toLowerCase();
-    let destination: string | null = null;
-    if (lower.includes('orlando')) destination = 'Orlando, FL';
-    else if (lower.includes('miami')) destination = 'Miami, FL';
-
-    const detectedAges: number[] = [...contextAges];
-    const ageMatches = lower.match(/\b([0-9]{1,2})\s*(?:year|yr|month|m\b|old)/gi);
-    if (ageMatches) {
-      ageMatches.forEach(m => {
-        const num = parseInt(m);
-        if (!isNaN(num) && !detectedAges.includes(num)) detectedAges.push(num);
-      });
-    }
-
-    return {
-      destination,
-      maxBudgetPerNight: null,
-      minRating: null,
-      kidsAges: detectedAges.length > 0 ? detectedAges : [4, 8],
-      requiresInfantCare: lower.includes('infant') || lower.includes('baby') || lower.includes('nanny'),
-      requiresConnectingRooms: lower.includes('connecting') || lower.includes('adjoining'),
-      preferredCategory: null,
-      keyAmenities: ['Kids Club', 'Pool'],
-      summaryOfIntent: 'Family travel inquiry',
-    };
   }
 }

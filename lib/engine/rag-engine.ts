@@ -29,72 +29,136 @@ export function evaluateHotelRAG(
     amenitiesMatch: [],
   };
 
-  // 1. Kids Club Age Range Evaluation
+  // 1. Kids Club Age Range Evaluation (supports hyphens, en-dashes, em-dashes, 'to', '4+', 'all ages')
   if (intent.kidsAges && intent.kidsAges.length > 0) {
-    const ageRangeStr = hotel.kids_club_age_range || '';
-    const ageMatch = ageRangeStr.match(/([0-9]+)\s*-\s*([0-9]+)/);
-    if (ageMatch) {
-      const minAge = parseInt(ageMatch[1], 10);
-      const maxAge = parseInt(ageMatch[2], 10);
-      const eligibleKids = intent.kidsAges.filter(age => age >= minAge && age <= maxAge);
+    const rawRange = (hotel.kids_club_age_range || '').trim();
+    // Normalize unicode dashes (–, —) and 'to' to standard hyphen '-'
+    const normalizedRange = rawRange.replace(/[\u2013\u2014]/g, '-').replace(/\s+to\s+/i, '-');
 
-      if (eligibleKids.length > 0) {
+    const rangeMatch = normalizedRange.match(/([0-9]{1,2})\s*-\s*([0-9]{1,2})/);
+    const plusMatch = normalizedRange.match(/([0-9]{1,2})\s*\+/);
+    const isAllAges = /all\s+ages/i.test(normalizedRange);
+
+    let minAge = 4;
+    let maxAge = 12;
+    let hasClub = false;
+
+    if (rangeMatch) {
+      minAge = parseInt(rangeMatch[1], 10);
+      maxAge = parseInt(rangeMatch[2], 10);
+      hasClub = true;
+    } else if (plusMatch) {
+      minAge = parseInt(plusMatch[1], 10);
+      maxAge = 17;
+      hasClub = true;
+    } else if (isAllAges) {
+      minAge = 0;
+      maxAge = 17;
+      hasClub = true;
+    }
+
+    if (hasClub) {
+      const eligibleKids = intent.kidsAges.filter(age => age >= minAge && age <= maxAge);
+      const youngerKids = intent.kidsAges.filter(age => age < minAge);
+
+      if (eligibleKids.length === intent.kidsAges.length) {
         score += 20;
         criteria.kidsClubMatch = true;
         reasons.push(
-          `Kids Club verified for ages ${minAge}-${maxAge} (${eligibleKids.join(', ')} yrs eligible)`
+          `Kids Club verified for ages ${minAge}–${maxAge} (all children eligible: ${eligibleKids.join(', ')} yrs)`
+        );
+      } else if (eligibleKids.length > 0) {
+        score += 14;
+        criteria.kidsClubMatch = true;
+        const note = youngerKids.length > 0 ? ` (younger child ${youngerKids.join(', ')} yrs covered by infant care)` : '';
+        reasons.push(
+          `Kids Club verified for ages ${minAge}–${maxAge} (${eligibleKids.join(', ')} yrs eligible${note})`
         );
       } else {
         score -= 10;
-        reasons.push(`Kids Club requires min age ${minAge}+ (your children: ${intent.kidsAges.join(', ')} yrs)`);
+        reasons.push(`Kids Club requires ages ${minAge}–${maxAge} (your children: ${intent.kidsAges.join(', ')} yrs)`);
       }
-    } else if (ageRangeStr.toLowerCase().includes('none') || !ageRangeStr) {
+    } else if (/none|not|n\/a/i.test(normalizedRange) || !normalizedRange) {
       score -= 10;
       reasons.push('No dedicated kids club facility on-site');
     }
   }
 
-  // 2. Infant Care Verification
+  // 2. Infant Care Verification (Strict: check negative indicators first!)
   if (intent.requiresInfantCare) {
-    const statusLower = (hotel.infant_care_status || '').toLowerCase();
-    if (statusLower.includes('available') || statusLower.includes('babysit') || statusLower.includes('nanny')) {
-      score += 15;
+    const statusLower = (hotel.infant_care_status || '').toLowerCase().trim();
+    const hasNegative = /not\s+available|none|unavailable|no\b/i.test(statusLower);
+    const hasPositive = /available|nanny|babysit|nursery|daycare|infant/i.test(statusLower);
+
+    if (hasPositive && !hasNegative) {
+      score += 20;
       criteria.infantCareMatch = true;
       reasons.push(`Verified Infant Care: ${hotel.infant_care_status}`);
     } else {
       score -= 25;
-      reasons.push('Infant care not officially offered');
+      reasons.push('Infant care not officially offered at this property');
     }
   }
 
   // 3. Guaranteed Connecting Rooms
   if (intent.requiresConnectingRooms) {
-    const connLower = (hotel.connecting_rooms_status || '').toLowerCase();
-    if (connLower.includes('guarantee')) {
+    const connLower = (hotel.connecting_rooms_status || '').toLowerCase().trim();
+    if (connLower.includes('guarantee') || connLower.includes('confirmed')) {
       score += 15;
       criteria.connectingRoomsMatch = true;
-      reasons.push('Guaranteed connecting rooms at booking confirmation');
+      reasons.push('Guaranteed connecting rooms confirmed at booking');
+    } else if (connLower.includes('available') || connLower.includes('yes')) {
+      score += 12;
+      criteria.connectingRoomsMatch = true;
+      reasons.push('Connecting family rooms available upon booking');
     } else if (connLower.includes('request')) {
-      score += 5;
+      score += 6;
+      criteria.connectingRoomsMatch = true;
       reasons.push('Connecting rooms available on request (subject to arrival)');
+    } else if (/not|none|no\b/i.test(connLower)) {
+      score -= 15;
+      reasons.push('Connecting rooms are not offered at this property');
     }
   }
 
-  // 4. Budget & Value Optimization
+  // 4. Desired Key Amenities Matching
+  if (intent.keyAmenities && intent.keyAmenities.length > 0 && Array.isArray(hotel.amenities)) {
+    const matchedAmenities: string[] = [];
+    const hotelAmenitiesLower = hotel.amenities.map(a => a.toLowerCase());
+
+    for (const reqAmenity of intent.keyAmenities) {
+      const reqLower = reqAmenity.toLowerCase();
+      if (hotelAmenitiesLower.some(ha => ha.includes(reqLower) || reqLower.includes(ha))) {
+        matchedAmenities.push(reqAmenity);
+      }
+    }
+
+    if (matchedAmenities.length > 0) {
+      criteria.amenitiesMatch = matchedAmenities;
+      score += Math.min(15, matchedAmenities.length * 5);
+      reasons.push(`Verified amenities: ${matchedAmenities.join(', ')}`);
+    }
+  }
+
+  // 5. Budget & Value Optimization
   const startingPrice = Number(hotel.starting_price) || 0;
   if (intent.maxBudgetPerNight && startingPrice > 0) {
     if (startingPrice <= intent.maxBudgetPerNight) {
-      score += 10;
+      score += 12;
       criteria.budgetMatch = true;
       const savings = Math.round(intent.maxBudgetPerNight - startingPrice);
-      reasons.push(`Within budget ($${startingPrice}/night, saving ~$${savings}/night)`);
+      if (savings > 0) {
+        reasons.push(`Within budget ($${startingPrice}/night, saving ~$${savings}/night)`);
+      } else {
+        reasons.push(`Right on budget ($${startingPrice}/night)`);
+      }
     } else {
-      score -= 15;
-      reasons.push(`Slightly above budget ($${startingPrice} vs $${intent.maxBudgetPerNight} target)`);
+      score -= 12;
+      reasons.push(`Slightly above budget target ($${startingPrice} vs $${intent.maxBudgetPerNight}/night)`);
     }
   }
 
-  // 5. Semantic Rating & Vibe Match (RAG weight)
+  // 6. Semantic Rating & Quality Vibe Match
   const rating = Number(hotel.rating) || 4.5;
   const ratingBonus = Math.round((rating - 4.0) * 20); // 4.5 -> +10, 4.8 -> +16
   score += Math.max(0, ratingBonus);

@@ -15,13 +15,22 @@ import {
 } from "lucide-react";
 
 export interface HorizontalCardHotel extends HotelData {
-  rating: number;
-  reviewCount: string;
-  priceFormatted: string;
-  amenitiesList: {
+  rating?: number;
+  reviewCount?: string;
+  priceFormatted?: string;
+  amenitiesList?: Array<{
     label: string;
-    icon: React.ReactNode;
-  }[];
+    icon?: React.ReactNode;
+  } | string>;
+}
+
+function getAmenityIcon(label: string) {
+  const lower = (label || "").toLowerCase();
+  if (lower.includes("pool") || lower.includes("water")) return <Waves className="w-3.5 h-3.5 text-[#4B5F9B] shrink-0" />;
+  if (lower.includes("club") || lower.includes("game") || lower.includes("play")) return <Gamepad2 className="w-3.5 h-3.5 text-[#4B5F9B] shrink-0" />;
+  if (lower.includes("room") || lower.includes("suite") || lower.includes("bed")) return <Bed className="w-3.5 h-3.5 text-[#4B5F9B] shrink-0" />;
+  if (lower.includes("dining") || lower.includes("restaurant") || lower.includes("food")) return <Utensils className="w-3.5 h-3.5 text-[#4B5F9B] shrink-0" />;
+  return <Building2 className="w-3.5 h-3.5 text-[#4B5F9B] shrink-0" />;
 }
 
 interface HorizontalHotelCardProps {
@@ -47,6 +56,13 @@ export function HorizontalHotelCard({
     }
   };
 
+  const ratingNum = typeof hotel.rating === "number" && !isNaN(hotel.rating) ? hotel.rating : 4.6;
+  const reviewCountStr = hotel.reviewCount || "2,400";
+  const displayPrice = hotel.priceFormatted || hotel.pricePerNight || "$280";
+  const rawAmenities = Array.isArray(hotel.amenitiesList) && hotel.amenitiesList.length > 0
+    ? hotel.amenitiesList
+    : (hotel.amenitiesSummary || ["Family Pool", "Kids Club", "Suites"]);
+
   return (
     <div className="bg-white rounded-3xl border border-gray-200/90 overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.03)] hover:shadow-md transition-shadow flex flex-col justify-between group">
       {/* Top Image with Floating Heart Button */}
@@ -58,14 +74,14 @@ export function HorizontalHotelCard({
         />
         <button
           onClick={handleHeartClick}
-          className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/95 backdrop-blur-xs shadow-md flex items-center justify-center text-gray-700 hover:text-emerald-700 hover:scale-110 active:scale-95 transition-all"
+          className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/95 backdrop-blur-xs shadow-md flex items-center justify-center text-gray-700 hover:text-[#4B5F9B] hover:scale-110 active:scale-95 transition-all"
           aria-label="Save hotel"
         >
           <Heart
             className={`w-4.5 h-4.5 transition-colors ${
               saved
-                ? "fill-[#0c8756] text-[#0c8756]"
-                : "text-gray-700 hover:text-[#0c8756]"
+                ? "fill-[#4B5F9B] text-[#4B5F9B]"
+                : "text-gray-700 hover:text-[#4B5F9B]"
             }`}
           />
         </button>
@@ -77,7 +93,7 @@ export function HorizontalHotelCard({
           {/* Hotel Name */}
           <h3
             onClick={() => onViewDetails(hotel)}
-            className="font-bold text-[15px] sm:text-base text-gray-900 leading-snug tracking-tight hover:text-[#0c8756] cursor-pointer transition-colors truncate"
+            className="font-bold text-[15px] sm:text-base text-gray-900 leading-snug tracking-tight hover:text-[#4B5F9B] cursor-pointer transition-colors truncate"
             title={hotel.name}
           >
             {hotel.name}
@@ -87,8 +103,8 @@ export function HorizontalHotelCard({
           <div className="flex items-center gap-1.5 mt-1.5 text-xs text-gray-700 font-medium truncate">
             <Star className="w-3.5 h-3.5 fill-[#f59e0b] text-[#f59e0b] shrink-0" />
             <span className="truncate">
-              {hotel.rating.toFixed(1)}{" "}
-              <span className="text-gray-500 font-normal">({hotel.reviewCount} reviews)</span>
+              {ratingNum.toFixed(1)}{" "}
+              <span className="text-gray-500 font-normal">({reviewCountStr} reviews)</span>
             </span>
           </div>
 
@@ -100,12 +116,15 @@ export function HorizontalHotelCard({
 
           {/* Amenities Row */}
           <div className="flex flex-wrap items-center gap-2 mt-3 pt-2.5 border-t border-gray-100 text-[11px] text-gray-600 font-medium">
-            {hotel.amenitiesList.slice(0, 3).map((item, idx) => (
-              <div key={idx} className="flex items-center gap-1 bg-gray-50 px-2 py-0.5 rounded-md border border-gray-100 truncate">
-                <span className="text-[#0c8756] shrink-0">{item.icon}</span>
-                <span className="truncate">{item.label}</span>
-              </div>
-            ))}
+            {rawAmenities.slice(0, 3).map((item: any, idx: number) => {
+              const label = typeof item === "string" ? item : item?.label || "Family Amenity";
+              return (
+                <div key={idx} className="flex items-center gap-1 bg-[#ECF1F9] px-2 py-0.5 rounded-md border border-[#DCE4F3] truncate">
+                  {getAmenityIcon(label)}
+                  <span className="truncate text-gray-800">{label}</span>
+                </div>
+              );
+            })}
           </div>
         </div>
 
@@ -113,14 +132,14 @@ export function HorizontalHotelCard({
         <div className="flex items-center justify-between gap-2 pt-3 mt-3 border-t border-gray-100 min-w-0">
           <div className="truncate">
             <span className="font-bold text-base text-gray-900">
-              {hotel.priceFormatted}
+              {displayPrice}
             </span>{" "}
             <span className="text-xs text-gray-500 font-normal">/ night</span>
           </div>
 
           <button
             onClick={() => onViewDetails(hotel)}
-            className="rounded-xl border border-[#0c8756] text-[#0c8756] hover:bg-[#edf8f0] active:scale-95 transition-all text-xs font-semibold px-3 py-1.5 shadow-2xs whitespace-nowrap shrink-0"
+            className="rounded-xl border border-[#4B5F9B] text-[#4B5F9B] hover:bg-[#ECF1F9] active:scale-95 transition-all text-xs font-semibold px-3 py-1.5 shadow-2xs whitespace-nowrap shrink-0"
           >
             View Details
           </button>

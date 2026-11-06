@@ -87,7 +87,8 @@ export async function POST(req: NextRequest) {
     }
 
     // 6. Execute Decision Engine with Full Conversational Context
-    const result = await runHappyTravelerEngine(trimmedMessage, {
+    const messageToProcess = threatCheck.sanitizedMessage || trimmedMessage;
+    const result = await runHappyTravelerEngine(messageToProcess, {
       familyMembers: Array.isArray(familyMembers) ? familyMembers : [],
       homeLocation,
       travelStyle,

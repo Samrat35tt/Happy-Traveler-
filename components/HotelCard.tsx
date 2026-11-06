@@ -96,14 +96,14 @@ export function HotelCard({ hotel, onViewDetails }: HotelCardProps) {
                   Kids Club
                 </div>
                 <div className="text-[11px] text-gray-500">
-                  {hotel.kidsClub.ageRange}
+                  {hotel.kidsClub?.ageRange || "Ages 4–12"}
                 </div>
               </div>
             </div>
 
             {/* 2. Infant Care */}
             <div className="flex items-center gap-2">
-              {hotel.infantCare.status === "Available" ? (
+              {(hotel.infantCare?.status || "Available") === "Available" ? (
                 <InfantCareIcon />
               ) : (
                 <div className="w-5 h-5 rounded-full border border-gray-400 text-gray-600 flex items-center justify-center shrink-0 font-serif font-bold text-[11px]">
@@ -115,7 +115,7 @@ export function HotelCard({ hotel, onViewDetails }: HotelCardProps) {
                   Infant Care
                 </div>
                 <div className="text-[11px] text-gray-500">
-                  {hotel.infantCare.status}
+                  {hotel.infantCare?.status || "Not clearly stated"}
                 </div>
               </div>
             </div>
@@ -128,7 +128,7 @@ export function HotelCard({ hotel, onViewDetails }: HotelCardProps) {
                   Connecting Rooms
                 </div>
                 <div className="text-[11px] text-gray-500">
-                  {hotel.connectingRooms.status}
+                  {hotel.connectingRooms?.status || "Limited availability"}
                 </div>
               </div>
             </div>
