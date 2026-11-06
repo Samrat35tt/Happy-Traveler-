@@ -65,36 +65,48 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
         password,
       });
 
-      let userName = email.split("@")[0];
-      let userId = `user-${Date.now()}`;
-
-      if (data?.user) {
-        userId = data.user.id;
-        userName = data.user.user_metadata?.full_name || userName;
+      if (error) {
+        showToast(error.message || "Invalid credentials. Please verify your email and password.");
+        setIsSubmitting(false);
+        return;
       }
 
-      // Check if user has previously registered profile locally
-      const localProfile = localStorage.getItem("happytraveler_user_profile_v1");
-      if (localProfile) {
-        try {
-          const parsed = JSON.parse(localProfile);
-          if (parsed.fullName) userName = parsed.fullName;
-        } catch (e) {}
+      if (!data?.user) {
+        showToast("No account found. Please check your credentials or register.");
+        setIsSubmitting(false);
+        return;
+      }
+
+      const userId = data.user.id;
+      let userName = data.user.user_metadata?.full_name || email.split("@")[0];
+
+      // Fetch authentic profile from Supabase profiles table
+      try {
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("full_name, location, travel_style")
+          .eq("id", userId)
+          .single();
+        if (profile?.full_name) {
+          userName = profile.full_name;
+        }
+      } catch (profErr) {
+        console.warn("Could not fetch remote profile:", profErr);
       }
 
       const sessionPayload = {
         id: userId,
-        email: email.trim(),
+        email: data.user.email || email.trim(),
         fullName: userName,
       };
 
-      // 2. Persist authenticated session
+      // 2. Persist real authenticated session
       localStorage.setItem("happytraveler_session_user", JSON.stringify(sessionPayload));
       localStorage.setItem(
         "happytraveler_user_profile_v1",
         JSON.stringify({
           fullName: userName,
-          email: email.trim(),
+          email: data.user.email || email.trim(),
           location: "Global",
           travelStyle: "Family Focused",
         })
@@ -105,26 +117,8 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
         router.push("/");
       }, 600);
     } catch (err: any) {
-      console.warn("Auth error:", err);
-      // Fallback local session if cloud connection pending
-      const userName = email.split("@")[0];
-      const sessionPayload = {
-        id: `user-${Date.now()}`,
-        email: email.trim(),
-        fullName: userName,
-      };
-      localStorage.setItem("happytraveler_session_user", JSON.stringify(sessionPayload));
-      localStorage.setItem(
-        "happytraveler_user_profile_v1",
-        JSON.stringify({
-          fullName: userName,
-          email: email.trim(),
-          location: "Global",
-          travelStyle: "Family Focused",
-        })
-      );
-      showToast(`Logged in successfully as ${userName}!`);
-      setTimeout(() => router.push("/"), 600);
+      console.error("Auth error:", err);
+      showToast(err.message || "Authentication failed. Please verify your network connection.");
     } finally {
       setIsSubmitting(false);
     }
@@ -136,6 +130,10 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
       showToast("Please complete all required fields.");
       return;
     }
+    if (password.length < 6) {
+      showToast("Password must be at least 6 characters.");
+      return;
+    }
     if (password !== confirmPassword) {
       showToast("Passwords do not match.");
       return;
@@ -143,7 +141,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
     setIsSubmitting(true);
 
     try {
-      // 1. Supabase real account creation
+      // 1. Supabase real account creation in Auth table
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password,
@@ -154,26 +152,21 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
         },
       });
 
-      const userId = data?.user?.id || `user-${Date.now()}`;
-      const sessionPayload = {
-        id: userId,
-        email: email.trim(),
-        fullName: fullName.trim(),
-      };
+      if (error) {
+        showToast(error.message || "Registration failed. Please check details and try again.");
+        setIsSubmitting(false);
+        return;
+      }
 
-      // 2. Persist authenticated session and profile immediately
-      localStorage.setItem("happytraveler_session_user", JSON.stringify(sessionPayload));
-      localStorage.setItem(
-        "happytraveler_user_profile_v1",
-        JSON.stringify({
-          fullName: fullName.trim(),
-          email: email.trim(),
-          location: "Global",
-          travelStyle: "Family Focused",
-        })
-      );
+      if (!data?.user) {
+        showToast("Registration could not be completed. Please try again.");
+        setIsSubmitting(false);
+        return;
+      }
 
-      // 3. Upsert into Supabase profiles table
+      const userId = data.user.id;
+
+      // 2. Real upsert into Supabase public.profiles table
       try {
         await supabase.from("profiles").upsert({
           id: userId,
@@ -181,34 +174,43 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
           full_name: fullName.trim(),
           location: "Global",
           travel_style: "Family Focused",
+          role: "traveler",
         });
-      } catch (e) {
-        console.warn("Profile table upsert:", e);
+      } catch (upsertErr) {
+        console.warn("Profiles table upsert warning:", upsertErr);
       }
 
-      showToast(`Account created for ${fullName}! Welcome to HappyTraveler.`);
-      setTimeout(() => {
-        router.push("/");
-      }, 700);
-    } catch (err: any) {
-      console.warn("Registration warning:", err);
-      const sessionPayload = {
-        id: `user-${Date.now()}`,
-        email: email.trim(),
-        fullName: fullName.trim(),
-      };
-      localStorage.setItem("happytraveler_session_user", JSON.stringify(sessionPayload));
-      localStorage.setItem(
-        "happytraveler_user_profile_v1",
-        JSON.stringify({
-          fullName: fullName.trim(),
+      // Check if session established or if confirmation email is required
+      if (data.session) {
+        const sessionPayload = {
+          id: userId,
           email: email.trim(),
-          location: "Global",
-          travelStyle: "Family Focused",
-        })
-      );
-      showToast(`Welcome, ${fullName}! Account created.`);
-      setTimeout(() => router.push("/"), 700);
+          fullName: fullName.trim(),
+        };
+        localStorage.setItem("happytraveler_session_user", JSON.stringify(sessionPayload));
+        localStorage.setItem(
+          "happytraveler_user_profile_v1",
+          JSON.stringify({
+            fullName: fullName.trim(),
+            email: email.trim(),
+            location: "Global",
+            travelStyle: "Family Focused",
+          })
+        );
+        showToast(`Account created for ${fullName}! Welcome to HappyTraveler.`);
+        setTimeout(() => {
+          router.push("/");
+        }, 700);
+      } else {
+        // Supabase project requires email confirmation
+        showToast("Account created successfully! Please check your email to confirm, then sign in.");
+        setTimeout(() => {
+          setMode("login");
+        }, 2000);
+      }
+    } catch (err: any) {
+      console.error("Registration error:", err);
+      showToast(err.message || "Failed to create account. Please check your connection.");
     } finally {
       setIsSubmitting(false);
     }

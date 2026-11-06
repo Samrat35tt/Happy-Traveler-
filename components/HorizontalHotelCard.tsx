@@ -28,7 +28,8 @@ export function renderAmenityIcon(item: any): React.ReactNode {
   if (React.isValidElement(item?.icon)) {
     return item.icon;
   }
-  const label = typeof item === "string" ? item : (item?.label || "");
+  const rawLabel = typeof item === 'string' ? item : (item?.label != null ? String(item.label) : '');
+  const label = typeof rawLabel === 'string' ? rawLabel : '';
   const lower = label.toLowerCase();
   if (lower.includes("pool") || lower.includes("water")) {
     return <Waves className="w-3.5 h-3.5 text-[#0c8756]" />;
@@ -129,8 +130,9 @@ export function HorizontalHotelCard({
 
           {/* Amenities Row */}
           <div className="flex flex-wrap items-center gap-2 mt-3 pt-2.5 border-t border-gray-100 text-[11px] text-gray-600 font-medium">
-            {(hotel.amenitiesList || []).slice(0, 3).map((item: any, idx: number) => {
-              const label = typeof item === "string" ? item : (item?.label || "Amenity");
+            {(Array.isArray(hotel.amenitiesList) ? hotel.amenitiesList : []).slice(0, 3).map((item: any, idx: number) => {
+              const rawLabel = typeof item === 'string' ? item : (item?.label != null ? String(item.label) : '');
+              const label = typeof rawLabel === 'string' && rawLabel.length > 0 ? rawLabel : 'Amenity';
               return (
                 <div key={idx} className="flex items-center gap-1 bg-gray-50 px-2 py-0.5 rounded-md border border-gray-100 truncate">
                   <span className="text-[#0c8756] shrink-0">{renderAmenityIcon(item)}</span>

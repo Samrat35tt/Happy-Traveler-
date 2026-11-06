@@ -54,78 +54,12 @@ export async function runHappyTravelerEngine(
   };
 }
 
-// Baseline verified hotels from public catalog (seeds cache on cold boot)
-const BASELINE_VERIFIED_HOTELS: HotelRecord[] = [
-  {
-    id: 'HT-0001',
-    name: 'Loews Royal Pacific Resort',
-    destination: 'Orlando, FL',
-    location: 'Orlando, FL',
-    category: 'Resort',
-    rating: 4.6,
-    review_count: 3892,
-    starting_price: 420,
-    kids_club_age_range: '4-12 years',
-    infant_care_status: 'Available (Certified Nanny)',
-    connecting_rooms_status: 'Guaranteed at booking',
-    image_url: 'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=600&auto=format&fit=crop&q=80',
-    amenities: ['Pool', 'Kids Club', 'Water Taxi', 'Universal Express', 'Family Suites'],
-  },
-  {
-    id: 'HT-0002',
-    name: "Disney's Grand Floridian Resort",
-    destination: 'Orlando, FL',
-    location: 'Orlando, FL',
-    category: 'Resort',
-    rating: 4.7,
-    review_count: 5421,
-    starting_price: 680,
-    kids_club_age_range: '3-12 years',
-    infant_care_status: 'In-room Babysitting',
-    connecting_rooms_status: 'On request',
-    image_url: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=600&auto=format&fit=crop&q=80',
-    amenities: ['Pool', 'Kids Club', 'Monorail', 'Character Dining', 'Spa'],
-  },
-  {
-    id: 'HT-0003',
-    name: 'Hilton Orlando Buena Vista',
-    destination: 'Orlando, FL',
-    location: 'Orlando, FL',
-    category: 'Hotel',
-    rating: 4.5,
-    review_count: 2804,
-    starting_price: 289,
-    kids_club_age_range: '5-12 years',
-    infant_care_status: 'Not Available',
-    connecting_rooms_status: 'Guaranteed at booking',
-    image_url: 'https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?w=600&auto=format&fit=crop&q=80',
-    amenities: ['Pool', 'Lazy River', 'Connecting Rooms', 'Disney Shuttle'],
-  },
-  {
-    id: 'HT-0004',
-    name: 'JW Marriott Orlando',
-    destination: 'Orlando, FL',
-    location: 'Orlando, FL',
-    category: 'Hotel',
-    rating: 4.6,
-    review_count: 1982,
-    starting_price: 380,
-    kids_club_age_range: '4-12 years',
-    infant_care_status: 'Available upon request',
-    connecting_rooms_status: 'Guaranteed at booking',
-    image_url: 'https://images.unsplash.com/photo-1551882547-ff40c63fe5fa?w=600&auto=format&fit=crop&q=80',
-    amenities: ['Pool', 'Kids Club', 'Golf Course', 'Family Suites'],
-  },
-];
-
 // =============================================================================
 // Synchronized Hotel Registry (Real-time in-memory + DB cache)
-// Ensures newly uploaded CSV hotels or added hotels are instantly queryable by RAG
+// Initialized strictly empty. Ensures newly uploaded CSV hotels or added hotels
+// are instantly queryable by RAG without mock or demo fallbacks.
 // =============================================================================
 const synchronizedHotelRegistry = new Map<string, HotelRecord>();
-
-// Initialize registry with verified baseline catalog
-BASELINE_VERIFIED_HOTELS.forEach(h => synchronizedHotelRegistry.set(h.id, h));
 
 /**
  * Extracts a clean primary destination term without stripping non-ASCII / Unicode letters (Bengali, Spanish, etc.)

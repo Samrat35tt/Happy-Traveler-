@@ -41,11 +41,12 @@ export interface Trip {
   tags?: Array<{ label: string } | string>;
 }
 
-export function getTripTagIcon(tag: { label: string; icon?: React.ReactNode } | string) {
+export function getTripTagIcon(tag: any) {
   if (typeof tag !== "string" && tag && React.isValidElement(tag.icon)) {
     return tag.icon;
   }
-  const label = typeof tag === "string" ? tag : (tag?.label || "");
+  const rawLabel = typeof tag === 'string' ? tag : (tag?.label != null ? String(tag.label) : '');
+  const label = typeof rawLabel === 'string' ? rawLabel : '';
   const lower = label.toLowerCase();
   if (lower.includes("baby") || lower.includes("infant") || lower.includes("care")) {
     return <InfantCareIcon />;
@@ -358,11 +359,9 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
 
                 <div className="flex items-center justify-between gap-3 pt-3 mt-3 border-t border-gray-100/70">
                   <div className="flex flex-wrap items-center gap-2">
-                    {(trip.tags && trip.tags.length > 0
-                      ? trip.tags
-                      : [{ label: "Family Vacation" }, { label: "Kids Activities" }]
-                    ).map((tag, idx) => {
-                      const label = typeof tag === "string" ? tag : (tag?.label || "");
+                    {(Array.isArray(trip.tags) ? trip.tags : []).map((tag, idx) => {
+                      const rawLabel = typeof tag === 'string' ? tag : (tag?.label != null ? String(tag.label) : '');
+                      const label = typeof rawLabel === 'string' ? rawLabel : '';
                       if (!label) return null;
                       return (
                         <div

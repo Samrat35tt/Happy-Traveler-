@@ -370,7 +370,10 @@ export default function HappyTravelerApp() {
     setSavedHotels([]);
     setProfileVersion((v) => v + 1);
 
-    showToast("Signed out successfully. Session data cleared.");
+    showToast("Signed out successfully. Redirecting to login...");
+    setTimeout(() => {
+      window.location.href = "/login";
+    }, 400);
   };
 
   const navItems = [
