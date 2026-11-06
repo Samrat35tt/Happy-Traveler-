@@ -64,7 +64,16 @@ const DESTINATION_SYNONYMS: Record<string, string> = {
 
 const GENERIC_DESTINATION_STOP_WORDS = new Set([
   'a resort', 'resort', 'a hotel', 'hotel', 'villa', 'vacation', 'family resort',
-  'trip', 'place', 'room', 'stay', 'holiday', 'family vacation', 'luxury resort'
+  'trip', 'place', 'room', 'stay', 'holiday', 'family vacation', 'luxury resort',
+  'a budget', 'budget', 'the beach', 'beach', 'request', 'site', 'arrival', 'booking',
+  'flight', 'flights'
+]);
+
+const NON_DESTINATION_QUERY_WORDS = new Set([
+  'hi', 'hello', 'hey', 'help', 'what', 'how', 'why', 'when', 'who', 'where',
+  'hotels', 'hotel', 'resorts', 'resort', 'trip', 'trips', 'vacation', 'vacations',
+  'travel', 'yes', 'no', 'ok', 'okay', 'thanks', 'thank you', 'test', 'all',
+  'options', 'recommendations', 'recommend', 'family', 'kids'
 ]);
 
 /**

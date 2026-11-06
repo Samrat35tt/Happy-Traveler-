@@ -211,7 +211,7 @@ export async function fetchHotelsFromDatabase(intent: ParsedTripIntent): Promise
         query = query.or(`destination.ilike.%${cleanDest}%,location.ilike.%${cleanDest}%,name.ilike.%${cleanDest}%`);
       }
 
-      if (intent.maxBudgetPerNight) {
+      if (typeof intent.maxBudgetPerNight === 'number') {
         query = query.lte('starting_price', intent.maxBudgetPerNight);
       }
 
@@ -241,11 +241,17 @@ export async function fetchHotelsFromDatabase(intent: ParsedTripIntent): Promise
       // Tier 2: Relaxed Destination Query (when destination is requested)
       // -----------------------------------------------------------------------
       if (cleanDest) {
-        const { data: tier2Data, error: tier2Error } = await supabase
+        let tier2Query = supabase
           .from('hotels')
           .select('*')
           .eq('status', 'Active')
-          .or(`destination.ilike.%${cleanDest}%,location.ilike.%${cleanDest}%,name.ilike.%${cleanDest}%`)
+          .or(`destination.ilike.%${cleanDest}%,location.ilike.%${cleanDest}%,name.ilike.%${cleanDest}%`);
+
+        if (typeof intent.maxBudgetPerNight === 'number') {
+          tier2Query = tier2Query.lte('starting_price', intent.maxBudgetPerNight);
+        }
+
+        const { data: tier2Data, error: tier2Error } = await tier2Query
           .order('rating', { ascending: false })
           .limit(10);
 
@@ -264,12 +270,11 @@ export async function fetchHotelsFromDatabase(intent: ParsedTripIntent): Promise
 
         // Check synchronized registry for this specific destination
         const activeCatalog = Array.from(synchronizedHotelRegistry.values());
-        const destMatches = activeCatalog.filter(h => matchesDestination(h, cleanDest));
+        let destMatches = activeCatalog.filter(h => matchesDestination(h, cleanDest));
+        if (typeof intent.maxBudgetPerNight === 'number') {
+          destMatches = destMatches.filter(h => h.starting_price <= intent.maxBudgetPerNight!);
+        }
         if (destMatches.length > 0) {
-          if (intent.maxBudgetPerNight) {
-            const budgetMatches = destMatches.filter(h => h.starting_price <= (intent.maxBudgetPerNight || Infinity));
-            if (budgetMatches.length > 0) return budgetMatches;
-          }
           return destMatches;
         }
 
@@ -287,10 +292,16 @@ export async function fetchHotelsFromDatabase(intent: ParsedTripIntent): Promise
       // -----------------------------------------------------------------------
       // Tier 3: All Active Catalog Query from Supabase (only if no destination specified)
       // -----------------------------------------------------------------------
-      const { data: allActiveData, error: allActiveError } = await supabase
+      let allActiveQuery = supabase
         .from('hotels')
         .select('*')
-        .eq('status', 'Active')
+        .eq('status', 'Active');
+
+      if (typeof intent.maxBudgetPerNight === 'number') {
+        allActiveQuery = allActiveQuery.lte('starting_price', intent.maxBudgetPerNight);
+      }
+
+      const { data: allActiveData, error: allActiveError } = await allActiveQuery
         .order('rating', { ascending: false })
         .limit(10);
 
@@ -308,19 +319,22 @@ export async function fetchHotelsFromDatabase(intent: ParsedTripIntent): Promise
   const activeCatalog = Array.from(synchronizedHotelRegistry.values());
 
   if (cleanDest) {
-    const destMatches = activeCatalog.filter(h => matchesDestination(h, cleanDest));
+    let destMatches = activeCatalog.filter(h => matchesDestination(h, cleanDest));
+    if (typeof intent.maxBudgetPerNight === 'number') {
+      destMatches = destMatches.filter(h => h.starting_price <= intent.maxBudgetPerNight!);
+    }
     if (destMatches.length > 0) {
-      if (intent.maxBudgetPerNight) {
-        const budgetMatches = destMatches.filter(h => h.starting_price <= (intent.maxBudgetPerNight || Infinity));
-        if (budgetMatches.length > 0) return budgetMatches;
-      }
       return destMatches;
     }
     // Destination requested but no matches found -> strictly return []
     return [];
   }
 
-  // If no destination was specified, return active catalog if any exist, else []
+  // If no destination was specified: return active catalog filtered by budget if specified, else []
+  if (typeof intent.maxBudgetPerNight === 'number') {
+    return activeCatalog.filter(h => h.starting_price <= intent.maxBudgetPerNight!);
+  }
+
   return activeCatalog;
 }
 
