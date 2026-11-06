@@ -20,7 +20,8 @@ CREATE INDEX IF NOT EXISTS idx_search_queries_destination ON public.search_queri
 -- Enable Row Level Security (RLS)
 ALTER TABLE public.search_queries ENABLE ROW LEVEL SECURITY;
 
--- Admins can read all queries for reporting
+-- Admins can read all queries for reporting (Idempotent)
+DROP POLICY IF EXISTS "Admins read queries" ON public.search_queries;
 CREATE POLICY "Admins read queries"
 ON public.search_queries FOR SELECT
 USING (auth.jwt() ->> 'role' = 'service_role' OR EXISTS (
@@ -28,6 +29,7 @@ USING (auth.jwt() ->> 'role' = 'service_role' OR EXISTS (
 ));
 
 -- Public / Authenticated users can insert queries
+DROP POLICY IF EXISTS "Users can insert search queries" ON public.search_queries;
 CREATE POLICY "Users can insert search queries"
 ON public.search_queries FOR INSERT
 WITH CHECK (true);

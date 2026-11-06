@@ -21,7 +21,8 @@ CREATE INDEX IF NOT EXISTS idx_upload_batches_created ON public.upload_batches(c
 -- Enable Row Level Security (RLS)
 ALTER TABLE public.upload_batches ENABLE ROW LEVEL SECURITY;
 
--- Admin only access
+-- Admin only access (Idempotent)
+DROP POLICY IF EXISTS "Admins manage upload batches" ON public.upload_batches;
 CREATE POLICY "Admins manage upload batches"
 ON public.upload_batches FOR ALL
 USING (auth.jwt() ->> 'role' = 'service_role' OR EXISTS (

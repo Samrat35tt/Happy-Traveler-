@@ -48,12 +48,14 @@ CREATE INDEX IF NOT EXISTS idx_hotels_queries ON public.hotels(queries_count DES
 -- Enable Row Level Security (RLS)
 ALTER TABLE public.hotels ENABLE ROW LEVEL SECURITY;
 
--- Public can read Active hotels
+-- Public can read Active hotels (Idempotent: safe to run multiple times)
+DROP POLICY IF EXISTS "Public read active hotels" ON public.hotels;
 CREATE POLICY "Public read active hotels"
 ON public.hotels FOR SELECT
 USING (status = 'Active');
 
 -- Admin full access
+DROP POLICY IF EXISTS "Admin full access on hotels" ON public.hotels;
 CREATE POLICY "Admin full access on hotels"
 ON public.hotels FOR ALL
 USING (auth.jwt() ->> 'role' = 'service_role' OR EXISTS (
