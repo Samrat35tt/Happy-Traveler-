@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { HotelData } from "./HotelCard";
 import {
   KidsClubIcon,
@@ -17,11 +17,13 @@ import {
   Check,
   AlertCircle,
   X,
+  Sparkles,
 } from "lucide-react";
+import { createClient } from "@/lib/supabase/client";
 
-interface SavedHotelItem extends HotelData {
-  notes: string;
-  tripTag: "orlando" | "miami";
+export interface SavedHotelItem extends HotelData {
+  notes?: string;
+  tripTag?: string;
   isCompared?: boolean;
 }
 
@@ -30,88 +32,82 @@ interface SavedHotelsViewProps {
   onAskAssistant: (hotel: HotelData) => void;
 }
 
+const LOCAL_SAVED_KEY = "happytraveler_saved_hotels_v1";
+
 export function SavedHotelsView({
   onViewDetails,
   onAskAssistant,
 }: SavedHotelsViewProps) {
-  const [activeFilter, setActiveFilter] = useState<"all" | "orlando" | "miami">("all");
-  const [comparedHotels, setComparedHotels] = useState<string[]>([
-    "loews-royal-pacific",
-    "disney-grand-floridian",
-  ]);
+  const supabase = createClient();
+  const [activeFilter, setActiveFilter] = useState<string>("all");
+  const [comparedHotels, setComparedHotels] = useState<string[]>([]);
   const [isCompareModalOpen, setIsCompareModalOpen] = useState(false);
+  const [savedList, setSavedList] = useState<SavedHotelItem[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
-  const [savedList, setSavedList] = useState<SavedHotelItem[]>([
-    {
-      id: "loews-royal-pacific",
-      name: "Loews Royal Pacific Resort",
-      location: "Orlando, FL",
-      proximity: "Near Universal Studios",
-      imageUrl: "/images/loews.jpg",
-      matchStatus: "matches",
-      matchLabel: "Matches your needs",
-      kidsClub: {
-        ageRange: "Ages 4–14",
-      },
-      infantCare: {
-        status: "Available",
-      },
-      connectingRooms: {
-        status: "Available",
-      },
-      verifiedSource: "Official hotel website",
-      verifiedDate: "Mar 1, 2026",
-      pricePerNight: "$349",
-      tripTag: "orlando",
-      notes: "Great option for our family. Has kids club and connecting rooms.",
-    },
-    {
-      id: "disney-grand-floridian",
-      name: "Disney's Grand Floridian Resort",
-      location: "Orlando, FL",
-      proximity: "Walt Disney World Resort",
-      imageUrl: "/images/grand-floridian.jpg",
-      matchStatus: "most",
-      matchLabel: "Meets most needs",
-      kidsClub: {
-        ageRange: "Ages 4–12",
-      },
-      infantCare: {
-        status: "Available",
-      },
-      connectingRooms: {
-        status: "Limited availability",
-      },
-      verifiedSource: "Official hotel website",
-      verifiedDate: "Feb 28, 2026",
-      pricePerNight: "$685",
-      tripTag: "orlando",
-      notes: "Beautiful property, family-friendly, but connecting rooms may be limited.",
-    },
-    {
-      id: "hilton-buena-vista",
-      name: "Hilton Orlando Buena Vista Palace",
-      location: "Orlando, FL",
-      proximity: "Near Disney Springs",
-      imageUrl: "/images/hilton.jpg",
-      matchStatus: "worth",
-      matchLabel: "Worth considering",
-      kidsClub: {
-        ageRange: "Ages 4–12",
-      },
-      infantCare: {
-        status: "Not clearly stated",
-      },
-      connectingRooms: {
-        status: "Available",
-      },
-      verifiedSource: "Multiple sources",
-      verifiedDate: "Feb 25, 2026",
-      pricePerNight: "$219",
-      tripTag: "miami",
-      notes: "Good location and family amenities. Need to confirm infant care.",
-    },
-  ]);
+  // Fetch live saved hotels from Supabase / localStorage
+  useEffect(() => {
+    async function fetchSaved() {
+      setIsLoading(true);
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (user) {
+          const { data, error } = await supabase
+            .from("saved_hotels")
+            .select("*, hotels(*)")
+            .eq("user_id", user.id);
+
+          if (!error && data && data.length > 0) {
+            const mapped: SavedHotelItem[] = data.map((item: any) => {
+              const h = item.hotels || {};
+              return {
+                id: item.hotel_id || h.id || `saved-${item.id}`,
+                name: h.name || "Family Resort",
+                location: h.location || h.destination || "Popular Destination",
+                proximity: h.destination ? `Near ${h.destination}` : "Family Resort Area",
+                imageUrl: h.image_url || "/images/loews.jpg",
+                matchStatus: "matches",
+                matchLabel: "Saved Favorite",
+                kidsClub: { ageRange: h.kids_club_age_range || "Ages 4–12" },
+                infantCare: {
+                  status: (h.infant_care_status || "").toLowerCase().includes("available")
+                    ? "Available"
+                    : "Not clearly stated",
+                },
+                connectingRooms: {
+                  status: (h.connecting_rooms_status || "").toLowerCase().includes("guaranteed")
+                    ? "Available"
+                    : "Limited availability",
+                },
+                verifiedSource: "Verified Hotel Catalog",
+                verifiedDate: "Live Sync",
+                pricePerNight: h.starting_price ? `$${Math.round(h.starting_price)}` : "$280",
+                tripTag: h.destination?.toLowerCase().includes("miami") ? "miami" : "orlando",
+                notes: item.notes || "Family friendly accommodation",
+              };
+            });
+            setSavedList(mapped);
+            setIsLoading(false);
+            return;
+          }
+        }
+
+        // Check local storage fallback for guest users
+        const local = localStorage.getItem(LOCAL_SAVED_KEY);
+        if (local) {
+          const parsed = JSON.parse(local);
+          if (Array.isArray(parsed)) {
+            setSavedList(parsed);
+          }
+        }
+      } catch (err) {
+        console.warn("Error loading saved hotels:", err);
+      } finally {
+        setIsLoading(false);
+      }
+    }
+    fetchSaved();
+  }, []);
 
   const toggleCompare = (id: string) => {
     setComparedHotels((prev) =>
@@ -119,9 +115,29 @@ export function SavedHotelsView({
     );
   };
 
-  const toggleHeart = (id: string) => {
-    setSavedList((prev) => prev.filter((h) => h.id !== id));
+  const toggleHeart = async (id: string) => {
+    const updated = savedList.filter((h) => h.id !== id);
+    setSavedList(updated);
+    setComparedHotels((prev) => prev.filter((item) => item !== id));
+    try {
+      localStorage.setItem(LOCAL_SAVED_KEY, JSON.stringify(updated));
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        await supabase
+          .from("saved_hotels")
+          .delete()
+          .eq("user_id", user.id)
+          .eq("hotel_id", id);
+      }
+    } catch (e) {
+      console.warn("Unsave hotel error:", e);
+    }
   };
+
+  // Extract distinct dynamic tags from saved hotels
+  const distinctTags = Array.from(
+    new Set(savedList.map((h) => h.tripTag).filter(Boolean))
+  ) as string[];
 
   const filteredHotels = savedList.filter((hotel) => {
     if (activeFilter === "all") return true;
@@ -146,287 +162,264 @@ export function SavedHotelsView({
           </div>
         </div>
 
-        {/* Compare (2) Button */}
-        <div>
-          <button
-            onClick={() => setIsCompareModalOpen(true)}
-            className="flex items-center gap-2 rounded-2xl border border-[#0c8756] bg-white text-[#0c8756] hover:bg-[#edf8f0] active:scale-95 transition-all font-semibold text-xs sm:text-sm px-4.5 py-2 shadow-2xs"
-          >
-            <ArrowLeftRight className="w-4 h-4 stroke-[2.2]" />
-            <span>Compare ({comparedHotels.length})</span>
-          </button>
-        </div>
+        {savedList.length > 0 && (
+          <div>
+            <button
+              onClick={() => setIsCompareModalOpen(true)}
+              className="flex items-center gap-2 rounded-2xl border border-[#0c8756] bg-white text-[#0c8756] hover:bg-[#edf8f0] active:scale-95 transition-all font-semibold text-xs sm:text-sm px-4.5 py-2 shadow-2xs"
+            >
+              <ArrowLeftRight className="w-4 h-4 stroke-[2.2]" />
+              <span>Compare ({comparedHotels.length})</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 2. FILTER TABS (PILL BUTTONS) */}
-      <div className="flex items-center gap-2.5 pt-1">
-        {/* All Saved */}
-        <button
-          onClick={() => setActiveFilter("all")}
-          className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
-            activeFilter === "all"
-              ? "bg-[#0c8756] text-white shadow-xs"
-              : "bg-[#F8F3EC] border border-[#e5dfd4] text-gray-700 hover:bg-white"
-          }`}
-        >
-          All Saved ({savedList.length})
-        </button>
+      {savedList.length > 0 && (
+        <div className="flex items-center gap-2.5 pt-1 overflow-x-auto">
+          <button
+            onClick={() => setActiveFilter("all")}
+            className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
+              activeFilter === "all"
+                ? "bg-[#0c8756] text-white shadow-xs"
+                : "bg-[#F8F3EC] border border-[#e5dfd4] text-gray-700 hover:bg-white"
+            }`}
+          >
+            All Saved ({savedList.length})
+          </button>
 
-        {/* Orlando Trip */}
-        <button
-          onClick={() => setActiveFilter("orlando")}
-          className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
-            activeFilter === "orlando"
-              ? "bg-[#0c8756] text-white shadow-xs"
-              : "bg-[#F8F3EC] border border-[#e5dfd4] text-gray-700 hover:bg-white"
-          }`}
-        >
-          Orlando Trip (2)
-        </button>
-
-        {/* Miami Trip */}
-        <button
-          onClick={() => setActiveFilter("miami")}
-          className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
-            activeFilter === "miami"
-              ? "bg-[#0c8756] text-white shadow-xs"
-              : "bg-[#F8F3EC] border border-[#e5dfd4] text-gray-700 hover:bg-white"
-          }`}
-        >
-          Miami Trip (1)
-        </button>
-      </div>
-
-      {/* 3. SAVED HOTEL CARDS LIST */}
-      <div className="space-y-4 pt-1">
-        {filteredHotels.map((hotel) => {
-          const isCompared = comparedHotels.includes(hotel.id);
-          return (
-            <div
-              key={hotel.id}
-              className="bg-white rounded-3xl border border-gray-200/90 p-4 sm:p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] hover:shadow-md transition-shadow group flex flex-col lg:flex-row gap-5 items-stretch"
+          {distinctTags.map((tag) => (
+            <button
+              key={tag}
+              onClick={() => setActiveFilter(tag)}
+              className={`rounded-full px-4 py-1.5 text-xs font-semibold capitalize transition-all ${
+                activeFilter === tag
+                  ? "bg-[#0c8756] text-white shadow-xs"
+                  : "bg-[#F8F3EC] border border-[#e5dfd4] text-gray-700 hover:bg-white"
+              }`}
             >
-              {/* Hotel Image with Green Heart Button */}
-              <div className="relative w-full lg:w-[240px] h-[155px] rounded-2xl overflow-hidden shrink-0 bg-gray-100">
-                <img
-                  src={hotel.imageUrl}
-                  alt={hotel.name}
-                  className="w-full h-full object-cover group-hover:scale-103 transition-transform duration-300"
-                />
-                {/* Green Heart Bookmark Badge */}
-                <button
-                  onClick={() => toggleHeart(hotel.id)}
-                  title="Remove from saved"
-                  className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white shadow-md flex items-center justify-center text-[#0c8756] hover:scale-110 active:scale-95 transition-all"
-                  aria-label="Saved hotel"
-                >
-                  <Heart className="w-4.5 h-4.5 fill-[#0c8756] text-[#0c8756]" />
-                </button>
-              </div>
+              {tag} ({savedList.filter((h) => h.tripTag === tag).length})
+            </button>
+          ))}
+        </div>
+      )}
 
-              {/* Middle Section: Title, Location & 3 Amenity Badges */}
-              <div className="flex-1 flex flex-col justify-between min-w-0">
-                <div>
-                  <h3
-                    onClick={() => onViewDetails(hotel)}
-                    className="text-lg font-bold text-gray-900 tracking-tight hover:text-[#0c8756] cursor-pointer transition-colors leading-snug"
-                  >
-                    {hotel.name}
-                  </h3>
-
-                  <div className="flex items-center gap-1.5 text-xs text-gray-500 mt-1">
-                    <MapPin className="w-3.5 h-3.5 text-gray-400 shrink-0" />
-                    <span>{hotel.location}</span>
-                  </div>
-                </div>
-
-                {/* 3 Amenity Badges */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 my-3">
-                  {/* Badge 1: Kids Club */}
-                  <div className="bg-[#edf8f0] border border-[#cbead3] rounded-2xl p-2.5 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <div className="scale-90 shrink-0">
-                        <KidsClubIcon />
-                      </div>
-                      <div className="text-[11px] leading-tight">
-                        <div className="font-semibold text-gray-900">Kids Club</div>
-                        <div className="text-gray-500">{hotel.kidsClub.ageRange}</div>
-                      </div>
-                    </div>
-                    <div className="w-4.5 h-4.5 rounded-full bg-[#0c8756] text-white flex items-center justify-center shrink-0">
-                      <Check className="w-3 h-3 stroke-[3]" />
-                    </div>
-                  </div>
-
-                  {/* Badge 2: Infant Care */}
-                  <div className="bg-[#edf8f0] border border-[#cbead3] rounded-2xl p-2.5 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <div className="scale-85 shrink-0">
-                        <InfantCareIcon />
-                      </div>
-                      <div className="text-[11px] leading-tight">
-                        <div className="font-semibold text-gray-900">Infant Care</div>
-                        <div className="text-gray-500">
-                          {hotel.infantCare.status === "Available" ? "Available" : "Not stated"}
-                        </div>
-                      </div>
-                    </div>
-                    {hotel.infantCare.status === "Available" ? (
-                      <div className="w-4.5 h-4.5 rounded-full bg-[#0c8756] text-white flex items-center justify-center shrink-0">
-                        <Check className="w-3 h-3 stroke-[3]" />
-                      </div>
-                    ) : (
-                      <div className="w-4.5 h-4.5 rounded-full bg-[#f59e0b] text-white flex items-center justify-center shrink-0">
-                        <span className="text-[10px] font-bold">!</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Badge 3: Connecting Rooms */}
-                  <div className="bg-[#edf8f0] border border-[#cbead3] rounded-2xl p-2.5 flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <div className="scale-75 shrink-0">
-                        <ConnectingRoomsIcon />
-                      </div>
-                      <div className="text-[11px] leading-tight">
-                        <div className="font-semibold text-gray-900">Connecting</div>
-                        <div className="text-gray-500">
-                          {hotel.connectingRooms.status === "Available"
-                            ? "Rooms"
-                            : "Rooms Limited"}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="w-4.5 h-4.5 rounded-full bg-[#0c8756] text-white flex items-center justify-center shrink-0">
-                      <Check className="w-3 h-3 stroke-[3]" />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Right Side: My Notes Box */}
-              <div className="w-full lg:w-[220px] bg-gray-50/90 rounded-2xl p-3.5 border border-gray-100 flex flex-col justify-between shrink-0">
-                <div>
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-gray-800">
-                    <FileText className="w-3.5 h-3.5 text-gray-500" />
-                    <span>My Notes</span>
-                  </div>
-                  <p className="text-[11.5px] text-gray-600 mt-1 leading-snug">
-                    {hotel.notes}
-                  </p>
-                </div>
-              </div>
-
-              {/* Action Buttons Column */}
-              <div className="flex flex-row lg:flex-col justify-center gap-2 shrink-0">
-                {/* View Details */}
-                <button
-                  onClick={() => onViewDetails(hotel)}
-                  className="flex-1 lg:flex-none rounded-xl border border-[#0c8756] text-[#0c8756] hover:bg-[#edf8f0] text-xs font-semibold px-4 py-2 transition-colors whitespace-nowrap shadow-2xs"
-                >
-                  View Details
-                </button>
-
-                {/* Compare */}
-                <button
-                  onClick={() => toggleCompare(hotel.id)}
-                  className={`flex-1 lg:flex-none rounded-xl border text-xs font-semibold px-4 py-2 flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
-                    isCompared
-                      ? "border-[#0c8756] bg-[#edf8f0] text-[#0c8756]"
-                      : "border-gray-200 text-gray-700 hover:bg-gray-50"
-                  }`}
-                >
-                  <ArrowLeftRight className="w-3.5 h-3.5 stroke-[2]" />
-                  <span>{isCompared ? "Compared" : "Compare"}</span>
-                </button>
-
-                {/* More Options */}
-                <button
-                  onClick={() => onAskAssistant(hotel)}
-                  title="Ask HappyTraveler about this hotel"
-                  className="w-9 h-9 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-500 flex items-center justify-center shrink-0 transition-colors"
-                  aria-label="More options"
-                >
-                  <MoreHorizontal className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* 4. COMPARE MODAL */}
-      {isCompareModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-3xl w-full max-h-[85vh] overflow-y-auto p-6 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between pb-4 border-b border-gray-100">
-              <div className="flex items-center gap-2.5">
-                <ArrowLeftRight className="w-5 h-5 text-[#0c8756]" />
-                <h3 className="text-lg font-bold text-gray-900">
-                  Compare Saved Family Hotels
-                </h3>
-              </div>
-              <button
-                onClick={() => setIsCompareModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center"
+      {/* 3. LIVE SAVED HOTEL CARDS LIST OR CLEAN EMPTY STATE */}
+      {isLoading ? (
+        <div className="bg-white rounded-3xl border border-gray-200/90 p-12 text-center shadow-xs">
+          <div className="w-8 h-8 border-3 border-[#0c8756] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+          <p className="text-sm text-gray-500">Loading your saved hotels...</p>
+        </div>
+      ) : savedList.length === 0 ? (
+        <div className="bg-white rounded-3xl border border-gray-200/90 p-12 text-center shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
+          <div className="w-16 h-16 rounded-full bg-[#edf8f0] text-[#0c8756] flex items-center justify-center mx-auto mb-4">
+            <Bookmark className="w-8 h-8 stroke-[1.8]" />
+          </div>
+          <h3 className="text-xl font-bold text-gray-900 tracking-tight">
+            No Saved Hotels Yet
+          </h3>
+          <p className="text-gray-500 max-w-md mx-auto text-sm mt-2 leading-relaxed">
+            Search for family-friendly hotels or chat with our AI assistant. Click the heart icon on any hotel card to save and compare them here.
+          </p>
+          <button
+            onClick={() =>
+              onAskAssistant({
+                id: "discover",
+                name: "Family Friendly Resorts",
+                location: "Top Destinations",
+                proximity: "Near Parks and Beaches",
+                imageUrl: "/images/loews.jpg",
+                matchStatus: "matches",
+                matchLabel: "Recommended",
+                kidsClub: { ageRange: "All Ages" },
+                infantCare: { status: "Available" },
+                connectingRooms: { status: "Available" },
+                verifiedSource: "HappyTraveler",
+                verifiedDate: "Live",
+              })
+            }
+            className="mt-6 inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#0c8756] text-white font-semibold text-sm hover:bg-[#096a43] transition-all shadow-sm"
+          >
+            <Sparkles className="w-4 h-4" />
+            <span>Discover Hotels with AI Assistant</span>
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-4 pt-1">
+          {filteredHotels.map((hotel) => {
+            const isCompared = comparedHotels.includes(hotel.id);
+            return (
+              <div
+                key={hotel.id}
+                className="bg-white rounded-3xl border border-gray-200/90 p-4 sm:p-5 shadow-[0_1px_3px_rgba(0,0,0,0.03)] hover:shadow-md transition-shadow group flex flex-col lg:flex-row gap-5 items-stretch"
               >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4 mt-6">
-              {comparedHotels.map((id) => {
-                const hotel = savedList.find((h) => h.id === id);
-                if (!hotel) return null;
-                return (
-                  <div
-                    key={hotel.id}
-                    className="rounded-2xl border border-gray-200 p-4 space-y-3 bg-gray-50/50"
+                {/* Hotel Image with Green Heart Button */}
+                <div className="relative w-full lg:w-[240px] h-[155px] rounded-2xl overflow-hidden shrink-0 bg-gray-100">
+                  <img
+                    src={hotel.imageUrl}
+                    alt={hotel.name}
+                    className="w-full h-full object-cover group-hover:scale-103 transition-transform duration-300"
+                  />
+                  <button
+                    onClick={() => toggleHeart(hotel.id)}
+                    title="Remove from saved"
+                    className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white shadow-md flex items-center justify-center text-[#0c8756] hover:scale-110 active:scale-95 transition-all"
+                    aria-label="Remove saved hotel"
                   >
-                    <img
-                      src={hotel.imageUrl}
-                      alt={hotel.name}
-                      className="w-full h-32 rounded-xl object-cover"
-                    />
-                    <h4 className="font-bold text-base text-gray-900 leading-snug">
-                      {hotel.name}
-                    </h4>
-                    <p className="text-xs text-gray-500">
-                      {hotel.location} • {hotel.proximity}
-                    </p>
+                    <Heart className="w-4.5 h-4.5 fill-[#0c8756] text-[#0c8756]" />
+                  </button>
+                </div>
 
-                    <div className="space-y-2 pt-2 border-t border-gray-200 text-xs">
-                      <div className="flex justify-between">
-                        <span className="text-gray-500">Est. Rate:</span>
-                        <span className="font-bold text-gray-900">{hotel.pricePerNight} / night</span>
+                {/* Middle Section: Title, Location & 3 Amenity Badges */}
+                <div className="flex-1 flex flex-col justify-between min-w-0">
+                  <div>
+                    <h3
+                      onClick={() => onViewDetails(hotel)}
+                      className="text-lg font-bold text-gray-900 tracking-tight hover:text-[#0c8756] cursor-pointer transition-colors leading-snug"
+                    >
+                      {hotel.name}
+                    </h3>
+
+                    <div className="flex items-center gap-1.5 text-xs text-gray-500 mt-1">
+                      <MapPin className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+                      <span>{hotel.location}</span>
+                    </div>
+                  </div>
+
+                  {/* 3 Amenity Badges */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 my-3">
+                    <div className="bg-[#edf8f0] border border-[#cbead3] rounded-2xl p-2.5 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <div className="scale-90 shrink-0">
+                          <KidsClubIcon />
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-gray-500 font-medium">Kids Club</div>
+                          <div className="text-xs font-bold text-gray-900 truncate">
+                            {hotel.kidsClub.ageRange}
+                          </div>
+                        </div>
                       </div>
-                      <div className="flex justify-between">
-                        <span className="text-gray-500">Kids Club:</span>
-                        <span className="font-semibold text-emerald-800">{hotel.kidsClub.ageRange}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-gray-500">Infant Care:</span>
-                        <span className="font-semibold text-gray-800">{hotel.infantCare.status}</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-gray-500">Connecting Rooms:</span>
-                        <span className="font-semibold text-gray-800">{hotel.connectingRooms.status}</span>
-                      </div>
+                      <Check className="w-4 h-4 text-[#0c8756] stroke-[2.5] shrink-0" />
                     </div>
 
+                    <div className="bg-[#edf8f0] border border-[#cbead3] rounded-2xl p-2.5 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <div className="scale-85 shrink-0">
+                          <InfantCareIcon />
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-gray-500 font-medium">Infant Care</div>
+                          <div className="text-xs font-bold text-gray-900 truncate">
+                            {hotel.infantCare.status}
+                          </div>
+                        </div>
+                      </div>
+                      {hotel.infantCare.status === "Available" ? (
+                        <Check className="w-4 h-4 text-[#0c8756] stroke-[2.5] shrink-0" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
+                      )}
+                    </div>
+
+                    <div className="bg-[#edf8f0] border border-[#cbead3] rounded-2xl p-2.5 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <div className="scale-85 shrink-0">
+                          <ConnectingRoomsIcon />
+                        </div>
+                        <div>
+                          <div className="text-[10px] text-gray-500 font-medium">Connecting Rooms</div>
+                          <div className="text-xs font-bold text-gray-900 truncate">
+                            {hotel.connectingRooms.status}
+                          </div>
+                        </div>
+                      </div>
+                      {hotel.connectingRooms.status === "Available" ? (
+                        <Check className="w-4 h-4 text-[#0c8756] stroke-[2.5] shrink-0" />
+                      ) : (
+                        <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
+                      )}
+                    </div>
+                  </div>
+
+                  {hotel.notes && (
+                    <div className="flex items-start gap-2 bg-[#f9fbf9] border border-gray-100 rounded-xl p-2 text-xs text-gray-600">
+                      <FileText className="w-3.5 h-3.5 text-[#0c8756] mt-0.5 shrink-0" />
+                      <span className="line-clamp-1">{hotel.notes}</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Right Column: Actions */}
+                <div className="flex lg:flex-col justify-between items-end gap-3 shrink-0 pt-3 lg:pt-0 border-t lg:border-t-0 border-gray-100">
+                  <div className="text-right">
+                    <span className="text-xl font-bold text-gray-900">
+                      {hotel.pricePerNight}
+                    </span>
+                    <span className="text-xs text-gray-500"> / night</span>
+                  </div>
+
+                  <div className="flex items-center gap-2">
                     <button
-                      onClick={() => {
-                        setIsCompareModalOpen(false);
-                        onViewDetails(hotel);
-                      }}
-                      className="w-full mt-3 bg-[#0c8756] text-white py-2 rounded-xl text-xs font-semibold hover:bg-[#096a43]"
+                      onClick={() => toggleCompare(hotel.id)}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                        isCompared
+                          ? "bg-[#0c8756] text-white"
+                          : "border border-gray-200 text-gray-700 hover:bg-gray-50"
+                      }`}
                     >
-                      View Details
+                      {isCompared ? "Added to Compare" : "Compare"}
+                    </button>
+                    <button
+                      onClick={() => onViewDetails(hotel)}
+                      className="px-3 py-1.5 rounded-xl bg-[#0c8756] text-white text-xs font-semibold hover:bg-[#096a43] transition-colors"
+                    >
+                      Details
                     </button>
                   </div>
-                );
-              })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Compare Modal */}
+      {isCompareModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-gray-200 p-6 max-w-2xl w-full shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+              <h3 className="text-lg font-bold text-gray-900">Hotel Comparison</h3>
+              <button
+                onClick={() => setIsCompareModalOpen(false)}
+                className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
+            {comparedHotels.length === 0 ? (
+              <p className="text-sm text-gray-500 py-6 text-center">
+                Select hotels by clicking "Compare" to view side-by-side family amenities.
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 gap-4">
+                {comparedHotels.map((id) => {
+                  const h = savedList.find((item) => item.id === id);
+                  if (!h) return null;
+                  return (
+                    <div key={h.id} className="p-4 rounded-2xl border border-gray-200 space-y-2">
+                      <div className="font-bold text-sm text-gray-900">{h.name}</div>
+                      <div className="text-xs text-gray-500">{h.location}</div>
+                      <div className="text-xs font-semibold text-[#0c8756]">{h.pricePerNight} / night</div>
+                      <div className="text-xs text-gray-600">Kids Club: {h.kidsClub.ageRange}</div>
+                      <div className="text-xs text-gray-600">Infant Care: {h.infantCare.status}</div>
+                      <div className="text-xs text-gray-600">Connecting Rooms: {h.connectingRooms.status}</div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
