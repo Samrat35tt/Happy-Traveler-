@@ -39,6 +39,9 @@ function checkAdminAuth(req: NextRequest): boolean {
 
 import { parseFullCsv } from "@/lib/engine/csv-parser";
 
+// In-memory fallback for upload batches when database is offline or in local dev
+let inMemoryBatches: any[] = [];
+
 export async function GET(req: NextRequest) {
   try {
     if (!checkAdminAuth(req)) {
@@ -70,6 +73,10 @@ export async function GET(req: NextRequest) {
       uploadBatches = batchesRes.status === "fulfilled" && !batchesRes.value.error ? batchesRes.value.data || [] : [];
       totalQueries = chatMsgRes.status === "fulfilled" && !chatMsgRes.value.error ? chatMsgRes.value.count || 0 : 0;
       totalSaves = savedRes.status === "fulfilled" && !savedRes.value.error ? savedRes.value.count || 0 : 0;
+    }
+
+    if (uploadBatches.length === 0 && inMemoryBatches.length > 0) {
+      uploadBatches = inMemoryBatches;
     }
 
     // If Supabase returned 0 hotels, synchronize from active engine registry
@@ -321,7 +328,7 @@ export async function POST(req: NextRequest) {
 
           await supabase.from("upload_batches").insert({
             file_name: fileName || "hotels_import.csv",
-            file_type: "CSV",
+            file_type: body.category || "Hotels",
             records_count: records.length,
             success_count: records.length,
             error_count: 0,
@@ -331,6 +338,18 @@ export async function POST(req: NextRequest) {
           console.warn("[Supabase upload batch log error]:", dbErr);
         }
       }
+
+      // Record in-memory batch for instant response reflection
+      inMemoryBatches.unshift({
+        id: `batch-${Date.now()}`,
+        file_name: fileName || "hotels_import.csv",
+        file_type: body.category || "Hotels",
+        records_count: records.length,
+        success_count: records.length,
+        error_count: 0,
+        status: "Completed",
+        created_at: new Date().toISOString(),
+      });
 
       return NextResponse.json({
         success: true,
