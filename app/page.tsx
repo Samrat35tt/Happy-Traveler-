@@ -19,6 +19,7 @@ import { ProfileView } from "@/components/ProfileView";
 import { EditProfileView } from "@/components/EditProfileView";
 import { MyTripsView } from "@/components/MyTripsView";
 import { SavedHotelsView } from "@/components/SavedHotelsView";
+import { ProductionToast } from "@/components/ProductionToast";
 import { createClient } from "@/lib/supabase/client";
 import {
   Plus,
@@ -581,12 +582,12 @@ export default function HappyTravelerApp() {
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[#ECF1F9] text-gray-900 font-sans">
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-6 right-6 z-50 bg-[#4B5F9B] text-white px-4 py-2.5 rounded-2xl shadow-xl text-sm font-medium animate-in fade-in slide-in-from-top-2">
-          {toastMessage}
-        </div>
-      )}
+      {/* Industry-Grade Animated Toast Notification */}
+      <ProductionToast
+        message={toastMessage}
+        onClose={() => setToastMessage(null)}
+        duration={3500}
+      />
 
       {/* Mobile Drawer Overlay */}
       {isSidebarOpen && (

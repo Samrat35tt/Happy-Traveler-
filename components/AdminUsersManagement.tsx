@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { ProductionToast } from "@/components/ProductionToast";
 import {
   Users,
   CheckCircle2,
@@ -143,12 +144,12 @@ export function AdminUsersManagement() {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-6 right-6 z-50 bg-[#4B5F9B] text-white px-4.5 py-3 rounded-2xl shadow-xl text-sm font-semibold animate-in fade-in slide-in-from-top-2">
-          {toastMessage}
-        </div>
-      )}
+      {/* Industry-Grade Animated Toast Notification */}
+      <ProductionToast
+        message={toastMessage}
+        onClose={() => setToastMessage(null)}
+        duration={3500}
+      />
 
       {/* 1. TOP TITLE */}
       <div>

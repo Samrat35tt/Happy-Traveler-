@@ -8,6 +8,7 @@ import { AdminDashboardView } from "@/components/AdminDashboardView";
 import { AdminReportsView } from "@/components/AdminReportsView";
 import { AdminDataUploadView } from "@/components/AdminDataUploadView";
 import { AdminSystemSettingsView } from "@/components/AdminSystemSettingsView";
+import { ProductionToast } from "@/components/ProductionToast";
 import {
   LayoutDashboard,
   Building2,
@@ -50,17 +51,16 @@ export default function AdminPortalPage() {
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
   };
 
   return (
     <div className="flex min-h-screen w-screen overflow-x-hidden bg-[#ECF1F9] text-gray-900 font-sans">
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-6 right-6 z-50 bg-[#4B5F9B] text-white px-4.5 py-3 rounded-2xl shadow-xl text-sm font-semibold animate-in fade-in slide-in-from-top-2">
-          {toastMessage}
-        </div>
-      )}
+      {/* Industry-Grade Animated Toast Notification */}
+      <ProductionToast
+        message={toastMessage}
+        onClose={() => setToastMessage(null)}
+        duration={3500}
+      />
 
       {/* 1. LEFT ADMIN SIDEBAR (BRAND DEEP NAVY THEME) */}
       <aside className="w-[260px] bg-[#1B2544] text-white flex flex-col justify-between p-4.5 shrink-0 select-none">
