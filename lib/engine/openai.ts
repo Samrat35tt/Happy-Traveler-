@@ -140,14 +140,14 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   if (!destination) {
     const destMatch = normalizedMessage.match(/\b(?:in|to|for|at|visiting|trip to|যাব|যেতে চাই)\s+([A-Za-z\s]+?)(?:\s+(?:with|for|under|around|this|next|\.|,|$)|$)/i);
     if (destMatch && destMatch[1] && destMatch[1].trim().length > 2) {
-      destination = destMatch[1].trim();
+      destination = destMatch[1].trim().replace(/^(?:a\s+)?(?:hotel|stay|resort|vacation|trip)\s+(?:in|at|to)\s+/i, '');
     } else if (fallbackDest) {
       destination = fallbackDest;
     }
   }
 
   // 2. Kids Age Detection (years, months, toddlers, infants, Bengali)
-  const detectedAges: number[] = [...profileAges];
+  const detectedAges: number[] = Array.isArray(profileAges) ? [...profileAges] : [];
 
   // Specific age patterns: e.g. "4 and 8 years old", "age 6", "4yo", "5 yr", "৪ বছর"
   const ageWithUnitRegex = /\b([0-9]{1,2})\s*(?:year|yr|yo|old|বয়েস|বয়স|বছর)/gi;

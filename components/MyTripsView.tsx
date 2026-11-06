@@ -41,9 +41,18 @@ export interface Trip {
   tags?: Array<{ label: string } | string>;
 }
 
-export function getTripTagIcon(tag: { label: string } | string) {
+export function getTripTagIcon(tag: { label: string; icon?: React.ReactNode } | string) {
+  if (typeof tag !== "string" && tag && React.isValidElement(tag.icon)) {
+    return tag.icon;
+  }
   const label = typeof tag === "string" ? tag : (tag?.label || "");
   const lower = label.toLowerCase();
+  if (lower.includes("baby") || lower.includes("infant") || lower.includes("care")) {
+    return <InfantCareIcon />;
+  }
+  if (lower.includes("connect") || lower.includes("room")) {
+    return <ConnectingRoomsIcon />;
+  }
   if (
     lower.includes("suite") ||
     lower.includes("hotel") ||
@@ -197,9 +206,10 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
     setNewDescription("");
   };
 
-  const validTrips = (trips || []).filter(Boolean);
+  const safeTrips = (trips || []).filter(Boolean);
 
-  const displayedTrips = validTrips.filter((t) => {
+  const displayedTrips = safeTrips.filter((t) => {
+    if (!t) return false;
     if (activeTab === "upcoming") return t.status === "Planned";
     return t.status === "Completed" || t.status === "Cancelled";
   });
@@ -234,7 +244,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
       </div>
 
       {/* 2. FILTER PILL TABS */}
-      {validTrips.length > 0 && (
+      {safeTrips.length > 0 && (
         <div className="flex items-center gap-2.5 pt-1">
           <button
             onClick={() => setActiveTab("upcoming")}
@@ -244,7 +254,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
                 : "bg-[#F8F3EC] border border-[#e5dfd4] text-gray-700 hover:bg-white"
             }`}
           >
-            Upcoming ({validTrips.filter((t) => t.status === "Planned").length})
+            Upcoming ({safeTrips.filter((t) => t?.status === "Planned").length})
           </button>
 
           <button
@@ -255,7 +265,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
                 : "bg-[#F8F3EC] border border-[#e5dfd4] text-gray-700 hover:bg-white"
             }`}
           >
-            Past ({validTrips.filter((t) => t.status !== "Planned").length})
+            Past ({safeTrips.filter((t) => t?.status !== "Planned").length})
           </button>
         </div>
       )}
@@ -266,7 +276,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
           <div className="w-8 h-8 border-3 border-[#4B5F9B] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
           <p className="text-sm text-gray-500">Loading your family itineraries...</p>
         </div>
-      ) : validTrips.length === 0 ? (
+      ) : safeTrips.length === 0 ? (
         <div className="bg-white rounded-3xl border border-gray-200/90 p-12 text-center shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
           <div className="w-16 h-16 rounded-full bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center mx-auto mb-4">
             <Calendar className="w-8 h-8 stroke-[1.8]" />

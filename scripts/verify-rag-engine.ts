@@ -307,6 +307,19 @@ async function runAllTests() {
     assert.ok(/[\u0980-\u09FF]/.test(result.followUpSuggestions[0]), 'Follow up suggestion should be in Bengali');
   });
 
+  await test('English query generates pure English reply and suggestions', async () => {
+    const result = await runHappyTravelerEngine('Looking for a family resort in Orlando for 2 kids ages 4 and 8, budget $450', {
+      destination: 'Orlando, FL',
+    });
+
+    assert.ok(result.recommendedHotels.length > 0);
+    assert.ok(result.reply.length > 20);
+    // Reply must NOT contain Bengali characters
+    assert.strictEqual(/[\u0980-\u09FF]/.test(result.reply), false, 'Reply should be in English for an English query');
+    assert.ok(result.followUpSuggestions.length > 0);
+    assert.strictEqual(/[\u0980-\u09FF]/.test(result.followUpSuggestions[0]), false, 'Follow up suggestion should be in English');
+  });
+
   console.log('\n============================================================');
   console.log(`📊 Test Summary: ${passedTests} / ${totalTests} Passed (100% SUCCESS)`);
   console.log('============================================================\n');

@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: `নিরাপত্তা সতর্কবার্তা: অতিরিক্ত অগ্রহণযোগ্য কার্যকলাপের কারণে আপনার IP ঠিকানাটি সাময়িকভাবে নিষিদ্ধ (Blacklisted) করা হয়েছে। অবশিষ্ট সময়: ${blacklistStatus.remainingMinutes} মিনিট।`,
+          error: `Security Warning: Your IP address is temporarily blocked due to excessive unacceptable activity. Remaining time: ${blacklistStatus.remainingMinutes} minute(s).`,
           reason: blacklistStatus.reason,
         },
         { status: 403 }
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: `রেট লিমিট অতিক্রান্ত হয়েছে! আপনি ১০ সেকেন্ডে সর্বোচ্চ ৩০টি কোয়েরি করতে পারবেন। অনুগ্রহ করে ${waitSeconds} সেকেন্ড অপেক্ষা করুন।`,
+          error: `Rate limit exceeded. You can perform up to 30 queries per 10 seconds. Please wait ${waitSeconds} second(s).`,
           retryAfterSeconds: waitSeconds,
         },
         {
@@ -63,12 +63,13 @@ export async function POST(req: NextRequest) {
 
     if (!message || typeof message !== 'string' || !message.trim()) {
       return NextResponse.json(
-        { success: false, error: 'মেসেজ ফিল্ড বাধ্যতামূলক।' },
+        { success: false, error: 'Message field is required.' },
         { status: 400 }
       );
     }
 
     const trimmedMessage = message.trim();
+    const isBengali = /[\u0980-\u09FF]/.test(trimmedMessage);
 
     // 5. Adversarial Threat & Prompt Injection Inspection
     const threatCheck = inspectSecurityThreat(trimmedMessage);
@@ -79,7 +80,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: 'নিরাপত্তা নীতি লঙ্ঘন! আপনার প্রেরিত মেসেজে ক্ষতিকর বা অননুমোদিত কোড/প্রম্পট চিহ্নিত হয়েছে। আপনার IP ঠিকানাটি পর্যবেক্ষণ ও সাময়িক ব্লকলিস্টে রাখা হয়েছে।',
+          error: isBengali
+            ? 'নিরাপত্তা নীতি লঙ্ঘন! আপনার প্রেরিত মেসেজে ক্ষতিকর বা অননুমোদিত কোড/প্রম্পট চিহ্নিত হয়েছে।'
+            : 'Security policy violation: Harmful or unauthorized code/prompt injection pattern detected.',
           securityViolation: true,
         },
         { status: 403 }

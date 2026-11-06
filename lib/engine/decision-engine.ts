@@ -63,6 +63,7 @@ const synchronizedHotelRegistry = new Map<string, HotelRecord>();
 export function syncUploadedHotels(hotels: any[]): void {
   if (!Array.isArray(hotels)) return;
   for (const h of hotels) {
+    if (h && h.status && h.status !== 'Active') continue;
     const norm = normalizeHotelRecord(h);
     if (norm.id) {
       synchronizedHotelRegistry.set(norm.id, norm);
@@ -72,6 +73,7 @@ export function syncUploadedHotels(hotels: any[]): void {
 
 export function syncAddedHotel(hotel: any): void {
   if (!hotel) return;
+  if (hotel.status && hotel.status !== 'Active') return;
   const norm = normalizeHotelRecord(hotel);
   if (norm.id) {
     synchronizedHotelRegistry.set(norm.id, norm);
@@ -103,6 +105,24 @@ export function getActiveHotelsRegistry(): HotelRecord[] {
  * Normalizes raw database records into strongly-typed HotelRecords with safe defaults.
  */
 export function normalizeHotelRecord(hotel: any): HotelRecord {
+  if (!hotel || typeof hotel !== 'object') {
+    return {
+      id: '',
+      name: '',
+      destination: '',
+      location: '',
+      category: 'Resort',
+      rating: 4.5,
+      review_count: 0,
+      starting_price: 0,
+      kids_club_age_range: '',
+      infant_care_status: '',
+      connecting_rooms_status: '',
+      image_url: '',
+      amenities: [],
+    };
+  }
+
   let parsedAmenities: string[] = [];
   if (Array.isArray(hotel.amenities)) {
     parsedAmenities = hotel.amenities.map((a: any) => String(a).trim());
@@ -120,7 +140,7 @@ export function normalizeHotelRecord(hotel: any): HotelRecord {
   }
 
   return {
-    id: String(hotel.id || `HT-${Math.random().toString(36).substring(2, 7)}`),
+    id: String(hotel.id || ''),
     name: String(hotel.name || 'Featured Resort'),
     destination: String(hotel.destination || hotel.location || ''),
     location: String(hotel.location || hotel.destination || ''),
@@ -294,6 +314,9 @@ export async function fetchHotelsFromDatabase(intent: ParsedTripIntent): Promise
 }
 
 export function rankHotelsForFamily(hotels: any[], intent: ParsedTripIntent): RecommendedHotel[] {
+  if (!Array.isArray(hotels) || hotels.length === 0) {
+    return [];
+  }
   return hotels.map(rawHotel => {
     const hotel = normalizeHotelRecord(rawHotel);
     const evaluation = evaluateHotelRAG(hotel, intent);
@@ -315,16 +338,22 @@ async function synthesizePersonalizedReply(
 
   if (!topHotel) {
     if (isBengali) {
-      return `আমরা আমাদের লাইভ যাচাইকৃত হোটেল ক্যাটালগে ${intent.destination ? `"${intent.destination}" এর` : 'আপনার গন্তব্যের'} জন্য অনুসন্ধান করেছি, কিন্তু আপনার নির্দিষ্ট চাহিদার সাথে হুবহু মিল খুঁজে পাওয়া যায়নি। আপনি কি গন্তব্য পরিবর্তন করতে চান অথবা অন্য বিকল্প দেখতে চান?`;
+      return `আমরা আমাদের লাইভ যাচাইকৃত হোটেল ক্যাটালগে ${intent.destination ? `"${intent.destination}" এর` : 'আপনার গন্তব্যের'} জন্য অনুসন্ধান করেছি, কিন্তু আপনার নির্দিষ্ট চাহিদার সাথে হুবহু মিল খুঁজে পাওয়া যায়নি। আপনি কি তারিখ, বাজেট পরিবর্তন করতে চান অথবা অন্যান্য গন্তব্য দেখতে চান?`;
     }
-    return `We searched our live verified hotel catalog for ${intent.destination || 'your destination'}, but couldn't find an exact match under your specific requirements. Would you like to adjust your destination or view other options?`;
+    return `We searched our live verified hotel catalog for ${intent.destination || 'your destination'}, but couldn't find an exact match under your specific requirements. Would you like to adjust your dates, budget, or view other destinations?`;
   }
 
   if (openaiClient) {
     try {
-      const languageInstruction = isBengali
-        ? 'The user asked in Bengali (বাংলা). Craft your reply strictly in natural, warm, polished Bengali (বাংলা).'
-        : 'The user asked in English. Craft your reply in warm, polished English.';
+      const languageInstruction = `
+CRITICAL LANGUAGE REQUIREMENT:
+Detect the exact language of the user's message: "${userMessage}".
+You MUST reply strictly in that SAME language:
+- If the customer wrote in English -> Reply in natural, professional, warm English.
+- If the customer wrote in Bengali -> Reply in natural, warm Bengali (বাংলা).
+- If the customer wrote in Spanish, French, German, Hindi, Arabic, Italian, Portuguese, Japanese, or any other language -> Reply strictly in that same language.
+Never output a different language than what the customer communicated in.
+`;
 
       const prompt = `
 You are the HappyTraveler AI Assistant, an empathetic, top-tier luxury family travel consultant.
@@ -368,8 +397,8 @@ function generateFollowUpSuggestions(intent: ParsedTripIntent, hotels: Recommend
   if (isBengali) {
     const suggestions: string[] = [];
     if (hotels.length === 0) {
+      suggestions.push('তারিখ বা বাজেট পরিবর্তন করুন');
       suggestions.push('সকল উপলব্ধ পারিবারিক গন্তব্য দেখুন');
-      suggestions.push('বাজেট সীমা বৃদ্ধি করুন');
       suggestions.push('কিডস ক্লাব সহ বিকল্প রিসোর্ট খুঁজুন');
       return suggestions;
     }
@@ -389,8 +418,8 @@ function generateFollowUpSuggestions(intent: ParsedTripIntent, hotels: Recommend
 
   const suggestions: string[] = [];
   if (hotels.length === 0) {
+    suggestions.push('Adjust budget or travel dates');
     suggestions.push('Explore all available family destinations');
-    suggestions.push('Increase maximum budget per night');
     suggestions.push('Show family resorts with kids clubs');
     return suggestions;
   }
