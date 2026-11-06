@@ -71,7 +71,7 @@ export function AdminSystemSettingsView({
                   : "bg-white text-gray-700 border border-gray-200"
               }`}
             >
-              12,480
+              Active
             </span>
           </button>
 

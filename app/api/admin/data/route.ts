@@ -49,6 +49,7 @@ export async function GET(req: NextRequest) {
     const isPlaceholder = !process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL.includes("placeholder-project");
 
     let hotels: any[] = [];
+    let users: any[] = [];
     let totalUsers = 0;
     let uploadBatches: any[] = [];
     let totalQueries = 0;
@@ -57,14 +58,15 @@ export async function GET(req: NextRequest) {
     if (!isPlaceholder) {
       const [hotelsRes, profilesRes, batchesRes, chatMsgRes, savedRes] = await Promise.allSettled([
         supabase.from("hotels").select("*").order("created_at", { ascending: false }),
-        supabase.from("profiles").select("*", { count: "exact", head: true }),
+        supabase.from("profiles").select("*").order("created_at", { ascending: false }),
         supabase.from("upload_batches").select("*").order("created_at", { ascending: false }),
         supabase.from("chat_messages").select("*", { count: "exact", head: true }),
         supabase.from("saved_hotels").select("*", { count: "exact", head: true }),
       ]);
 
       hotels = hotelsRes.status === "fulfilled" && !hotelsRes.value.error ? hotelsRes.value.data || [] : [];
-      totalUsers = profilesRes.status === "fulfilled" && !profilesRes.value.error ? profilesRes.value.count || 0 : 0;
+      users = profilesRes.status === "fulfilled" && !profilesRes.value.error ? profilesRes.value.data || [] : [];
+      totalUsers = users.length;
       uploadBatches = batchesRes.status === "fulfilled" && !batchesRes.value.error ? batchesRes.value.data || [] : [];
       totalQueries = chatMsgRes.status === "fulfilled" && !chatMsgRes.value.error ? chatMsgRes.value.count || 0 : 0;
       totalSaves = savedRes.status === "fulfilled" && !savedRes.value.error ? savedRes.value.count || 0 : 0;
@@ -86,6 +88,7 @@ export async function GET(req: NextRequest) {
         totalQueries,
         totalSaves,
         hotels,
+        users,
         uploadBatches,
       },
     });

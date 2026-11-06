@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Users,
   CheckCircle2,
@@ -49,104 +49,59 @@ export function AdminUsersManagement() {
     setTimeout(() => setToastMessage(null), 3000);
   };
 
-  const [usersList, setUsersList] = useState<AdminUserRecord[]>([
-    {
-      id: "1",
-      initials: "AR",
-      name: "Anna Roberts",
-      email: "anna.roberts@gmail.com",
-      userType: "Traveler",
-      joinedOn: "Aug 12, 2026",
-      lastActivity: "Nov 5, 2026",
-      trips: 6,
-      status: "Active",
-      colorClass: "bg-[#e2f3e8] text-[#0c8756]",
-    },
-    {
-      id: "2",
-      initials: "JM",
-      name: "James Miller",
-      email: "james.miller@outlook.com",
-      userType: "Traveler",
-      joinedOn: "Aug 10, 2026",
-      lastActivity: "Nov 5, 2026",
-      trips: 4,
-      status: "Active",
-      colorClass: "bg-[#e6effa] text-[#1e40af]",
-    },
-    {
-      id: "3",
-      initials: "SW",
-      name: "Sophia Walker",
-      email: "sophia.walker@gmail.com",
-      userType: "Traveler",
-      joinedOn: "Aug 8, 2026",
-      lastActivity: "Nov 4, 2026",
-      trips: 9,
-      status: "Suspended",
-      colorClass: "bg-[#fef3c7] text-[#92400e]",
-    },
-    {
-      id: "4",
-      initials: "DL",
-      name: "Daniel Lewis",
-      email: "daniel.lewis@yahoo.com",
-      userType: "Traveler",
-      joinedOn: "Aug 6, 2026",
-      lastActivity: "Nov 3, 2026",
-      trips: 3,
-      status: "Active",
-      colorClass: "bg-[#e0f2fe] text-[#0369a1]",
-    },
-    {
-      id: "5",
-      initials: "PT",
-      name: "Priya Thompson",
-      email: "priya.t@outlook.com",
-      userType: "Travel Agent",
-      joinedOn: "Aug 2, 2026",
-      lastActivity: "Nov 5, 2026",
-      trips: 12,
-      status: "Active",
-      colorClass: "bg-[#f3e8ff] text-[#7e22ce]",
-    },
-    {
-      id: "6",
-      initials: "MK",
-      name: "Michael King",
-      email: "michael.king@gmail.com",
-      userType: "Traveler",
-      joinedOn: "Jul 28, 2026",
-      lastActivity: "Oct 30, 2026",
-      trips: 5,
-      status: "Removed",
-      colorClass: "bg-[#f1f5f9] text-[#475569]",
-    },
-    {
-      id: "7",
-      initials: "ER",
-      name: "Emily Rose",
-      email: "emily.rose@gmail.com",
-      userType: "Traveler",
-      joinedOn: "Jul 25, 2026",
-      lastActivity: "Oct 28, 2026",
-      trips: 7,
-      status: "Active",
-      colorClass: "bg-[#e0e7ff] text-[#3730a3]",
-    },
-    {
-      id: "8",
-      initials: "AH",
-      name: "Aiden Hall",
-      email: "aiden.hall@hotmail.com",
-      userType: "Traveler",
-      joinedOn: "Jul 20, 2026",
-      lastActivity: "Oct 25, 2026",
-      trips: 2,
-      status: "Suspended",
-      colorClass: "bg-[#fef3c7] text-[#92400e]",
-    },
-  ]);
+  const [usersList, setUsersList] = useState<AdminUserRecord[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    let isMounted = true;
+    async function loadUsers() {
+      try {
+        const res = await fetch("/api/admin/data");
+        if (res.ok) {
+          const json = await res.json();
+          if (json.success && json.data && Array.isArray(json.data.users) && isMounted) {
+            const mapped: AdminUserRecord[] = json.data.users.map((u: any, idx: number) => {
+              const name = u.full_name || u.email?.split("@")[0] || "Traveler";
+              const initials = name
+                .split(" ")
+                .map((n: string) => n[0])
+                .join("")
+                .slice(0, 2)
+                .toUpperCase() || "HT";
+              return {
+                id: u.id || String(idx + 1),
+                initials,
+                name,
+                email: u.email || "",
+                userType: (u.role === "admin" ? "Travel Agent" : "Traveler") as "Traveler" | "Travel Agent" | "Hotel Partner",
+                joinedOn: u.created_at
+                  ? new Date(u.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                  : "Today",
+                lastActivity: "Recent",
+                trips: 0,
+                status: (u.is_suspended ? "Suspended" : "Active") as "Active" | "Suspended" | "Removed",
+                colorClass: "bg-blue-50 text-blue-700",
+              };
+            });
+            setUsersList(mapped);
+          }
+        }
+      } catch (e) {
+        console.error("Failed to load users from Supabase:", e);
+      } finally {
+        if (isMounted) setIsLoading(false);
+      }
+    }
+    loadUsers();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const totalUsersCount = usersList.length;
+  const activeUsersCount = usersList.filter((u) => u.status === "Active").length;
+  const suspendedUsersCount = usersList.filter((u) => u.status === "Suspended").length;
+  const removedUsersCount = usersList.filter((u) => u.status === "Removed").length;
 
   const toggleSelectRow = (id: string) => {
     setSelectedRows((prev) =>
@@ -214,7 +169,7 @@ export function AdminUsersManagement() {
           </div>
           <div>
             <div className="text-2xl font-bold text-gray-900 tracking-tight leading-none">
-              12,480
+              {isLoading ? "..." : totalUsersCount.toLocaleString()}
             </div>
             <div className="text-xs text-gray-500 mt-1">Total Users</div>
           </div>
@@ -227,7 +182,7 @@ export function AdminUsersManagement() {
           </div>
           <div>
             <div className="text-2xl font-bold text-gray-900 tracking-tight leading-none">
-              10,932
+              {isLoading ? "..." : activeUsersCount.toLocaleString()}
             </div>
             <div className="text-xs text-gray-500 mt-1">Active Users</div>
           </div>
@@ -240,7 +195,7 @@ export function AdminUsersManagement() {
           </div>
           <div>
             <div className="text-2xl font-bold text-gray-900 tracking-tight leading-none">
-              1,028
+              {isLoading ? "..." : suspendedUsersCount.toLocaleString()}
             </div>
             <div className="text-xs text-gray-500 mt-1">Suspended</div>
           </div>
@@ -253,7 +208,7 @@ export function AdminUsersManagement() {
           </div>
           <div>
             <div className="text-2xl font-bold text-gray-900 tracking-tight leading-none">
-              520
+              {isLoading ? "..." : removedUsersCount.toLocaleString()}
             </div>
             <div className="text-xs text-gray-500 mt-1">Removed</div>
           </div>
@@ -266,9 +221,9 @@ export function AdminUsersManagement() {
           </div>
           <div>
             <div className="text-2xl font-bold text-gray-900 tracking-tight leading-none">
-              328
+              {isLoading ? "..." : totalUsersCount.toLocaleString()}
             </div>
-            <div className="text-xs text-gray-500 mt-1">New (Last 30 Days)</div>
+            <div className="text-xs text-gray-500 mt-1">Live Registered</div>
           </div>
         </div>
       </div>
@@ -526,7 +481,7 @@ export function AdminUsersManagement() {
 
         {/* 5. PAGINATION BAR */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-3.5 border-t border-gray-100 bg-white text-xs text-gray-500">
-          <div>Showing 1–8 of 12,480 users</div>
+          <div>Showing {filteredUsers.length > 0 ? 1 : 0}–{filteredUsers.length} of {filteredUsers.length.toLocaleString()} users</div>
 
           <div className="flex items-center gap-1">
             <button className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600">

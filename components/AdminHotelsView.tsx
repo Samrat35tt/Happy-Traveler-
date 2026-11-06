@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Bed,
   Building2,
@@ -55,74 +55,45 @@ export function AdminHotelsView({
 
   const [selectedRows, setSelectedRows] = useState<string[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
+  const [hotelsList, setHotelsList] = useState<AdminHotelListing[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
-  const [hotelsList, setHotelsList] = useState<AdminHotelListing[]>([
-    {
-      id: "1",
-      code: "ID: HT-0001",
-      name: "Loews Royal Pacific Resort",
-      destination: "Orlando, FL",
-      category: "Resort",
-      rating: 4.6,
-      reviews: "3,892",
-      queries: "5,642",
-      saves: "4,128",
-      status: "Active",
-      imageUrl: "/images/loews.jpg",
-    },
-    {
-      id: "2",
-      code: "ID: HT-0002",
-      name: "Disney's Grand Floridian Resort",
-      destination: "Orlando, FL",
-      category: "Resort",
-      rating: 4.7,
-      reviews: "5,421",
-      queries: "4,981",
-      saves: "3,976",
-      status: "Active",
-      imageUrl: "/images/grand-floridian.jpg",
-    },
-    {
-      id: "3",
-      code: "ID: HT-0003",
-      name: "Hilton Orlando Buena Vista",
-      destination: "Orlando, FL",
-      category: "Hotel",
-      rating: 4.5,
-      reviews: "2,804",
-      queries: "3,297",
-      saves: "2,844",
-      status: "Active",
-      imageUrl: "/images/hilton.jpg",
-    },
-    {
-      id: "4",
-      code: "ID: HT-0004",
-      name: "JW Marriott Orlando",
-      destination: "Orlando, FL",
-      category: "Hotel",
-      rating: 4.6,
-      reviews: "1,982",
-      queries: "2,356",
-      saves: "1,982",
-      status: "Active",
-      imageUrl: "/images/jw-marriott.jpg",
-    },
-    {
-      id: "5",
-      code: "ID: HT-0005",
-      name: "Hyatt Regency Orlando",
-      destination: "Orlando, FL",
-      category: "Hotel",
-      rating: 4.4,
-      reviews: "1,743",
-      queries: "2,118",
-      saves: "1,743",
-      status: "Inactive",
-      imageUrl: "/images/hyatt.jpg",
-    },
-  ]);
+  const fetchHotels = async () => {
+    try {
+      const res = await fetch("/api/admin/data");
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && json.data && Array.isArray(json.data.hotels)) {
+          const mapped: AdminHotelListing[] = json.data.hotels.map((h: any, idx: number) => ({
+            id: String(h.id || idx + 1),
+            code: `ID: ${h.id || `HT-${(idx + 1).toString().padStart(4, "0")}`}`,
+            name: h.name || "Untitled Hotel",
+            destination: h.destination || "Orlando, FL",
+            category: (h.category === "Hotel" ? "Hotel" : "Resort") as "Resort" | "Hotel",
+            rating: Number(h.rating) || 4.5,
+            reviews: (h.review_count ?? h.reviews ?? 0).toLocaleString(),
+            queries: (h.queries_count ?? h.queries ?? 0).toLocaleString(),
+            saves: (h.saves_count ?? h.saves ?? 0).toLocaleString(),
+            status: (h.status === "Inactive" ? "Inactive" : "Active") as "Active" | "Inactive",
+            imageUrl: h.image_url || h.imageUrl || "/images/loews.jpg",
+          }));
+          setHotelsList(mapped);
+        }
+      }
+    } catch (e) {
+      console.error("Failed to fetch hotels from Supabase:", e);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchHotels();
+  }, []);
+
+  const totalCount = hotelsList.length;
+  const activeCount = hotelsList.filter((h) => h.status === "Active").length;
+  const inactiveCount = hotelsList.filter((h) => h.status === "Inactive").length;
 
   const toggleSelectRow = (id: string) => {
     setSelectedRows((prev) =>
@@ -189,7 +160,7 @@ export function AdminHotelsView({
           </div>
           <div>
             <div className="text-2xl font-bold text-gray-900 tracking-tight leading-none">
-              8,420
+              {isLoading ? "..." : totalCount.toLocaleString()}
             </div>
             <div className="text-xs text-gray-500 mt-1">Total Hotels</div>
           </div>
@@ -202,7 +173,7 @@ export function AdminHotelsView({
           </div>
           <div>
             <div className="text-2xl font-bold text-gray-900 tracking-tight leading-none">
-              6,214
+              {isLoading ? "..." : activeCount.toLocaleString()}
             </div>
             <div className="text-xs text-gray-500 mt-1">Active</div>
           </div>
@@ -215,7 +186,7 @@ export function AdminHotelsView({
           </div>
           <div>
             <div className="text-2xl font-bold text-gray-900 tracking-tight leading-none">
-              521
+              {isLoading ? "..." : inactiveCount.toLocaleString()}
             </div>
             <div className="text-xs text-gray-500 mt-1">Inactive</div>
           </div>
@@ -228,7 +199,7 @@ export function AdminHotelsView({
           </div>
           <div>
             <div className="text-2xl font-bold text-gray-900 tracking-tight leading-none">
-              137
+              0
             </div>
             <div className="text-xs text-gray-500 mt-1">Archived</div>
           </div>
@@ -457,7 +428,9 @@ export function AdminHotelsView({
 
         {/* 5. PAGINATION BAR */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-3.5 border-t border-gray-100 bg-white text-xs text-gray-500">
-          <div>Showing 1–5 of 8,420 hotels</div>
+          <div>
+            Showing {filteredHotels.length > 0 ? (currentPage - 1) * 5 + 1 : 0}–{Math.min(currentPage * 5, filteredHotels.length)} of {filteredHotels.length.toLocaleString()} hotels
+          </div>
 
           <div className="flex items-center gap-1">
             <button

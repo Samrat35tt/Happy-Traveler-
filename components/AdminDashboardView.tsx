@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import {
   Users,
   Bed,
@@ -37,6 +37,48 @@ export function AdminDashboardView({
   onShowToast,
 }: AdminDashboardViewProps) {
   const [dateRange, setDateRange] = useState("Last 30 Days");
+  const [stats, setStats] = useState({
+    totalUsers: 0,
+    totalHotels: 0,
+    totalQueries: 0,
+    totalSaves: 0,
+    topDestination: "Orlando, FL",
+    topDestinationQueries: 0,
+    isLoading: true,
+  });
+
+  useEffect(() => {
+    let isMounted = true;
+    async function loadStats() {
+      try {
+        const res = await fetch("/api/admin/data");
+        if (res.ok) {
+          const json = await res.json();
+          if (json.success && json.data && isMounted) {
+            setStats({
+              totalUsers: json.data.totalUsers ?? 0,
+              totalHotels: json.data.totalHotels ?? 0,
+              totalQueries: json.data.totalQueries ?? 0,
+              totalSaves: json.data.totalSaves ?? 0,
+              topDestination: json.data.hotels?.[0]?.destination || "Orlando, FL",
+              topDestinationQueries: json.data.totalQueries ?? 0,
+              isLoading: false,
+            });
+          }
+        }
+      } catch (e) {
+        console.error("Failed to load admin stats", e);
+      } finally {
+        if (isMounted) {
+          setStats((prev) => ({ ...prev, isLoading: false }));
+        }
+      }
+    }
+    loadStats();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
@@ -77,9 +119,11 @@ export function AdminDashboardView({
             <span className="text-xs font-semibold text-gray-500">Total Users</span>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-bold text-gray-900 tracking-tight">24,892</div>
+            <div className="text-2xl font-bold text-gray-900 tracking-tight">
+              {stats.isLoading ? "..." : stats.totalUsers.toLocaleString()}
+            </div>
             <div className="text-[11.5px] font-semibold text-emerald-600 mt-0.5 flex items-center gap-1">
-              <span>↑ +12.5%</span>
+              <span>Live in Supabase</span>
             </div>
           </div>
         </div>
@@ -96,9 +140,11 @@ export function AdminDashboardView({
             <span className="text-xs font-semibold text-gray-500">Total Hotels</span>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-bold text-gray-900 tracking-tight">8,420</div>
+            <div className="text-2xl font-bold text-gray-900 tracking-tight">
+              {stats.isLoading ? "..." : stats.totalHotels.toLocaleString()}
+            </div>
             <div className="text-[11.5px] font-semibold text-emerald-600 mt-0.5 flex items-center gap-1">
-              <span>↑ +4.8%</span>
+              <span>Live in Supabase</span>
             </div>
           </div>
         </div>
@@ -112,9 +158,11 @@ export function AdminDashboardView({
             <span className="text-xs font-semibold text-gray-500">Total Queries</span>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-bold text-gray-900 tracking-tight">18,763</div>
+            <div className="text-2xl font-bold text-gray-900 tracking-tight">
+              {stats.isLoading ? "..." : stats.totalQueries.toLocaleString()}
+            </div>
             <div className="text-[11.5px] font-semibold text-emerald-600 mt-0.5 flex items-center gap-1">
-              <span>↑ +18.2%</span>
+              <span>Live Queries</span>
             </div>
           </div>
         </div>
@@ -128,9 +176,11 @@ export function AdminDashboardView({
             <span className="text-xs font-semibold text-gray-500">Saved Hotels</span>
           </div>
           <div className="mt-3">
-            <div className="text-2xl font-bold text-gray-900 tracking-tight">12,409</div>
+            <div className="text-2xl font-bold text-gray-900 tracking-tight">
+              {stats.isLoading ? "..." : stats.totalSaves.toLocaleString()}
+            </div>
             <div className="text-[11.5px] font-semibold text-emerald-600 mt-0.5 flex items-center gap-1">
-              <span>↑ +20.1%</span>
+              <span>User Bookmarks</span>
             </div>
           </div>
         </div>
@@ -144,8 +194,12 @@ export function AdminDashboardView({
             <span className="text-xs font-semibold text-gray-500">Top Destination</span>
           </div>
           <div className="mt-3">
-            <div className="text-lg font-bold text-gray-900 truncate">Orlando, FL</div>
-            <div className="text-[11.5px] text-gray-500 mt-0.5">3,842 queries</div>
+            <div className="text-lg font-bold text-gray-900 truncate">
+              {stats.isLoading ? "..." : stats.topDestination}
+            </div>
+            <div className="text-[11.5px] text-gray-500 mt-0.5">
+              {stats.totalHotels} properties active
+            </div>
           </div>
         </div>
       </div>
@@ -492,7 +546,9 @@ export function AdminDashboardView({
                 <div className="w-7 h-7 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-1">
                   <Users className="w-3.5 h-3.5" />
                 </div>
-                <div className="text-base font-bold text-gray-900">24,892</div>
+                <div className="text-base font-bold text-gray-900">
+                  {stats.isLoading ? "..." : stats.totalUsers.toLocaleString()}
+                </div>
                 <div className="text-[10px] text-gray-500">Total Users</div>
               </div>
 
@@ -500,7 +556,9 @@ export function AdminDashboardView({
                 <div className="w-7 h-7 rounded-full bg-green-50 text-green-600 flex items-center justify-center mx-auto mb-1">
                   <CheckCircle2 className="w-3.5 h-3.5" />
                 </div>
-                <div className="text-base font-bold text-gray-900">24,103</div>
+                <div className="text-base font-bold text-gray-900">
+                  {stats.isLoading ? "..." : stats.totalUsers.toLocaleString()}
+                </div>
                 <div className="text-[10px] text-gray-500">Active</div>
               </div>
 
