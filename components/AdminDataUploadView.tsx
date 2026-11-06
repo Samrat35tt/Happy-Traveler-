@@ -32,13 +32,27 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
 
   const [isProcessing, setIsProcessing] = useState(false);
 
-  // Field mapping state
+  // Field mapping state conforming strictly to HappyTraveler 19-column family format
   const [fieldMappings, setFieldMappings] = useState([
-    { csvField: "Hotel Name (CSV)", systemField: "Hotel Name" },
-    { csvField: "City (CSV)", systemField: "City" },
-    { csvField: "Country (CSV)", systemField: "Country" },
-    { csvField: "Rating (CSV)", systemField: "Rating" },
-    { csvField: "Price (CSV)", systemField: "Price per Night" },
+    { csvField: "Hotel", systemField: "Hotel Name" },
+    { csvField: "HappyTraveler Category", systemField: "Category (Resort / Villa / Hotel)" },
+    { csvField: "Happy's Best For", systemField: "Best For (Target Audience)" },
+    { csvField: "Family Capacity / Room Setup", systemField: "Room Setup & Capacity" },
+    { csvField: "Connecting Rooms", systemField: "Connecting Rooms Policy" },
+    { csvField: "Kitchen", systemField: "Kitchen (Full / Kitchenette / None)" },
+    { csvField: "Laundry", systemField: "Laundry (In-Unit / Shared / None)" },
+    { csvField: "Kids Club / Ages", systemField: "Kids Club & Age Eligibility" },
+    { csvField: "Teen Activities", systemField: "Teen Activities & Facilities" },
+    { csvField: "Baby Gear / Childcare", systemField: "Baby Gear & Childcare Options" },
+    { csvField: "Pools / Water Features", systemField: "Pools & Water Features" },
+    { csvField: "Accessibility", systemField: "ADA & Accessibility" },
+    { csvField: "Theme Park Transportation", systemField: "Theme Park Shuttle / Transit" },
+    { csvField: "Airport / Car Seat Info", systemField: "Airport & Car Seat Transit" },
+    { csvField: "Dining / Allergy Info", systemField: "Dining & Allergy Accommodations" },
+    { csvField: "Must Confirm Before Booking", systemField: "Must Confirm Family Checklist" },
+    { csvField: "Primary Official Source", systemField: "Primary Official Source URL" },
+    { csvField: "Additional Official Source", systemField: "Additional Source URL" },
+    { csvField: "Last Verified", systemField: "Last Verified Date" },
   ]);
 
   // Recent Uploads matching screenshot
@@ -282,30 +296,32 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
             <ul className="space-y-2 text-xs text-gray-600">
               <li className="flex items-start gap-2">
                 <span className="text-[#4B5F9B] font-bold text-xs">✔</span>
-                <span>Use a CSV file with hotel details (e.g., name, location, price, rating, etc.).</span>
+                <span>Use HappyTraveler 19-column family format (Best For, Kids Club, Kitchen, Laundry, Shuttles, etc.).</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-[#4B5F9B] font-bold text-xs">✔</span>
-                <span>Keep column headers as per the template.</span>
+                <span>Unverified policies must strictly be noted as &quot;Not yet verified&quot;.</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-[#4B5F9B] font-bold text-xs">✔</span>
-                <span>Use UTF-8 encoding for best compatibility.</span>
+                <span>Editorial footer guide is preserved and automatically halted before row 11.</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-[#4B5F9B] font-bold text-xs">✔</span>
-                <span>Maximum 50,000 rows per upload.</span>
+                <span>UTF-8 encoding with standard RFC 4180 quotation.</span>
               </li>
             </ul>
           </div>
 
-          <button
-            onClick={() => onShowToast("Downloading Sample CSV Template...")}
+          <a
+            href="/sample-data/HappyTraveler_Family_Hotels_Template.csv"
+            download="HappyTraveler_Family_Hotels_Template.csv"
+            onClick={() => onShowToast("Downloading HappyTraveler_Family_Hotels_Template.csv")}
             className="mt-4 flex items-center justify-center gap-2 w-full bg-white border border-[#4B5F9B] text-[#4B5F9B] hover:bg-[#ECF1F9] py-2 rounded-xl text-xs font-semibold shadow-2xs transition-colors"
           >
             <Download className="w-3.5 h-3.5 stroke-[2.2]" />
             <span>Download Sample CSV Template</span>
-          </button>
+          </a>
         </div>
       </div>
 

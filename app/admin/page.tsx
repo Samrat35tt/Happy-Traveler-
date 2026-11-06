@@ -422,8 +422,17 @@ export default function AdminPortalPage() {
                 Drag and drop your hotel CSV file here, or click to browse
               </p>
               <p className="text-[11px] text-gray-500 mt-1">
-                Supports .csv files with hotel name, room categories, kids club specs, and verified pricing.
+                Supports .csv files in the official 19-column HappyTraveler format (room setups, kids club, kitchen, laundry, shuttles).
               </p>
+              <div className="mt-2 text-[11px]">
+                <a
+                  href="/sample-data/HappyTraveler_Family_Hotels_Template.csv"
+                  download="HappyTraveler_Family_Hotels_Template.csv"
+                  className="text-[#4B5F9B] hover:underline font-semibold"
+                >
+                  ↓ Download Official Sample CSV Template
+                </a>
+              </div>
               <input
                 type="file"
                 accept=".csv"

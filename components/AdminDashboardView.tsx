@@ -488,12 +488,14 @@ export function AdminDashboardView({
             </div>
           </div>
 
-          <button
-            onClick={() => onShowToast("Downloading HappyTraveler_Hotels_Template.csv")}
-            className="text-[11px] font-semibold text-[#4B5F9B] hover:underline flex items-center justify-center gap-1 mt-1"
+          <a
+            href="/sample-data/HappyTraveler_Family_Hotels_Template.csv"
+            download="HappyTraveler_Family_Hotels_Template.csv"
+            onClick={() => onShowToast("Downloading HappyTraveler_Family_Hotels_Template.csv")}
+            className="text-[11px] font-semibold text-[#4B5F9B] hover:underline flex items-center justify-center gap-1 mt-1 cursor-pointer"
           >
-            <span>↓ Download Sample CSV</span>
-          </button>
+            <span>↓ Download Sample CSV (19 Columns)</span>
+          </a>
         </div>
       </div>
 
