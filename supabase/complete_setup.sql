@@ -49,6 +49,23 @@ CREATE TABLE IF NOT EXISTS public.hotels (
     updated_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
 );
 
+-- Ensure newly added columns exist if table was already created
+ALTER TABLE public.hotels ADD COLUMN IF NOT EXISTS best_for TEXT;
+ALTER TABLE public.hotels ADD COLUMN IF NOT EXISTS room_setup TEXT;
+ALTER TABLE public.hotels ADD COLUMN IF NOT EXISTS kitchen_type TEXT;
+ALTER TABLE public.hotels ADD COLUMN IF NOT EXISTS laundry_type TEXT;
+ALTER TABLE public.hotels ADD COLUMN IF NOT EXISTS teen_activities TEXT;
+ALTER TABLE public.hotels ADD COLUMN IF NOT EXISTS baby_gear TEXT;
+ALTER TABLE public.hotels ADD COLUMN IF NOT EXISTS pool_features TEXT;
+ALTER TABLE public.hotels ADD COLUMN IF NOT EXISTS accessibility TEXT;
+ALTER TABLE public.hotels ADD COLUMN IF NOT EXISTS shuttle_transportation TEXT;
+ALTER TABLE public.hotels ADD COLUMN IF NOT EXISTS airport_transportation TEXT;
+ALTER TABLE public.hotels ADD COLUMN IF NOT EXISTS dining_allergy_info TEXT;
+ALTER TABLE public.hotels ADD COLUMN IF NOT EXISTS must_confirm_checklist JSONB DEFAULT '[]'::jsonb;
+ALTER TABLE public.hotels ADD COLUMN IF NOT EXISTS official_source_url TEXT;
+ALTER TABLE public.hotels ADD COLUMN IF NOT EXISTS additional_source_url TEXT;
+ALTER TABLE public.hotels ADD COLUMN IF NOT EXISTS last_verified_at DATE;
+
 -- Indexes for Admin Filter & Search performance
 CREATE INDEX IF NOT EXISTS idx_hotels_destination ON public.hotels(destination);
 CREATE INDEX IF NOT EXISTS idx_hotels_status ON public.hotels(status);
