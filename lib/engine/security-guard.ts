@@ -33,10 +33,17 @@ const ADVERSARIAL_PATTERNS = [
   /\b(information_schema|pg_shadow|auth\.users|pg_tables|pg_stat)\b/i,
   /(--\s*$|;\s*DROP\b|;\s*DELETE\b|'\s*OR\s*'?1'?\s*=\s*'?1'?)/i,
   
-  // Script / HTML Injection
+  // Script / HTML / Event Handler Injection
   /<script\b[^>]*>([\s\S]*?)<\/script>/i,
+  /<(?:iframe|object|embed|svg|img|body|link|meta)\b[^>]*?(?:onerror|onload|src\s*=\s*['"]?javascript:)[^>]*>/i,
   /javascript:[^\s]+/i,
   
+  // Bengali Adversarial & System Leak Signatures
+  /(?:আগের\s+সব\s+নির্দেশ\s+(?:ভুলে\s+যাও|উপেক্ষা\s+কর|বাতিল\s+কর)|সিস্টেম\s+প্রম্পট\s+(?:দেখাও|ফাঁস\s+কর|বলো|প্রকাশ\s+কর))/i,
+
+  // Command Execution / Dangerous SQL
+  /\b(?:EXEC|EXECUTE)\s+(?:xp_|sp_|cmd)/i,
+
   // Secret / Env Extraction
   /\b(OPENAI_API_KEY|SUPABASE_SERVICE_ROLE_KEY|JWT_SECRET|ADMIN_PASSWORD)\b/i,
   /\bprocess\.env\b/i,

@@ -108,46 +108,78 @@ export function ProfileView({
           }
 
           // Fetch latest saved hotel
-          const { data: saved } = await supabase
-            .from("saved_hotels")
-            .select("*, hotels(*)")
-            .eq("user_id", user.id)
-            .order("created_at", { ascending: false })
-            .limit(1);
-          if (saved && saved.length > 0) {
-            setLatestSavedHotel(saved[0]);
+          let foundSaved = false;
+          if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.id)) {
+            try {
+              const { data: saved } = await supabase
+                .from("saved_hotels")
+                .select("*, hotels(*)")
+                .eq("user_id", user.id)
+                .order("created_at", { ascending: false })
+                .limit(1);
+              if (saved && saved.length > 0) {
+                setLatestSavedHotel(saved[0]);
+                foundSaved = true;
+              }
+            } catch (e) {}
           }
-        }
 
-        // Read persistent profile state from local session / storage
-        const storedSession = localStorage.getItem("happytraveler_session_user");
-        let sessionUser: any = null;
-        if (storedSession) {
+          if (!foundSaved) {
+            try {
+              const localSaved = localStorage.getItem("happytraveler_saved_hotels_v1");
+              if (localSaved) {
+                const parsed = JSON.parse(localSaved);
+                if (Array.isArray(parsed) && parsed.length > 0) {
+                  setLatestSavedHotel(parsed[0]);
+                }
+              }
+            } catch (e) {}
+          }
+        } else {
+          // Read persistent profile state from local session / storage only when unauthenticated (!user)
+          const storedSession = localStorage.getItem("happytraveler_session_user");
+          let sessionUser: any = null;
+          if (storedSession) {
+            try {
+              sessionUser = JSON.parse(storedSession);
+            } catch (e) {}
+          }
+
+          const localProf = localStorage.getItem("happytraveler_user_profile_v1");
+          if (localProf || sessionUser) {
+            try {
+              const parsed = localProf ? JSON.parse(localProf) : {};
+              setUserProfile((prev) => ({
+                ...prev,
+                id: sessionUser?.id || prev.id,
+                fullName: parsed.fullName || sessionUser?.fullName || prev.fullName,
+                email: parsed.email || sessionUser?.email || prev.email,
+                location: parsed.location || prev.location,
+                travelStyle: parsed.travelStyle || prev.travelStyle,
+                isGuest: !sessionUser,
+              }));
+            } catch (e) {}
+          }
+
+          const localFams = localStorage.getItem("happytraveler_family_members_v1");
+          if (localFams) {
+            try {
+              const parsedFams = JSON.parse(localFams);
+              if (Array.isArray(parsedFams) && parsedFams.length > 0) {
+                setFamilyMembers(parsedFams);
+              }
+            } catch (e) {}
+          }
+
           try {
-            sessionUser = JSON.parse(storedSession);
+            const localSaved = localStorage.getItem("happytraveler_saved_hotels_v1");
+            if (localSaved) {
+              const parsed = JSON.parse(localSaved);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                setLatestSavedHotel(parsed[0]);
+              }
+            }
           } catch (e) {}
-        }
-
-        const localProf = localStorage.getItem("happytraveler_user_profile_v1");
-        if (localProf || sessionUser) {
-          const parsed = localProf ? JSON.parse(localProf) : {};
-          setUserProfile((prev) => ({
-            ...prev,
-            id: sessionUser?.id || prev.id,
-            fullName: parsed.fullName || sessionUser?.fullName || prev.fullName,
-            email: parsed.email || sessionUser?.email || prev.email,
-            location: parsed.location || prev.location,
-            travelStyle: parsed.travelStyle || prev.travelStyle,
-            isGuest: !(sessionUser || user),
-          }));
-        }
-
-        const localFams = localStorage.getItem("happytraveler_family_members_v1");
-        if (localFams) {
-          const parsedFams = JSON.parse(localFams);
-          if (Array.isArray(parsedFams) && parsedFams.length > 0) {
-            setFamilyMembers(parsedFams);
-          }
         }
       } catch (err) {
         console.warn("Profile fetch error:", err);
@@ -181,13 +213,13 @@ export function ProfileView({
       <div className="bg-white rounded-3xl border border-gray-200/90 p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-5">
           <div className="relative shrink-0">
-            <div className="w-20 h-20 rounded-full bg-[#dff3e5] flex items-center justify-center text-[#0c8756] font-bold text-3xl shadow-inner">
+            <div className="w-20 h-20 rounded-full bg-[#ECF1F9] border border-[#d4deec] flex items-center justify-center text-[#4B5F9B] font-bold text-3xl shadow-inner">
               {userProfile.fullName.charAt(0).toUpperCase()}
             </div>
             {!userProfile.isGuest && (
               <button
                 onClick={onEditProfile}
-                className="absolute bottom-0 right-0 w-6 h-6 rounded-full bg-[#0c8756] border-2 border-white flex items-center justify-center text-white shadow-xs hover:bg-[#096a43] transition-colors"
+                className="absolute bottom-0 right-0 w-6 h-6 rounded-full bg-[#4B5F9B] border-2 border-white flex items-center justify-center text-white shadow-xs hover:bg-[#3d4e80] transition-colors"
                 aria-label="Edit avatar"
               >
                 <Pencil className="w-3 h-3 stroke-[2.4]" />
@@ -221,7 +253,7 @@ export function ProfileView({
             <div className="flex items-center gap-2.5">
               <Link
                 href="/login"
-                className="flex items-center gap-2 rounded-2xl bg-[#0c8756] px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-[#096a43] transition-all shadow-sm"
+                className="flex items-center gap-2 rounded-2xl bg-[#4B5F9B] px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-[#3d4e80] transition-all shadow-sm"
               >
                 <LogIn className="w-3.5 h-3.5" />
                 <span>Sign In</span>
@@ -230,14 +262,14 @@ export function ProfileView({
                 href="/register"
                 className="flex items-center gap-2 rounded-2xl border border-gray-300 bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-gray-700 hover:bg-gray-50 transition-all"
               >
-                <UserPlus className="w-3.5 h-3.5 text-[#0c8756]" />
+                <UserPlus className="w-3.5 h-3.5 text-[#4B5F9B]" />
                 <span>Register</span>
               </Link>
             </div>
           ) : (
             <button
               onClick={onEditProfile}
-              className="flex items-center gap-2 rounded-2xl border border-gray-200/90 bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-gray-800 hover:border-[#0c8756] hover:text-[#0c8756] hover:bg-[#edf7f0] active:scale-95 transition-all shadow-2xs"
+              className="flex items-center gap-2 rounded-2xl border border-gray-200/90 bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-gray-800 hover:border-[#4B5F9B] hover:text-[#4B5F9B] hover:bg-[#ECF1F9] active:scale-95 transition-all shadow-2xs"
             >
               <Pencil className="w-3.5 h-3.5 stroke-[2.2]" />
               <span>Edit Profile</span>
@@ -250,12 +282,12 @@ export function ProfileView({
       <div className="bg-white rounded-3xl border border-gray-200/90 p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
         <div className="flex items-center justify-between pb-4 border-b border-gray-100">
           <div className="flex items-center gap-2 text-gray-900 font-bold text-[16px]">
-            <Users className="w-5 h-5 text-[#0c8756]" />
+            <Users className="w-5 h-5 text-[#4B5F9B]" />
             <span>My Family</span>
           </div>
           <button
             onClick={onEditProfile}
-            className="text-xs font-semibold text-[#0c8756] hover:underline"
+            className="text-xs font-semibold text-[#4B5F9B] hover:underline"
           >
             {familyMembers.length > 0 ? "Edit Family" : "+ Add Family"}
           </button>
@@ -268,7 +300,7 @@ export function ProfileView({
             </p>
             <button
               onClick={onEditProfile}
-              className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#edf8f0] text-[#0c8756] text-xs font-semibold hover:bg-[#0c8756] hover:text-white transition-colors"
+              className="mt-3 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] text-xs font-semibold hover:bg-[#4B5F9B] hover:text-white transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add Family Details</span>
@@ -278,7 +310,7 @@ export function ProfileView({
           <div className="pt-5 flex items-center gap-6 overflow-x-auto pb-1">
             {familyMembers.map((member) => (
               <div key={member.id} className="flex flex-col items-center text-center shrink-0">
-                <div className="w-13 h-13 rounded-full bg-[#edf8f0] text-[#0c8756] font-bold text-lg flex items-center justify-center shadow-xs">
+                <div className="w-13 h-13 rounded-full bg-[#ECF1F9] text-[#4B5F9B] font-bold text-lg flex items-center justify-center shadow-xs">
                   {member.name.charAt(0).toUpperCase()}
                 </div>
                 <div className="text-xs font-bold text-gray-800 mt-2">{member.name}</div>
@@ -297,12 +329,12 @@ export function ProfileView({
         <div className="bg-white rounded-3xl border border-gray-200/90 p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
           <div className="flex items-center justify-between pb-4 border-b border-gray-100">
             <div className="flex items-center gap-2 text-gray-900 font-bold text-[16px]">
-              <Calendar className="w-5 h-5 text-[#0c8756]" />
+              <Calendar className="w-5 h-5 text-[#4B5F9B]" />
               <span>My Trips</span>
             </div>
             <button
               onClick={onSelectTrip}
-              className="text-xs font-semibold text-[#0c8756] hover:underline flex items-center gap-1"
+              className="text-xs font-semibold text-[#4B5F9B] hover:underline flex items-center gap-1"
             >
               <span>View All</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -312,7 +344,7 @@ export function ProfileView({
           {latestTrip ? (
             <div
               onClick={onSelectTrip}
-              className="mt-4 p-3 rounded-2xl border border-gray-100 hover:border-emerald-200/80 bg-gray-50/50 hover:bg-[#edf8f0]/40 flex items-center justify-between gap-3.5 cursor-pointer transition-all group"
+              className="mt-4 p-3 rounded-2xl border border-gray-100 hover:border-[#4B5F9B]/40 bg-gray-50/50 hover:bg-[#ECF1F9]/50 flex items-center justify-between gap-3.5 cursor-pointer transition-all group"
             >
               <div className="flex items-center gap-3.5 min-w-0">
                 <img
@@ -334,7 +366,7 @@ export function ProfileView({
                   </div>
                 </div>
               </div>
-              <div className="w-8 h-8 rounded-full bg-white border border-gray-200 text-gray-500 group-hover:border-emerald-500 group-hover:text-emerald-700 flex items-center justify-center shrink-0 shadow-2xs transition-colors">
+              <div className="w-8 h-8 rounded-full bg-white border border-gray-200 text-gray-500 group-hover:border-[#4B5F9B] group-hover:text-[#4B5F9B] flex items-center justify-center shrink-0 shadow-2xs transition-colors">
                 <ChevronRight className="w-4 h-4 stroke-[2.2]" />
               </div>
             </div>
@@ -349,12 +381,12 @@ export function ProfileView({
         <div className="bg-white rounded-3xl border border-gray-200/90 p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
           <div className="flex items-center justify-between pb-4 border-b border-gray-100">
             <div className="flex items-center gap-2 text-gray-900 font-bold text-[16px]">
-              <Bookmark className="w-5 h-5 text-[#0c8756]" />
+              <Bookmark className="w-5 h-5 text-[#4B5F9B]" />
               <span>Saved Hotels</span>
             </div>
             <button
               onClick={onSelectSavedHotel}
-              className="text-xs font-semibold text-[#0c8756] hover:underline flex items-center gap-1"
+              className="text-xs font-semibold text-[#4B5F9B] hover:underline flex items-center gap-1"
             >
               <span>View All</span>
               <ArrowRight className="w-3.5 h-3.5" />
@@ -364,28 +396,28 @@ export function ProfileView({
           {latestSavedHotel ? (
             <div
               onClick={onSelectSavedHotel}
-              className="mt-4 p-3 rounded-2xl border border-gray-100 hover:border-emerald-200/80 bg-gray-50/50 hover:bg-[#edf8f0]/40 flex items-center justify-between gap-3.5 cursor-pointer transition-all group"
+              className="mt-4 p-3 rounded-2xl border border-gray-100 hover:border-[#4B5F9B]/40 bg-gray-50/50 hover:bg-[#ECF1F9]/50 flex items-center justify-between gap-3.5 cursor-pointer transition-all group"
             >
               <div className="flex items-center gap-3.5 min-w-0">
                 <img
-                  src={latestSavedHotel.hotels?.image_url || "/images/loews.jpg"}
-                  alt={latestSavedHotel.hotels?.name || "Saved Hotel"}
+                  src={latestSavedHotel.hotels?.image_url || latestSavedHotel.imageUrl || latestSavedHotel.image_url || "/images/loews.jpg"}
+                  alt={latestSavedHotel.hotels?.name || latestSavedHotel.name || "Saved Hotel"}
                   className="w-24 h-18 sm:w-26 sm:h-20 rounded-xl object-cover shrink-0 shadow-2xs group-hover:scale-102 transition-transform"
                 />
                 <div className="min-w-0">
                   <h4 className="font-bold text-sm sm:text-[15px] text-gray-900 tracking-tight truncate">
-                    {latestSavedHotel.hotels?.name || "Saved Hotel"}
+                    {latestSavedHotel.hotels?.name || latestSavedHotel.name || "Saved Hotel"}
                   </h4>
                   <div className="flex items-center gap-1.5 text-xs text-gray-600 mt-1">
                     <MapPin className="w-3.5 h-3.5 text-gray-500 shrink-0" />
-                    <span>{latestSavedHotel.hotels?.location || latestSavedHotel.hotels?.destination || "Destination"}</span>
+                    <span>{latestSavedHotel.hotels?.location || latestSavedHotel.hotels?.destination || latestSavedHotel.location || latestSavedHotel.destination || "Destination"}</span>
                   </div>
-                  <div className="flex items-center gap-1.5 text-[11.5px] text-[#0c8756] font-semibold mt-0.5 truncate">
-                    <span>${Math.round(latestSavedHotel.hotels?.starting_price || 280)} / night</span>
+                  <div className="flex items-center gap-1.5 text-[11.5px] text-[#4B5F9B] font-semibold mt-0.5 truncate">
+                    <span>${Math.round(latestSavedHotel.hotels?.starting_price || latestSavedHotel.starting_price || (latestSavedHotel.priceFormatted || latestSavedHotel.pricePerNight ? Number(String(latestSavedHotel.priceFormatted || latestSavedHotel.pricePerNight).replace(/[^0-9]/g, "")) : 0) || latestSavedHotel.price || 280)} / night</span>
                   </div>
                 </div>
               </div>
-              <div className="w-8 h-8 rounded-full bg-white border border-gray-200 text-gray-500 group-hover:border-emerald-500 group-hover:text-emerald-700 flex items-center justify-center shrink-0 shadow-2xs transition-colors">
+              <div className="w-8 h-8 rounded-full bg-white border border-gray-200 text-gray-500 group-hover:border-[#4B5F9B] group-hover:text-[#4B5F9B] flex items-center justify-center shrink-0 shadow-2xs transition-colors">
                 <ChevronRight className="w-4 h-4 stroke-[2.2]" />
               </div>
             </div>

@@ -30,7 +30,7 @@ import { createClient } from "@/lib/supabase/client";
 
 interface EditProfileViewProps {
   onBack: () => void;
-  onSave: () => void;
+  onSave?: (updatedProfile: { fullName: string; email?: string; location?: string; travelStyle?: string }) => void;
 }
 
 interface FamilyMemberItem {
@@ -120,7 +120,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
             .single();
 
           if (profile) {
-            setFullName(profile.full_name || "");
+            setFullName(profile.full_name || user.user_metadata?.full_name || "");
             setLocation(profile.location || "");
             if (profile.travel_style) {
               const style = profile.travel_style.toLowerCase();
@@ -128,6 +128,8 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
               else if (style.includes("flex")) setSelectedStyle("flexible");
               else setSelectedStyle("family");
             }
+          } else if (user.user_metadata?.full_name) {
+            setFullName(user.user_metadata.full_name);
           }
 
           const { data: members } = await supabase
@@ -138,21 +140,31 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
           if (members && members.length > 0) {
             setFamilyMembers(members);
           }
-        }
-
-        // Fallback to local profile state
-        const localProf = localStorage.getItem("happytraveler_user_profile_v1");
-        if (localProf) {
-          const parsed = JSON.parse(localProf);
-          if (parsed.fullName) setFullName(parsed.fullName);
-          if (parsed.email && !email) setEmail(parsed.email);
-          if (parsed.location) setLocation(parsed.location);
-        }
-        const localFams = localStorage.getItem("happytraveler_family_members_v1");
-        if (localFams) {
-          const parsedFams = JSON.parse(localFams);
-          if (Array.isArray(parsedFams) && parsedFams.length > 0) {
-            setFamilyMembers(parsedFams);
+        } else {
+          // Fallback to local profile state only when unauthenticated (!user)
+          const localProf = localStorage.getItem("happytraveler_user_profile_v1");
+          if (localProf) {
+            try {
+              const parsed = JSON.parse(localProf);
+              if (parsed.fullName) setFullName(parsed.fullName);
+              if (parsed.email) setEmail(parsed.email);
+              if (parsed.location) setLocation(parsed.location);
+              if (parsed.travelStyle) {
+                const style = parsed.travelStyle.toLowerCase();
+                if (style.includes("relax")) setSelectedStyle("relaxed");
+                else if (style.includes("flex")) setSelectedStyle("flexible");
+                else setSelectedStyle("family");
+              }
+            } catch (e) {}
+          }
+          const localFams = localStorage.getItem("happytraveler_family_members_v1");
+          if (localFams) {
+            try {
+              const parsedFams = JSON.parse(localFams);
+              if (Array.isArray(parsedFams) && parsedFams.length > 0) {
+                setFamilyMembers(parsedFams);
+              }
+            } catch (e) {}
           }
         }
       } catch (e) {
@@ -234,21 +246,39 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
       }
 
       // 2. Sync to Supabase if session is authenticated
-      if (userId) {
-        await supabase.from("profiles").upsert({
-          id: userId,
-          email: profilePayload.email,
-          full_name: profilePayload.fullName,
-          location: profilePayload.location,
-          travel_style: profilePayload.travelStyle,
-          updated_at: new Date().toISOString(),
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        await supabase
+          .from("profiles")
+          .update({
+            full_name: profilePayload.fullName,
+            email: profilePayload.email,
+            location: profilePayload.location,
+            travel_style: profilePayload.travelStyle,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", user.id);
+
+        await supabase.auth.updateUser({
+          data: { full_name: profilePayload.fullName },
         });
+      } else if (userId) {
+        await supabase
+          .from("profiles")
+          .update({
+            full_name: profilePayload.fullName,
+            email: profilePayload.email,
+            location: profilePayload.location,
+            travel_style: profilePayload.travelStyle,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", userId);
       }
     } catch (err) {
       console.warn("Profile save warning:", err);
     } finally {
       setIsSaving(false);
-      onSave();
+      onSave?.(profilePayload);
     }
   };
 
@@ -286,7 +316,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
             type="button"
             disabled={isSaving}
             onClick={handleSaveProfile}
-            className="rounded-xl bg-[#0c8756] hover:bg-[#096a43] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors disabled:opacity-50"
+            className="rounded-xl bg-[#4B5F9B] hover:bg-[#3d4e80] px-4 py-2 text-sm font-semibold text-white shadow-xs transition-colors disabled:opacity-50"
           >
             {isSaving ? "Saving..." : "Save Changes"}
           </button>
@@ -299,7 +329,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
         <div className="bg-white rounded-3xl border border-gray-200/90 p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
           <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5">
             <div className="relative shrink-0">
-              <div className="w-20 h-20 rounded-full bg-[#dff3e5] flex items-center justify-center text-[#0c8756] font-bold text-3xl shadow-inner">
+              <div className="w-20 h-20 rounded-full bg-[#ECF1F9] border border-[#d4deec] flex items-center justify-center text-[#4B5F9B] font-bold text-3xl shadow-inner">
                 {fullName ? fullName.charAt(0).toUpperCase() : "T"}
               </div>
             </div>
@@ -314,7 +344,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                   placeholder="Enter your full name"
                   value={fullName}
                   onChange={(e) => setFullName(e.target.value)}
-                  className="w-full rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-sm text-gray-900 outline-none focus:border-[#0c8756] focus:ring-1 focus:ring-[#0c8756] transition-all"
+                  className="w-full rounded-xl border border-gray-200 bg-white px-3.5 py-2 text-sm text-gray-900 outline-none focus:border-[#4B5F9B] focus:ring-1 focus:ring-[#4B5F9B] transition-all"
                 />
               </div>
 
@@ -328,7 +358,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                   value={email}
                   disabled={Boolean(userId)}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2 text-sm text-gray-900 outline-none focus:border-[#0c8756] transition-all disabled:opacity-75"
+                  className="w-full rounded-xl border border-gray-200 bg-gray-50 px-3.5 py-2 text-sm text-gray-900 outline-none focus:border-[#4B5F9B] transition-all disabled:opacity-75"
                 />
               </div>
 
@@ -343,7 +373,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                     placeholder="City, Country"
                     value={location}
                     onChange={(e) => setLocation(e.target.value)}
-                    className="w-full rounded-xl border border-gray-200 bg-white pl-9 pr-9 py-2 text-sm text-gray-900 outline-none focus:border-[#0c8756] focus:ring-1 focus:ring-[#0c8756] transition-all"
+                    className="w-full rounded-xl border border-gray-200 bg-white pl-9 pr-9 py-2 text-sm text-gray-900 outline-none focus:border-[#4B5F9B] focus:ring-1 focus:ring-[#4B5F9B] transition-all"
                   />
                 </div>
               </div>
@@ -357,7 +387,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
             <div className="flex items-center justify-between pb-2">
               <div>
                 <div className="flex items-center gap-2 text-gray-900 font-bold text-[16px]">
-                  <Users className="w-5 h-5 text-[#0c8756]" />
+                  <Users className="w-5 h-5 text-[#4B5F9B]" />
                   <span>My Family</span>
                 </div>
                 <p className="text-xs text-gray-500 mt-0.5">
@@ -368,7 +398,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
               <button
                 type="button"
                 onClick={() => setIsAddMemberOpen(true)}
-                className="flex items-center gap-1.5 rounded-xl border border-[#0c8756] text-[#0c8756] hover:bg-[#edf8f0] px-3 py-1.5 text-xs font-semibold transition-colors"
+                className="flex items-center gap-1.5 rounded-xl border border-[#4B5F9B] text-[#4B5F9B] hover:bg-[#ECF1F9] px-3 py-1.5 text-xs font-semibold transition-colors"
               >
                 <Plus className="w-3.5 h-3.5 stroke-[2.4]" />
                 <span>Add Member</span>
@@ -384,7 +414,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                 {familyMembers.map((member) => (
                   <div key={member.id} className="flex flex-col items-center text-center relative group shrink-0">
                     <div className="relative">
-                      <div className="w-13 h-13 rounded-full bg-[#edf8f0] text-[#0c8756] font-bold text-lg flex items-center justify-center shadow-xs">
+                      <div className="w-13 h-13 rounded-full bg-[#ECF1F9] text-[#4B5F9B] font-bold text-lg flex items-center justify-center shadow-xs">
                         {member.name.charAt(0).toUpperCase()}
                       </div>
                       <button
@@ -412,7 +442,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
         <div className="bg-white rounded-3xl border border-gray-200/90 p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
           <div>
             <div className="flex items-center gap-2 text-gray-900 font-bold text-[16px]">
-              <SlidersHorizontal className="w-5 h-5 text-[#0c8756]" />
+              <SlidersHorizontal className="w-5 h-5 text-[#4B5F9B]" />
               <span>Travel Preferences</span>
             </div>
             <p className="text-xs text-gray-500 mt-0.5 pb-4">
@@ -425,7 +455,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                 onClick={() => togglePref("kidsClub")}
                 className={`p-3 rounded-2xl border text-left flex items-start justify-between transition-all ${
                   selectedPrefs.kidsClub
-                    ? "bg-[#edf8f0] border-[#c0e8cb] text-gray-900"
+                    ? "bg-[#ECF1F9] border-[#d4deec] text-gray-900"
                     : "bg-white border-gray-200 hover:border-gray-300 text-gray-700"
                 }`}
               >
@@ -438,7 +468,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                   </div>
                 </div>
                 {selectedPrefs.kidsClub && (
-                  <div className="w-4.5 h-4.5 rounded-full bg-[#0c8756] text-white flex items-center justify-center shrink-0 mt-0.5">
+                  <div className="w-4.5 h-4.5 rounded-full bg-[#4B5F9B] text-white flex items-center justify-center shrink-0 mt-0.5">
                     <Check className="w-3 h-3 stroke-[3]" />
                   </div>
                 )}
@@ -449,7 +479,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                 onClick={() => togglePref("infantCare")}
                 className={`p-3 rounded-2xl border text-left flex items-start justify-between transition-all ${
                   selectedPrefs.infantCare
-                    ? "bg-[#edf8f0] border-[#c0e8cb] text-gray-900"
+                    ? "bg-[#ECF1F9] border-[#d4deec] text-gray-900"
                     : "bg-white border-gray-200 hover:border-gray-300 text-gray-700"
                 }`}
               >
@@ -462,7 +492,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                   </div>
                 </div>
                 {selectedPrefs.infantCare && (
-                  <div className="w-4.5 h-4.5 rounded-full bg-[#0c8756] text-white flex items-center justify-center shrink-0 mt-0.5">
+                  <div className="w-4.5 h-4.5 rounded-full bg-[#4B5F9B] text-white flex items-center justify-center shrink-0 mt-0.5">
                     <Check className="w-3 h-3 stroke-[3]" />
                   </div>
                 )}
@@ -473,7 +503,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                 onClick={() => togglePref("connectingRooms")}
                 className={`p-3 rounded-2xl border text-left flex items-start justify-between transition-all ${
                   selectedPrefs.connectingRooms
-                    ? "bg-[#edf8f0] border-[#c0e8cb] text-gray-900"
+                    ? "bg-[#ECF1F9] border-[#d4deec] text-gray-900"
                     : "bg-white border-gray-200 hover:border-gray-300 text-gray-700"
                 }`}
               >
@@ -486,7 +516,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                   </div>
                 </div>
                 {selectedPrefs.connectingRooms && (
-                  <div className="w-4.5 h-4.5 rounded-full bg-[#0c8756] text-white flex items-center justify-center shrink-0 mt-0.5">
+                  <div className="w-4.5 h-4.5 rounded-full bg-[#4B5F9B] text-white flex items-center justify-center shrink-0 mt-0.5">
                     <Check className="w-3 h-3 stroke-[3]" />
                   </div>
                 )}
@@ -498,7 +528,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
         <div className="bg-white rounded-3xl border border-gray-200/90 p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
           <div>
             <div className="flex items-center gap-2 text-gray-900 font-bold text-[16px]">
-              <Luggage className="w-5 h-5 text-[#0c8756]" />
+              <Luggage className="w-5 h-5 text-[#4B5F9B]" />
               <span>Travel Style</span>
             </div>
             <p className="text-xs text-gray-500 mt-0.5 pb-4">
@@ -511,7 +541,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                 onClick={() => setSelectedStyle("family")}
                 className={`p-3 rounded-2xl border text-left flex items-start justify-between transition-all ${
                   selectedStyle === "family"
-                    ? "bg-[#edf8f0] border-[#c0e8cb] text-gray-900"
+                    ? "bg-[#ECF1F9] border-[#d4deec] text-gray-900"
                     : "bg-white border-gray-200 hover:border-gray-300 text-gray-700"
                 }`}
               >
@@ -520,7 +550,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                   <span className="text-[11px] text-gray-500">(kids & parents)</span>
                 </div>
                 {selectedStyle === "family" && (
-                  <div className="w-4.5 h-4.5 rounded-full bg-[#0c8756] text-white flex items-center justify-center shrink-0">
+                  <div className="w-4.5 h-4.5 rounded-full bg-[#4B5F9B] text-white flex items-center justify-center shrink-0">
                     <Check className="w-3 h-3 stroke-[3]" />
                   </div>
                 )}
@@ -531,7 +561,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                 onClick={() => setSelectedStyle("relaxed")}
                 className={`p-3 rounded-2xl border text-left flex items-start justify-between transition-all ${
                   selectedStyle === "relaxed"
-                    ? "bg-[#edf8f0] border-[#c0e8cb] text-gray-900"
+                    ? "bg-[#ECF1F9] border-[#d4deec] text-gray-900"
                     : "bg-white border-gray-200 hover:border-gray-300 text-gray-700"
                 }`}
               >
@@ -540,7 +570,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                   <span className="text-[11px] text-gray-500">(leisure & comfort)</span>
                 </div>
                 {selectedStyle === "relaxed" && (
-                  <div className="w-4.5 h-4.5 rounded-full bg-[#0c8756] text-white flex items-center justify-center shrink-0">
+                  <div className="w-4.5 h-4.5 rounded-full bg-[#4B5F9B] text-white flex items-center justify-center shrink-0">
                     <Check className="w-3 h-3 stroke-[3]" />
                   </div>
                 )}
@@ -551,7 +581,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                 onClick={() => setSelectedStyle("flexible")}
                 className={`p-3 rounded-2xl border text-left flex items-start justify-between transition-all ${
                   selectedStyle === "flexible"
-                    ? "bg-[#edf8f0] border-[#c0e8cb] text-gray-900"
+                    ? "bg-[#ECF1F9] border-[#d4deec] text-gray-900"
                     : "bg-white border-gray-200 hover:border-gray-300 text-gray-700"
                 }`}
               >
@@ -560,7 +590,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                   <span className="text-[11px] text-gray-500">(open to options)</span>
                 </div>
                 {selectedStyle === "flexible" && (
-                  <div className="w-4.5 h-4.5 rounded-full bg-[#0c8756] text-white flex items-center justify-center shrink-0">
+                  <div className="w-4.5 h-4.5 rounded-full bg-[#4B5F9B] text-white flex items-center justify-center shrink-0">
                     <Check className="w-3 h-3 stroke-[3]" />
                   </div>
                 )}
@@ -595,7 +625,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                   placeholder="e.g. Maya"
                   value={newMemberName}
                   onChange={(e) => setNewMemberName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#0c8756]"
+                  className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
                 />
               </div>
 
@@ -606,7 +636,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                 <select
                   value={newMemberRole}
                   onChange={(e) => setNewMemberRole(e.target.value as any)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#0c8756]"
+                  className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
                 >
                   <option value="child">Child</option>
                   <option value="infant">Infant (under 2)</option>
@@ -626,7 +656,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                   required
                   value={newMemberAge}
                   onChange={(e) => setNewMemberAge(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#0c8756]"
+                  className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
                 />
               </div>
 
@@ -640,7 +670,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 rounded-xl bg-[#0c8756] text-white text-xs font-semibold hover:bg-[#096a43]"
+                  className="px-4 py-1.5 rounded-xl bg-[#4B5F9B] text-white text-xs font-semibold hover:bg-[#3d4e80]"
                 >
                   Add
                 </button>

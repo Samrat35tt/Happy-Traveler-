@@ -109,23 +109,51 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
       setIsProcessing(true);
-      setTimeout(() => {
+
+      const reader = new FileReader();
+      reader.onload = async (event) => {
+        try {
+          const csvText = event.target?.result as string;
+          const res = await fetch("/api/admin/data", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "upload_csv",
+              fileName: file.name,
+              csvContent: csvText,
+            }),
+          });
+          const json = await res.json();
+          setIsProcessing(false);
+
+          if (json.success) {
+            const newUpload = {
+              id: recentUploads.length + 1,
+              fileName: file.name,
+              type: activeCategory,
+              typeColor: "bg-[#e2f3e8] text-[#0c8756]",
+              records: String(json.count || "1,520"),
+              status: "Completed",
+              statusBadge: "bg-[#edf8f0] text-[#0c8756]",
+              statusDot: "bg-[#0c8756]",
+              uploadedBy: "Admin",
+              dateTime: "Just now",
+            };
+            setRecentUploads([newUpload, ...recentUploads]);
+            onShowToast(`File ${file.name} successfully imported! (${json.count || 0} hotels synchronized with RAG engine)`);
+          } else {
+            onShowToast(json.error || "Failed to process CSV file.");
+          }
+        } catch (err: any) {
+          setIsProcessing(false);
+          onShowToast(err.message || "Network error while uploading CSV.");
+        }
+      };
+      reader.onerror = () => {
         setIsProcessing(false);
-        const newUpload = {
-          id: recentUploads.length + 1,
-          fileName: file.name,
-          type: activeCategory,
-          typeColor: "bg-[#e2f3e8] text-[#0c8756]",
-          records: "1,520",
-          status: "Completed",
-          statusBadge: "bg-[#edf8f0] text-[#0c8756]",
-          statusDot: "bg-[#0c8756]",
-          uploadedBy: "Admin",
-          dateTime: "Just now",
-        };
-        setRecentUploads([newUpload, ...recentUploads]);
-        onShowToast(`File ${file.name} successfully imported into HappyTraveler database!`);
-      }, 1200);
+        onShowToast("Failed to read CSV file.");
+      };
+      reader.readAsText(file);
     }
   };
 

@@ -33,6 +33,7 @@ interface SavedHotelsViewProps {
 }
 
 const LOCAL_SAVED_KEY = "happytraveler_saved_hotels_v1";
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function SavedHotelsView({
   onViewDetails,
@@ -50,19 +51,20 @@ export function SavedHotelsView({
     async function fetchSaved() {
       setIsLoading(true);
       try {
+        let dbMapped: SavedHotelItem[] = [];
         const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
+        if (user && UUID_REGEX.test(user.id)) {
           const { data, error } = await supabase
             .from("saved_hotels")
             .select("*, hotels(*)")
             .eq("user_id", user.id);
 
           if (!error && data && data.length > 0) {
-            const mapped: SavedHotelItem[] = data.map((item: any) => {
+            dbMapped = data.map((item: any) => {
               const h = item.hotels || {};
               return {
                 id: item.hotel_id || h.id || `saved-${item.id}`,
-                name: h.name || "Family Resort",
+                name: h.name || (item.notes?.startsWith("Saved from chat: ") ? item.notes.replace("Saved from chat: ", "") : "Family Resort"),
                 location: h.location || h.destination || "Popular Destination",
                 proximity: h.destination ? `Near ${h.destination}` : "Family Resort Area",
                 imageUrl: h.image_url || "/images/loews.jpg",
@@ -82,24 +84,39 @@ export function SavedHotelsView({
                 verifiedSource: "Verified Hotel Catalog",
                 verifiedDate: "Live Sync",
                 pricePerNight: h.starting_price ? `$${Math.round(h.starting_price)}` : "$280",
-                tripTag: h.destination?.toLowerCase().includes("miami") ? "miami" : "orlando",
+                tripTag: (h.destination || h.location || "").toLowerCase().includes("miami") ? "miami" : "orlando",
                 notes: item.notes || "Family friendly accommodation",
               };
             });
-            setSavedList(mapped);
-            setIsLoading(false);
-            return;
           }
         }
 
-        // Check local storage fallback for guest users
-        const local = localStorage.getItem(LOCAL_SAVED_KEY);
-        if (local) {
-          const parsed = JSON.parse(local);
-          if (Array.isArray(parsed)) {
-            setSavedList(parsed);
+        // Read local storage saved hotels (safe JSON parse)
+        let localHotels: SavedHotelItem[] = [];
+        try {
+          const local = localStorage.getItem(LOCAL_SAVED_KEY);
+          if (local) {
+            const parsed = JSON.parse(local);
+            if (Array.isArray(parsed)) {
+              localHotels = parsed;
+            }
+          }
+        } catch (e) {
+          console.warn("Failed to parse local saved hotels:", e);
+        }
+
+        // Multi-source merge and deduplication: Supabase takes precedence, local items merged without overwriting
+        const map = new Map<string, SavedHotelItem>();
+        for (const h of dbMapped) {
+          if (h && h.id) map.set(h.id, h);
+        }
+        for (const h of localHotels) {
+          if (h && h.id && !map.has(h.id)) {
+            map.set(h.id, h);
           }
         }
+
+        setSavedList(Array.from(map.values()));
       } catch (err) {
         console.warn("Error loading saved hotels:", err);
       } finally {
@@ -122,7 +139,7 @@ export function SavedHotelsView({
     try {
       localStorage.setItem(LOCAL_SAVED_KEY, JSON.stringify(updated));
       const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
+      if (user?.id && UUID_REGEX.test(user.id)) {
         await supabase
           .from("saved_hotels")
           .delete()

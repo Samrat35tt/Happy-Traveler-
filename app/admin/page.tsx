@@ -45,6 +45,16 @@ export default function AdminPortalPage() {
   const [isAddHotelModalOpen, setIsAddHotelModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
+  const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [newHotelForm, setNewHotelForm] = useState({
+    name: "",
+    destination: "Orlando, FL",
+    startingPrice: "320",
+    kidsClub: "Ages 4–12",
+    infantCare: "Available (Certified Nanny)",
+    connectingRooms: "Guaranteed at booking",
+  });
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
@@ -421,28 +431,67 @@ export default function AdminPortalPage() {
               <p className="text-[11px] text-gray-500 mt-1">
                 Supports .csv files with hotel name, room categories, kids club specs, and verified pricing.
               </p>
-              <input type="file" accept=".csv" className="hidden" id="admin-csv-file-modal" />
+              <input
+                type="file"
+                accept=".csv"
+                className="hidden"
+                id="admin-csv-file-modal"
+                onChange={(e) => {
+                  if (e.target.files && e.target.files[0]) {
+                    setCsvFile(e.target.files[0]);
+                  }
+                }}
+              />
               <label
                 htmlFor="admin-csv-file-modal"
                 className="mt-3 inline-block bg-[#0c8756] text-white text-xs font-semibold px-4 py-2 rounded-xl cursor-pointer hover:bg-[#096a43]"
               >
-                Select File
+                {csvFile ? `Selected: ${csvFile.name}` : "Select File"}
               </label>
             </div>
 
             <div className="mt-5 flex justify-end gap-2.5">
               <button
-                onClick={() => setIsCsvModalOpen(false)}
+                onClick={() => {
+                  setIsCsvModalOpen(false);
+                  setCsvFile(null);
+                }}
                 className="px-4 py-2 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 hover:bg-gray-50"
               >
                 Cancel
               </button>
               <button
-                onClick={() => {
-                  setIsCsvModalOpen(false);
-                  showToast("Bulk import completed: 154 hotels added to HappyTraveler database!");
+                disabled={!csvFile}
+                onClick={async () => {
+                  if (!csvFile) return;
+                  const reader = new FileReader();
+                  reader.onload = async (event) => {
+                    try {
+                      const csvText = event.target?.result as string;
+                      const res = await fetch("/api/admin/data", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                          action: "upload_csv",
+                          fileName: csvFile.name,
+                          csvContent: csvText,
+                        }),
+                      });
+                      const json = await res.json();
+                      setIsCsvModalOpen(false);
+                      setCsvFile(null);
+                      if (json.success) {
+                        showToast(`Bulk import completed: ${json.count || 0} hotels synchronized with the RAG engine!`);
+                      } else {
+                        showToast(json.error || "Failed to process CSV import.");
+                      }
+                    } catch (err: any) {
+                      showToast(err.message || "Failed to process CSV import.");
+                    }
+                  };
+                  reader.readAsText(csvFile);
                 }}
-                className="px-4.5 py-2 bg-[#0c8756] text-white rounded-xl text-xs font-semibold hover:bg-[#096a43]"
+                className="px-4.5 py-2 bg-[#0c8756] disabled:opacity-50 text-white rounded-xl text-xs font-semibold hover:bg-[#096a43]"
               >
                 Process CSV Import
               </button>
@@ -470,10 +519,12 @@ export default function AdminPortalPage() {
 
             <div className="mt-4 space-y-3 text-xs">
               <div>
-                <label className="font-semibold text-gray-700 block mb-1">Hotel Property Name</label>
+                <label className="font-semibold text-gray-700 block mb-1">Hotel Property Name *</label>
                 <input
                   type="text"
                   placeholder="e.g. Disney's Polynesian Village Resort"
+                  value={newHotelForm.name}
+                  onChange={(e) => setNewHotelForm({ ...newHotelForm, name: e.target.value })}
                   className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0c8756]"
                 />
               </div>
@@ -483,14 +534,18 @@ export default function AdminPortalPage() {
                   <input
                     type="text"
                     placeholder="Orlando, FL"
+                    value={newHotelForm.destination}
+                    onChange={(e) => setNewHotelForm({ ...newHotelForm, destination: e.target.value })}
                     className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0c8756]"
                   />
                 </div>
                 <div>
-                  <label className="font-semibold text-gray-700 block mb-1">Starting Rate / Night</label>
+                  <label className="font-semibold text-gray-700 block mb-1">Starting Rate / Night ($)</label>
                   <input
-                    type="text"
-                    placeholder="$320"
+                    type="number"
+                    placeholder="320"
+                    value={newHotelForm.startingPrice}
+                    onChange={(e) => setNewHotelForm({ ...newHotelForm, startingPrice: e.target.value })}
                     className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0c8756]"
                   />
                 </div>
@@ -500,8 +555,38 @@ export default function AdminPortalPage() {
                 <input
                   type="text"
                   placeholder="Ages 4–12 (CPR Certified)"
+                  value={newHotelForm.kidsClub}
+                  onChange={(e) => setNewHotelForm({ ...newHotelForm, kidsClub: e.target.value })}
                   className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0c8756]"
                 />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Infant Care Status</label>
+                  <select
+                    value={newHotelForm.infantCare}
+                    onChange={(e) => setNewHotelForm({ ...newHotelForm, infantCare: e.target.value })}
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0c8756]"
+                  >
+                    <option value="Available (Certified Nanny)">Available (Certified Nanny)</option>
+                    <option value="Available upon request">Available upon request</option>
+                    <option value="In-room Babysitting">In-room Babysitting</option>
+                    <option value="Not Available">Not Available</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Connecting Rooms</label>
+                  <select
+                    value={newHotelForm.connectingRooms}
+                    onChange={(e) => setNewHotelForm({ ...newHotelForm, connectingRooms: e.target.value })}
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0c8756]"
+                  >
+                    <option value="Guaranteed at booking">Guaranteed at booking</option>
+                    <option value="Available">Available</option>
+                    <option value="On request">On request</option>
+                    <option value="Not Available">Not Available</option>
+                  </select>
+                </div>
               </div>
             </div>
 
@@ -513,11 +598,47 @@ export default function AdminPortalPage() {
                 Cancel
               </button>
               <button
-                onClick={() => {
-                  setIsAddHotelModalOpen(false);
-                  showToast("New hotel successfully submitted for HappyTraveler verification!");
+                disabled={!newHotelForm.name.trim()}
+                onClick={async () => {
+                  try {
+                    const res = await fetch("/api/admin/data", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        action: "add_hotel",
+                        hotel: {
+                          name: newHotelForm.name.trim(),
+                          destination: newHotelForm.destination || "Orlando, FL",
+                          starting_price: Number(newHotelForm.startingPrice) || 250,
+                          kids_club_age_range: newHotelForm.kidsClub || "Ages 4–12",
+                          infant_care_status: newHotelForm.infantCare,
+                          connecting_rooms_status: newHotelForm.connectingRooms,
+                          category: "Resort",
+                          rating: 4.8,
+                          amenities: ["Pool", "Kids Club", "Family Suites"],
+                        },
+                      }),
+                    });
+                    const json = await res.json();
+                    setIsAddHotelModalOpen(false);
+                    if (json.success) {
+                      showToast(`Hotel "${newHotelForm.name}" synchronized with RAG decision engine!`);
+                      setNewHotelForm({
+                        name: "",
+                        destination: "Orlando, FL",
+                        startingPrice: "320",
+                        kidsClub: "Ages 4–12",
+                        infantCare: "Available (Certified Nanny)",
+                        connectingRooms: "Guaranteed at booking",
+                      });
+                    } else {
+                      showToast(json.error || "Failed to add hotel.");
+                    }
+                  } catch (err: any) {
+                    showToast(err.message || "Failed to add hotel.");
+                  }
                 }}
-                className="px-4.5 py-2 bg-[#0c8756] text-white rounded-xl text-xs font-semibold hover:bg-[#096a43]"
+                className="px-4.5 py-2 bg-[#0c8756] disabled:opacity-50 text-white rounded-xl text-xs font-semibold hover:bg-[#096a43]"
               >
                 Save Hotel
               </button>

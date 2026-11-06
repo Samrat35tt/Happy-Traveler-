@@ -54,16 +54,16 @@ export function PalmTreeIcon() {
       viewBox="0 0 32 32"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className="shrink-0 text-[#0c8756]"
+      className="shrink-0 text-[#4B5F9B]"
     >
-      <path d="M16 28V15" stroke="#0c8756" strokeWidth="2.4" strokeLinecap="round" />
-      <path d="M14.5 22H17.5M14.8 18H17.2" stroke="#0c8756" strokeWidth="2" strokeLinecap="round" />
-      <path d="M16 15C13 13 8 13.5 6 17" stroke="#0c8756" strokeWidth="2.2" strokeLinecap="round" />
-      <path d="M16 15C13 9 7 9 5 11" stroke="#0c8756" strokeWidth="2.2" strokeLinecap="round" />
-      <path d="M16 15C14 7 11 5 8 5" stroke="#0c8756" strokeWidth="2.2" strokeLinecap="round" />
-      <path d="M16 15C18 7 21 5 24 5" stroke="#0c8756" strokeWidth="2.2" strokeLinecap="round" />
-      <path d="M16 15C19 9 25 9 27 11" stroke="#0c8756" strokeWidth="2.2" strokeLinecap="round" />
-      <path d="M16 15C19 13 24 13.5 26 17" stroke="#0c8756" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M16 28V15" stroke="#4B5F9B" strokeWidth="2.4" strokeLinecap="round" />
+      <path d="M14.5 22H17.5M14.8 18H17.2" stroke="#4B5F9B" strokeWidth="2" strokeLinecap="round" />
+      <path d="M16 15C13 13 8 13.5 6 17" stroke="#4B5F9B" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M16 15C13 9 7 9 5 11" stroke="#4B5F9B" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M16 15C14 7 11 5 8 5" stroke="#4B5F9B" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M16 15C18 7 21 5 24 5" stroke="#4B5F9B" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M16 15C19 9 25 9 27 11" stroke="#4B5F9B" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M16 15C19 13 24 13.5 26 17" stroke="#4B5F9B" strokeWidth="2.2" strokeLinecap="round" />
     </svg>
   );
 }
@@ -77,26 +77,26 @@ export function KidsClubIcon() {
       viewBox="0 0 28 28"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className="shrink-0 text-[#0c8756]"
+      className="shrink-0 text-[#4B5F9B]"
     >
-      <circle cx="14" cy="9.5" r="2.5" stroke="#0c8756" strokeWidth="2" />
+      <circle cx="14" cy="9.5" r="2.5" stroke="#4B5F9B" strokeWidth="2" />
       <path
         d="M10.5 22V18.5C10.5 16.5 12 15 14 15C16 15 17.5 16.5 17.5 18.5V22"
-        stroke="#0c8756"
+        stroke="#4B5F9B"
         strokeWidth="2"
         strokeLinecap="round"
       />
-      <circle cx="7.5" cy="12.5" r="2" stroke="#0c8756" strokeWidth="1.8" />
+      <circle cx="7.5" cy="12.5" r="2" stroke="#4B5F9B" strokeWidth="1.8" />
       <path
         d="M5 22V20C5 18.5 6.2 17.3 7.8 17.3C8.6 17.3 9.3 17.6 9.8 18"
-        stroke="#0c8756"
+        stroke="#4B5F9B"
         strokeWidth="1.8"
         strokeLinecap="round"
       />
-      <circle cx="20.5" cy="12.5" r="2" stroke="#0c8756" strokeWidth="1.8" />
+      <circle cx="20.5" cy="12.5" r="2" stroke="#4B5F9B" strokeWidth="1.8" />
       <path
         d="M23 22V20C23 18.5 21.8 17.3 20.2 17.3C19.4 17.3 18.7 17.6 18.2 18"
-        stroke="#0c8756"
+        stroke="#4B5F9B"
         strokeWidth="1.8"
         strokeLinecap="round"
       />
@@ -113,19 +113,19 @@ export function InfantCareIcon() {
       viewBox="0 0 24 24"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className="shrink-0 text-[#0c8756]"
+      className="shrink-0 text-[#4B5F9B]"
     >
-      <circle cx="12" cy="12" r="8" stroke="#0c8756" strokeWidth="2" />
+      <circle cx="12" cy="12" r="8" stroke="#4B5F9B" strokeWidth="2" />
       <path
         d="M12 4C11.5 5.5 12.5 6.5 13.5 6"
-        stroke="#0c8756"
+        stroke="#4B5F9B"
         strokeWidth="1.8"
         strokeLinecap="round"
       />
-      <circle cx="9.5" cy="11.5" r="1.1" fill="#0c8756" />
-      <circle cx="14.5" cy="11.5" r="1.1" fill="#0c8756" />
-      <circle cx="12" cy="15.5" r="1.6" stroke="#0c8756" strokeWidth="1.6" />
-      <path d="M10.8 15.5H13.2" stroke="#0c8756" strokeWidth="1.4" />
+      <circle cx="9.5" cy="11.5" r="1.1" fill="#4B5F9B" />
+      <circle cx="14.5" cy="11.5" r="1.1" fill="#4B5F9B" />
+      <circle cx="12" cy="15.5" r="1.6" stroke="#4B5F9B" strokeWidth="1.6" />
+      <path d="M10.8 15.5H13.2" stroke="#4B5F9B" strokeWidth="1.4" />
     </svg>
   );
 }
@@ -139,11 +139,11 @@ export function ConnectingRoomsIcon() {
       viewBox="0 0 24 24"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className="shrink-0 text-[#0c8756]"
+      className="shrink-0 text-[#4B5F9B]"
     >
       <path
         d="M3 18V8M21 18V8M3 14H21M3 18H21"
-        stroke="#0c8756"
+        stroke="#4B5F9B"
         strokeWidth="2"
         strokeLinecap="round"
       />
@@ -153,7 +153,7 @@ export function ConnectingRoomsIcon() {
         width="5"
         height="3"
         rx="1"
-        stroke="#0c8756"
+        stroke="#4B5F9B"
         strokeWidth="1.8"
       />
       <rect
@@ -162,7 +162,7 @@ export function ConnectingRoomsIcon() {
         width="5"
         height="3"
         rx="1"
-        stroke="#0c8756"
+        stroke="#4B5F9B"
         strokeWidth="1.8"
       />
     </svg>
@@ -178,19 +178,19 @@ export function WheelchairIcon() {
       viewBox="0 0 32 32"
       fill="none"
       xmlns="http://www.w3.org/2000/svg"
-      className="shrink-0 text-[#0c8756]"
+      className="shrink-0 text-[#4B5F9B]"
     >
-      <circle cx="15" cy="7.5" r="2.5" fill="#0c8756" />
+      <circle cx="15" cy="7.5" r="2.5" fill="#4B5F9B" />
       <path
         d="M15 11V18H21M17 22H24"
-        stroke="#0c8756"
+        stroke="#4B5F9B"
         strokeWidth="2.4"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
       <path
         d="M18.8 16.5C18.4 15 17.3 13.8 15.8 13.3C13 12.3 9.8 13.8 8.8 16.6C7.8 19.4 9.3 22.6 12.1 23.6C14.2 24.3 16.4 23.8 17.9 22.4"
-        stroke="#0c8756"
+        stroke="#4B5F9B"
         strokeWidth="2.4"
         strokeLinecap="round"
       />

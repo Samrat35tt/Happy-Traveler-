@@ -24,13 +24,29 @@ export interface HorizontalCardHotel extends HotelData {
   } | string>;
 }
 
-function getAmenityIcon(label: string) {
-  const lower = (label || "").toLowerCase();
-  if (lower.includes("pool") || lower.includes("water")) return <Waves className="w-3.5 h-3.5 text-[#4B5F9B] shrink-0" />;
-  if (lower.includes("club") || lower.includes("game") || lower.includes("play")) return <Gamepad2 className="w-3.5 h-3.5 text-[#4B5F9B] shrink-0" />;
-  if (lower.includes("room") || lower.includes("suite") || lower.includes("bed")) return <Bed className="w-3.5 h-3.5 text-[#4B5F9B] shrink-0" />;
-  if (lower.includes("dining") || lower.includes("restaurant") || lower.includes("food")) return <Utensils className="w-3.5 h-3.5 text-[#4B5F9B] shrink-0" />;
-  return <Building2 className="w-3.5 h-3.5 text-[#4B5F9B] shrink-0" />;
+export function renderAmenityIcon(item: any): React.ReactNode {
+  if (React.isValidElement(item?.icon)) {
+    return item.icon;
+  }
+  const label = typeof item === "string" ? item : (item?.label || "");
+  const lower = label.toLowerCase();
+  if (lower.includes("pool") || lower.includes("water")) {
+    return <Waves className="w-3.5 h-3.5 text-[#0c8756]" />;
+  }
+  if (lower.includes("kid") || lower.includes("game") || lower.includes("play") || lower.includes("club")) {
+    return <Gamepad2 className="w-3.5 h-3.5 text-[#0c8756]" />;
+  }
+  if (lower.includes("food") || lower.includes("dining") || lower.includes("breakfast") || lower.includes("restaurant")) {
+    return <Utensils className="w-3.5 h-3.5 text-[#0c8756]" />;
+  }
+  if (lower.includes("bed") || lower.includes("suite") || lower.includes("room")) {
+    return <Bed className="w-3.5 h-3.5 text-[#0c8756]" />;
+  }
+  return <Building2 className="w-3.5 h-3.5 text-[#0c8756]" />;
+}
+
+export function getAmenityIcon(label: string): React.ReactNode {
+  return renderAmenityIcon(label);
 }
 
 interface HorizontalHotelCardProps {
@@ -56,12 +72,9 @@ export function HorizontalHotelCard({
     }
   };
 
-  const ratingNum = typeof hotel.rating === "number" && !isNaN(hotel.rating) ? hotel.rating : 4.6;
+  const ratingVal = typeof hotel.rating === "number" ? hotel.rating : 4.5;
   const reviewCountStr = hotel.reviewCount || "2,400";
   const displayPrice = hotel.priceFormatted || hotel.pricePerNight || "$280";
-  const rawAmenities = Array.isArray(hotel.amenitiesList) && hotel.amenitiesList.length > 0
-    ? hotel.amenitiesList
-    : (hotel.amenitiesSummary || ["Family Pool", "Kids Club", "Suites"]);
 
   return (
     <div className="bg-white rounded-3xl border border-gray-200/90 overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.03)] hover:shadow-md transition-shadow flex flex-col justify-between group">
@@ -103,7 +116,7 @@ export function HorizontalHotelCard({
           <div className="flex items-center gap-1.5 mt-1.5 text-xs text-gray-700 font-medium truncate">
             <Star className="w-3.5 h-3.5 fill-[#f59e0b] text-[#f59e0b] shrink-0" />
             <span className="truncate">
-              {ratingNum.toFixed(1)}{" "}
+              {ratingVal.toFixed(1)}{" "}
               <span className="text-gray-500 font-normal">({reviewCountStr} reviews)</span>
             </span>
           </div>
@@ -116,12 +129,12 @@ export function HorizontalHotelCard({
 
           {/* Amenities Row */}
           <div className="flex flex-wrap items-center gap-2 mt-3 pt-2.5 border-t border-gray-100 text-[11px] text-gray-600 font-medium">
-            {rawAmenities.slice(0, 3).map((item: any, idx: number) => {
-              const label = typeof item === "string" ? item : item?.label || "Family Amenity";
+            {(hotel.amenitiesList || []).slice(0, 3).map((item: any, idx: number) => {
+              const label = typeof item === "string" ? item : (item?.label || "Amenity");
               return (
-                <div key={idx} className="flex items-center gap-1 bg-[#ECF1F9] px-2 py-0.5 rounded-md border border-[#DCE4F3] truncate">
-                  {getAmenityIcon(label)}
-                  <span className="truncate text-gray-800">{label}</span>
+                <div key={idx} className="flex items-center gap-1 bg-gray-50 px-2 py-0.5 rounded-md border border-gray-100 truncate">
+                  <span className="text-[#0c8756] shrink-0">{renderAmenityIcon(item)}</span>
+                  <span className="truncate">{label}</span>
                 </div>
               );
             })}

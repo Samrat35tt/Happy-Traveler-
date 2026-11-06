@@ -239,7 +239,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
     <div className="min-h-screen w-full relative flex items-center justify-center p-4 sm:p-6 bg-[#ECF1F9] font-sans overflow-x-hidden selection:bg-emerald-100 selection:text-emerald-900">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-6 right-6 z-50 bg-[#0c8756] text-white px-5 py-3 rounded-2xl shadow-xl text-sm font-semibold animate-in fade-in slide-in-from-top-2">
+        <div className="fixed top-6 right-6 z-50 bg-[#4B5F9B] text-white px-5 py-3 rounded-2xl shadow-xl text-sm font-semibold animate-in fade-in slide-in-from-top-2">
           {toastMessage}
         </div>
       )}
@@ -248,10 +248,10 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
       {mode === "login" && (
         <>
           {/* Subtle coastal landscape backdrop */}
-          <div className="absolute inset-0 z-0 opacity-25 pointer-events-none bg-gradient-to-b from-sky-200 via-emerald-100 to-[#ECF1F9]" />
-          {/* Green Landmark Skyline illustration at bottom */}
+          <div className="absolute inset-0 z-0 opacity-25 pointer-events-none bg-gradient-to-b from-sky-200 via-blue-100 to-[#ECF1F9]" />
+          {/* Brand Landmark Skyline illustration at bottom */}
           <div className="absolute bottom-0 inset-x-0 h-44 z-0 pointer-events-none opacity-20 flex items-end justify-center overflow-hidden">
-            <svg viewBox="0 0 1200 240" fill="none" className="w-full h-full text-[#0c8756]">
+            <svg viewBox="0 0 1200 240" fill="none" className="w-full h-full text-[#4B5F9B]">
               <path
                 d="M 100 240 L 140 100 L 160 100 L 200 240 Z M 150 70 L 150 100 Z M 300 240 L 300 120 L 400 120 L 400 240 Z M 550 240 C 550 150, 650 150, 650 240 Z M 800 240 L 830 80 L 870 80 L 900 240 Z M 1050 240 L 1050 140 L 1150 140 L 1150 240 Z"
                 fill="currentColor"
@@ -265,10 +265,10 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
         <>
           {/* Hot air balloon floating silhouettes */}
           <div className="absolute top-16 left-12 w-9 h-12 rounded-full border-2 border-amber-500/30 bg-amber-200/20 pointer-events-none opacity-60 animate-pulse" />
-          <div className="absolute top-24 right-16 w-8 h-10 rounded-full border-2 border-emerald-500/30 bg-emerald-200/20 pointer-events-none opacity-50" />
+          <div className="absolute top-24 right-16 w-8 h-10 rounded-full border-2 border-[#4B5F9B]/30 bg-[#ECF1F9] pointer-events-none opacity-50" />
           {/* World monuments silhouette along bottom */}
           <div className="absolute bottom-0 inset-x-0 h-36 z-0 pointer-events-none opacity-15 flex items-end justify-center overflow-hidden">
-            <svg viewBox="0 0 1200 200" fill="none" className="w-full h-full text-[#0c8756]">
+            <svg viewBox="0 0 1200 200" fill="none" className="w-full h-full text-[#4B5F9B]">
               <path
                 d="M 50 200 L 80 100 L 120 100 L 150 200 M 350 200 C 350 130, 450 130, 450 200 M 700 200 L 730 60 L 770 60 L 800 200 M 1000 200 L 1000 120 L 1100 120 L 1100 200"
                 fill="currentColor"
@@ -280,17 +280,17 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
 
       {mode === "forgot" && (
         <>
-          {/* Top Left Green Wave decorative flourish */}
+          {/* Top Left Decorative Wave flourish */}
           <div className="absolute top-0 left-0 w-72 h-44 pointer-events-none z-0 overflow-hidden">
             <svg viewBox="0 0 300 200" fill="none" className="w-full h-full">
               <path
                 d="M 0 0 L 260 0 C 220 80, 100 140, 0 180 Z"
-                fill="#0c8756"
+                fill="#4B5F9B"
                 className="opacity-75"
               />
               <path
                 d="M 0 0 L 220 0 C 180 70, 70 120, 0 150 Z"
-                fill="#10b981"
+                fill="#3d4e80"
                 className="opacity-45"
               />
             </svg>
@@ -298,7 +298,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
 
           {/* Jet Plane silhouette flying */}
           <div className="absolute bottom-16 right-16 w-32 h-16 pointer-events-none z-0 opacity-30 hidden sm:block">
-            <svg viewBox="0 0 120 60" fill="none" className="w-full h-full text-[#0c8756]">
+            <svg viewBox="0 0 120 60" fill="none" className="w-full h-full text-[#4B5F9B]">
               <path
                 d="M 10 35 L 70 30 L 95 10 L 105 12 L 85 30 L 115 31 L 118 25 L 122 25 L 120 33 L 85 34 L 65 52 L 55 52 L 68 34 L 10 35 Z"
                 fill="currentColor"
@@ -350,7 +350,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="Email Address"
                       required
-                      className="w-full pl-10.5 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#0c8756] focus:ring-2 focus:ring-[#0c8756]/10 transition-all"
+                      className="w-full pl-10.5 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
                     />
                   </div>
                 </div>
@@ -365,7 +365,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Password"
                       required
-                      className="w-full pl-10.5 pr-11 py-2.5 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#0c8756] focus:ring-2 focus:ring-[#0c8756]/10 transition-all"
+                      className="w-full pl-10.5 pr-11 py-2.5 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
                     />
                     <button
                       type="button"
@@ -389,7 +389,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                       type="checkbox"
                       checked={rememberMe}
                       onChange={(e) => setRememberMe(e.target.checked)}
-                      className="w-4 h-4 rounded border-gray-300 accent-[#0c8756] cursor-pointer"
+                      className="w-4 h-4 rounded border-gray-300 accent-[#4B5F9B] cursor-pointer"
                     />
                     <span>Remember me</span>
                   </label>
@@ -397,7 +397,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                   <button
                     type="button"
                     onClick={() => setMode("forgot")}
-                    className="font-semibold text-[#0c8756] hover:underline"
+                    className="font-semibold text-[#4B5F9B] hover:underline"
                   >
                     Forgot Password?
                   </button>
@@ -407,7 +407,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full flex items-center justify-center gap-2 bg-[#0c8756] hover:bg-[#096a43] active:scale-[0.99] text-white font-bold text-sm py-2.5 rounded-xl shadow-xs transition-all disabled:opacity-60"
+                  className="w-full flex items-center justify-center gap-2 bg-[#4B5F9B] hover:bg-[#3d4e80] active:scale-[0.99] text-white font-bold text-sm py-2.5 rounded-xl shadow-xs transition-all disabled:opacity-60"
                 >
                   <span>{isSubmitting ? "Signing in..." : "Sign In"}</span>
                   <ArrowRight className="w-4 h-4 stroke-[2.4]" />
@@ -474,7 +474,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                 <button
                   type="button"
                   onClick={() => setMode("register")}
-                  className="font-bold text-[#0c8756] hover:underline"
+                  className="font-bold text-[#4B5F9B] hover:underline"
                 >
                   Register Now
                 </button>
@@ -506,7 +506,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Full Name"
                     required
-                    className="w-full pl-10.5 pr-4 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#0c8756] focus:ring-2 focus:ring-[#0c8756]/10 transition-all"
+                    className="w-full pl-10.5 pr-4 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
                   />
                 </div>
 
@@ -519,7 +519,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="Email Address"
                     required
-                    className="w-full pl-10.5 pr-4 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#0c8756] focus:ring-2 focus:ring-[#0c8756]/10 transition-all"
+                    className="w-full pl-10.5 pr-4 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
                   />
                 </div>
 
@@ -531,7 +531,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="Phone Number"
-                    className="w-full pl-10.5 pr-4 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#0c8756] focus:ring-2 focus:ring-[#0c8756]/10 transition-all"
+                    className="w-full pl-10.5 pr-4 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
                   />
                 </div>
 
@@ -544,7 +544,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Password"
                     required
-                    className="w-full pl-10.5 pr-11 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#0c8756] focus:ring-2 focus:ring-[#0c8756]/10 transition-all"
+                    className="w-full pl-10.5 pr-11 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
                   />
                   <button
                     type="button"
@@ -564,7 +564,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Confirm Password"
                     required
-                    className="w-full pl-10.5 pr-11 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#0c8756] focus:ring-2 focus:ring-[#0c8756]/10 transition-all"
+                    className="w-full pl-10.5 pr-11 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
                   />
                   <button
                     type="button"
@@ -579,7 +579,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full mt-2 flex items-center justify-center gap-2 bg-[#0c8756] hover:bg-[#096a43] active:scale-[0.99] text-white font-bold text-sm py-2.5 rounded-xl shadow-xs transition-all disabled:opacity-60"
+                  className="w-full mt-2 flex items-center justify-center gap-2 bg-[#4B5F9B] hover:bg-[#3d4e80] active:scale-[0.99] text-white font-bold text-sm py-2.5 rounded-xl shadow-xs transition-all disabled:opacity-60"
                 >
                   <span>{isSubmitting ? "Creating Account..." : "Create Account"}</span>
                   <ArrowRight className="w-4 h-4 stroke-[2.4]" />
@@ -644,7 +644,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                 <button
                   type="button"
                   onClick={() => setMode("login")}
-                  className="font-bold text-[#0c8756] hover:underline"
+                  className="font-bold text-[#4B5F9B] hover:underline"
                 >
                   Sign In
                 </button>
@@ -668,7 +668,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
 
               {resetSent ? (
                 <div className="text-center py-4 space-y-3">
-                  <div className="w-12 h-12 rounded-full bg-[#edf8f0] text-[#0c8756] flex items-center justify-center mx-auto">
+                  <div className="w-12 h-12 rounded-full bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center mx-auto">
                     <CheckCircle2 className="w-7 h-7" />
                   </div>
                   <h3 className="font-bold text-gray-900 text-sm">
@@ -683,7 +683,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                       setResetSent(false);
                       setMode("login");
                     }}
-                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-[#0c8756] hover:underline"
+                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold text-[#4B5F9B] hover:underline"
                   >
                     <ArrowLeft className="w-3.5 h-3.5" />
                     <span>Return to Login</span>
@@ -701,7 +701,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                         onChange={(e) => setEmail(e.target.value)}
                         placeholder="Email Address"
                         required
-                        className="w-full pl-10.5 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#0c8756] focus:ring-2 focus:ring-[#0c8756]/10 transition-all"
+                        className="w-full pl-10.5 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
                       />
                     </div>
                   </div>
@@ -710,7 +710,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="w-full flex items-center justify-center gap-2 bg-[#0c8756] hover:bg-[#096a43] active:scale-[0.99] text-white font-bold text-sm py-2.5 rounded-xl shadow-xs transition-all disabled:opacity-60"
+                    className="w-full flex items-center justify-center gap-2 bg-[#4B5F9B] hover:bg-[#3d4e80] active:scale-[0.99] text-white font-bold text-sm py-2.5 rounded-xl shadow-xs transition-all disabled:opacity-60"
                   >
                     <span>{isSubmitting ? "Sending Link..." : "Send Reset Link"}</span>
                     <ArrowRight className="w-4 h-4 stroke-[2.4]" />
@@ -732,7 +732,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                   <button
                     type="button"
                     onClick={() => setMode("login")}
-                    className="w-full flex items-center justify-center gap-2 text-xs font-bold text-[#0c8756] hover:underline py-1 transition-colors"
+                    className="w-full flex items-center justify-center gap-2 text-xs font-bold text-[#4B5F9B] hover:underline py-1 transition-colors"
                   >
                     <ArrowLeft className="w-4 h-4 stroke-[2.2]" />
                     <span>Back to Login</span>

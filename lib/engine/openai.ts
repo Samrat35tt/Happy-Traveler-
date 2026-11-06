@@ -27,17 +27,45 @@ const DESTINATION_SYNONYMS: Record<string, string> = {
   'ট্যাম্পা': 'Tampa, FL',
   'new york': 'New York, NY',
   'নিউ ইয়র্ক': 'New York, NY',
+  'নিউইয়র্ক': 'New York, NY',
   'hawaii': 'Hawaii',
   'হাওয়াই': 'Hawaii',
+  'হাওয়াই': 'Hawaii',
   'cancun': 'Cancun, Mexico',
   'কানকুন': 'Cancun, Mexico',
+  'ক্যানকুন': 'Cancun, Mexico',
   'paris': 'Paris, France',
   'প্যারিস': 'Paris, France',
   'london': 'London, UK',
   'লন্ডন': 'London, UK',
   'anaheim': 'Anaheim, CA',
+  'অ্যানাহেইম': 'Anaheim, CA',
   'san diego': 'San Diego, CA',
+  'সান দিয়েগো': 'San Diego, CA',
+  'সান দিয়েগো': 'San Diego, CA',
+  'san francisco': 'San Francisco, CA',
+  'সান ফ্রান্সিসকো': 'San Francisco, CA',
+  'los angeles': 'Los Angeles, CA',
+  'লস অ্যাঞ্জেলেস': 'Los Angeles, CA',
+  'cox\'s bazar': 'Cox\'s Bazar',
+  'coxs bazar': 'Cox\'s Bazar',
+  'কক্সবাজার': 'Cox\'s Bazar',
+  'কক্স বাজার': 'Cox\'s Bazar',
+  'goa': 'Goa, India',
+  'গোয়া': 'Goa, India',
+  'গোয়া': 'Goa, India',
+  'maldives': 'Maldives',
+  'মালদ্বীপ': 'Maldives',
+  'dubai': 'Dubai, UAE',
+  'দুবাই': 'Dubai, UAE',
+  'bali': 'Bali, Indonesia',
+  'বালি': 'Bali, Indonesia',
 };
+
+const GENERIC_DESTINATION_STOP_WORDS = new Set([
+  'a resort', 'resort', 'a hotel', 'hotel', 'villa', 'vacation', 'family resort',
+  'trip', 'place', 'room', 'stay', 'holiday', 'family vacation', 'luxury resort'
+]);
 
 /**
  * Enterprise Prompt: Natural Language Intent Extraction
@@ -128,7 +156,7 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   const normalizedMessage = normalizeBengaliNumerals(message || '');
   const lower = normalizedMessage.toLowerCase();
   
-  // 1. Destination Detection (Synonym map + Regex)
+  // 1. Destination Detection (Synonym map + Bengali SOV + English prepositions)
   let destination: string | null = null;
   for (const [key, dest] of Object.entries(DESTINATION_SYNONYMS)) {
     if (lower.includes(key)) {
@@ -137,19 +165,44 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     }
   }
 
+  // Bengali SOV destination pattern: e.g. "কক্সবাজারে যাব", "মালদ্বীপে যেতে চাই", "বালি ভ্রমণ"
   if (!destination) {
-    const destMatch = normalizedMessage.match(/\b(?:in|to|for|at|visiting|trip to|যাব|যেতে চাই)\s+([A-Za-z\s]+?)(?:\s+(?:with|for|under|around|this|next|\.|,|$)|$)/i);
-    if (destMatch && destMatch[1] && destMatch[1].trim().length > 2) {
-      destination = destMatch[1].trim().replace(/^(?:a\s+)?(?:hotel|stay|resort|vacation|trip)\s+(?:in|at|to)\s+/i, '');
-    } else if (fallbackDest) {
-      destination = fallbackDest;
+    const bengaliDestMatch = normalizedMessage.match(/([\u0980-\u09FFA-Za-z\s]+?)(?:ে|তে|র)?\s*(?:যাব|যেতে চাই|ভ্রমণ|ট্যুর|ঘুরতে)/i);
+    if (bengaliDestMatch && bengaliDestMatch[1]) {
+      const candidate = bengaliDestMatch[1].trim();
+      if (candidate.length >= 2 && !GENERIC_DESTINATION_STOP_WORDS.has(candidate.toLowerCase())) {
+        for (const [key, dest] of Object.entries(DESTINATION_SYNONYMS)) {
+          if (candidate.toLowerCase().includes(key)) {
+            destination = dest;
+            break;
+          }
+        }
+        if (!destination) {
+          destination = candidate;
+        }
+      }
     }
+  }
+
+  // English prepositional destination pattern: e.g. "in Orlando, FL", "in Reykjavik, Iceland", "to Paris"
+  if (!destination) {
+    const destMatch = normalizedMessage.match(/\b(?:in|to|at|visiting|trip to)\s+([A-Za-z\s,]+?)(?:\s+(?:with|for|under|around|this|next|\.|$)|$)/i);
+    if (destMatch && destMatch[1]) {
+      const candidate = destMatch[1].trim().replace(/,\s*$/, '');
+      if (candidate.length > 2 && !GENERIC_DESTINATION_STOP_WORDS.has(candidate.toLowerCase())) {
+        destination = candidate;
+      }
+    }
+  }
+
+  if (!destination && fallbackDest) {
+    destination = fallbackDest;
   }
 
   // 2. Kids Age Detection (years, months, toddlers, infants, Bengali)
   const detectedAges: number[] = Array.isArray(profileAges) ? [...profileAges] : [];
 
-  // Specific age patterns: e.g. "4 and 8 years old", "age 6", "4yo", "5 yr", "৪ বছর"
+  // Pattern A: "4 and 8 years old", "age 6", "4yo", "5 yr", "৪ বছর"
   const ageWithUnitRegex = /\b([0-9]{1,2})\s*(?:year|yr|yo|old|বয়েস|বয়স|বছর)/gi;
   let match: RegExpExecArray | null;
   while ((match = ageWithUnitRegex.exec(lower)) !== null) {
@@ -159,16 +212,30 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     }
   }
 
-  // "ages 4, 7" or "kids 5 and 9"
-  const multiAgeMatch = lower.match(/(?:ages?|kids?|children)\s*([0-9]{1,2})(?:\s*(?:and|&|,|ও|এবং)\s*([0-9]{1,2}))?/i);
-  if (multiAgeMatch) {
-    if (multiAgeMatch[1]) {
-      const a1 = parseInt(multiAgeMatch[1], 10);
-      if (!isNaN(a1) && !detectedAges.includes(a1)) detectedAges.push(a1);
+  // Pattern B: Bengali "বয়স ৫ ও ৯" or "বয়স ৫ এবং ৯" (age prefix before digits)
+  const bengaliAgePrefixRegex = /(?:বয়স|বয়েস)\s*([0-9]{1,2})(?:\s*(?:and|&|,|ও|এবং)\s*([0-9]{1,2}))?(?:\s*(?:and|&|,|ও|এবং)\s*([0-9]{1,2}))?/gi;
+  while ((match = bengaliAgePrefixRegex.exec(lower)) !== null) {
+    for (let i = 1; i <= 3; i++) {
+      if (match[i]) {
+        const age = parseInt(match[i], 10);
+        if (!isNaN(age) && age >= 0 && age <= 18 && !detectedAges.includes(age)) {
+          detectedAges.push(age);
+        }
+      }
     }
-    if (multiAgeMatch[2]) {
-      const a2 = parseInt(multiAgeMatch[2], 10);
-      if (!isNaN(a2) && !detectedAges.includes(a2)) detectedAges.push(a2);
+  }
+
+  // Pattern C: English & Bengali multi-age clauses e.g. "kids are 3, 7, and 11", "children aged 9 and 12", "ages: 4, 8"
+  const kidsClauseMatch = lower.match(/(?:ages?|aged|kids?|children|বাচ্চা(?:দের)?|ছেলেমেয়ে(?:দের)?)\s*(?:of|are|aged|age|:)?\s*([0-9\s,& এবং ও and]+)/i);
+  if (kidsClauseMatch && kidsClauseMatch[1]) {
+    const numbers = kidsClauseMatch[1].match(/\b([0-9]{1,2})\b/g);
+    if (numbers) {
+      numbers.forEach(numStr => {
+        const n = parseInt(numStr, 10);
+        if (!isNaN(n) && n >= 0 && n <= 18 && !detectedAges.includes(n)) {
+          detectedAges.push(n);
+        }
+      });
     }
   }
 
@@ -178,18 +245,21 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     if (!detectedAges.includes(1)) detectedAges.push(1);
   }
 
-  // Toddler / Infant keyword detection (only if not already qualified by an explicit age like '4yo toddler')
+  // Toddler keyword detection (only if not already qualified by explicit age)
   const hasExplicitAgeToddler = /[0-9]{1,2}\s*(?:yo|year|yr|month|mth|-)*\s*(?:toddler|টডলার)/i.test(lower);
   if (!hasExplicitAgeToddler && (lower.includes('toddler') || lower.includes('টডলার')) && !detectedAges.includes(2)) {
     detectedAges.push(2);
   }
-  const hasExplicitAgeInfant = /[0-9]{1,2}\s*(?:yo|year|yr|month|mth|-)*\s*(?:baby|infant|শিশু)/i.test(lower);
-  if (!hasExplicitAgeInfant && (lower.includes('infant') || lower.includes('baby') || lower.includes('শিশু') || lower.includes('বাচ্চা')) && !detectedAges.some(a => a <= 2)) {
+
+  // Explicit Infant keyword detection (strictly baby/infant, not generic child "বাচ্চা")
+  const hasExplicitAgeInfant = /[0-9]{1,2}\s*(?:yo|year|yr|month|mth|-)*\s*(?:baby|infant|শিশু|নবজাতক)/i.test(lower);
+  const isExplicitBaby = /infant|baby|নবজাতক|কোলের\s*বাচ্চা|শিশু|দুগ্ধপোষ্য/i.test(lower);
+  if (!hasExplicitAgeInfant && isExplicitBaby && !detectedAges.some(a => a <= 2)) {
     detectedAges.push(1);
   }
 
-  // 3. Infant Care Requirement
-  const hasInfantKeyword = /infant|baby|nanny|babysit|nursery|daycare|crib|stroller|বাচ্চা|শিশু|বেবিসিটিং|ন্যানি/i.test(lower);
+  // 3. Infant Care Requirement (Strictly based on baby keywords or infant age <= 2)
+  const hasInfantKeyword = /infant|baby|nanny|babysit|nursery|daycare|crib|stroller|নবজাতক|শিশু|বেবিসিটিং|ন্যানি|কোলের\s*বাচ্চা/i.test(lower);
   const hasInfantAge = detectedAges.some(a => a <= 2);
   const requiresInfantCare = hasInfantKeyword || hasInfantAge;
 
@@ -233,7 +303,7 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     destination,
     maxBudgetPerNight: maxBudget && maxBudget >= 50 ? maxBudget : null,
     minRating: lower.includes('luxury') || lower.includes('5 star') || lower.includes('সেরা') ? 4.6 : null,
-    kidsAges: detectedAges.length > 0 ? detectedAges : [4, 8],
+    kidsAges: detectedAges,
     requiresInfantCare,
     requiresConnectingRooms,
     preferredCategory,

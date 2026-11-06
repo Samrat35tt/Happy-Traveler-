@@ -22,17 +22,33 @@ const KNOWN_DESTINATION_MAP: Record<string, string> = {
   'ট্যাম্পা': 'Tampa, FL',
   'new york': 'New York, NY',
   'নিউ ইয়র্ক': 'New York, NY',
+  'নিউইয়র্ক': 'New York, NY',
   'hawaii': 'Hawaii',
   'হাওয়াই': 'Hawaii',
+  'হাওয়াই': 'Hawaii',
   'cancun': 'Cancun, Mexico',
   'কানকুন': 'Cancun, Mexico',
+  'ক্যানকুন': 'Cancun, Mexico',
   'paris': 'Paris, France',
   'প্যারিস': 'Paris, France',
   'london': 'London, UK',
   'লন্ডন': 'London, UK',
   'anaheim': 'Anaheim, CA',
+  'অ্যানাহেইম': 'Anaheim, CA',
   'san diego': 'San Diego, CA',
+  'সান দিয়েগো': 'San Diego, CA',
+  'san francisco': 'San Francisco, CA',
+  'cox\'s bazar': 'Cox\'s Bazar',
+  'কক্সবাজার': 'Cox\'s Bazar',
+  'maldives': 'Maldives',
+  'মালদ্বীপ': 'Maldives',
+  'dubai': 'Dubai, UAE',
+  'দুবাই': 'Dubai, UAE',
+  'bali': 'Bali, Indonesia',
+  'বালি': 'Bali, Indonesia',
 };
+
+const STOP_WORDS = new Set(['a resort', 'resort', 'a hotel', 'hotel', 'villa', 'vacation', 'family resort', 'trip', 'place', 'room', 'stay']);
 
 export function mergeConversationalContext(
   newIntent: ParsedTripIntent,
@@ -62,10 +78,24 @@ export function mergeConversationalContext(
         }
       }
 
+      // Bengali SOV check in history
       if (!merged.destination) {
-        const destMatch = msg.text.match(/\b(?:in|to|for|at|visiting|trip to)\s+([A-Za-z\s]+?)(?:\s+(?:with|for|under|around|this|next|\.|,|$)|$)/i);
+        const bMatch = msg.text.match(/([\u0980-\u09FFA-Za-z\s]+?)(?:ে|তে|র)?\s*(?:যাব|যেতে চাই|ভ্রমণ|ট্যুর|ঘুরতে)/i);
+        if (bMatch && bMatch[1]) {
+          const cand = bMatch[1].trim();
+          if (cand.length >= 2 && !STOP_WORDS.has(cand.toLowerCase())) {
+            merged.destination = cand;
+          }
+        }
+      }
+
+      if (!merged.destination) {
+        const destMatch = msg.text.match(/\b(?:in|to|at|visiting|trip to)\s+([A-Za-z\s,]+?)(?:\s+(?:with|for|under|around|this|next|\.|$)|$)/i);
         if (destMatch && destMatch[1] && destMatch[1].trim().length > 2) {
-          merged.destination = destMatch[1].trim();
+          const cand = destMatch[1].trim().replace(/,\s*$/, '');
+          if (!STOP_WORDS.has(cand.toLowerCase())) {
+            merged.destination = cand;
+          }
         }
       }
     }
@@ -81,16 +111,16 @@ export function mergeConversationalContext(
       }
     }
 
-    // 3. Preserve Infant Care requirement
+    // 3. Preserve Infant Care requirement (strictly babies, not general kids)
     if (!merged.requiresInfantCare) {
-      if (/infant|baby|nanny|babysit|nursery|daycare|crib|বাচ্চা|শিশু|বেবিসিটিং|ন্যানি/i.test(text)) {
+      if (/infant|baby|nanny|babysit|nursery|daycare|crib|stroller|নবজাতক|শিশু|বেবিসিটিং|ন্যানি|কোলের\s*বাচ্চা/i.test(text)) {
         merged.requiresInfantCare = true;
       }
     }
 
     // 4. Preserve Connecting Rooms requirement
     if (!merged.requiresConnectingRooms) {
-      if (/connecting|adjoining|2\s*bedroom|two\s*bedroom|interconnected|family\s*suite|কানেক্টিং/i.test(text)) {
+      if (/connecting|adjoining|2\s*bedroom|two\s*bedroom|interconnected|family\s*suite|side-by-side|কানেক্টিং/i.test(text)) {
         merged.requiresConnectingRooms = true;
       }
     }
@@ -106,15 +136,28 @@ export function mergeConversationalContext(
         });
       }
 
-      // Check "ages 4 and 8" or "kids 4, 8"
-      const multiAgeMatch = text.match(/(?:ages?|kids?|children)\s*([0-9]{1,2})(?:\s*(?:and|&|,|ও|এবং)\s*([0-9]{1,2}))?/i);
+      // Check "aged 9 and 12" or "ages 4, 8" or "kids are 3, 7, 11"
+      const multiAgeMatch = text.match(/(?:ages?|aged|kids?|children)\s*(?:of|are|:)?\s*([0-9]{1,2})(?:\s*(?:and|&|,|ও|এবং)\s*([0-9]{1,2}))?(?:\s*(?:and|&|,|ও|এবং)\s*([0-9]{1,2}))?/i);
       if (multiAgeMatch) {
-        if (multiAgeMatch[1]) {
-          const a1 = parseInt(multiAgeMatch[1], 10);
+        for (let j = 1; j <= 3; j++) {
+          if (multiAgeMatch[j]) {
+            const a = parseInt(multiAgeMatch[j], 10);
+            if (!isNaN(a) && a >= 0 && a <= 18 && !extractedAges.includes(a)) {
+              extractedAges.push(a);
+            }
+          }
+        }
+      }
+
+      // Bengali age prefix: "বয়স ৫ ও ৯"
+      const bAgeMatch = text.match(/(?:বয়স|বয়েস)\s*([0-9]{1,2})(?:\s*(?:and|&|,|ও|এবং)\s*([0-9]{1,2}))?/i);
+      if (bAgeMatch) {
+        if (bAgeMatch[1]) {
+          const a1 = parseInt(bAgeMatch[1], 10);
           if (!isNaN(a1) && !extractedAges.includes(a1)) extractedAges.push(a1);
         }
-        if (multiAgeMatch[2]) {
-          const a2 = parseInt(multiAgeMatch[2], 10);
+        if (bAgeMatch[2]) {
+          const a2 = parseInt(bAgeMatch[2], 10);
           if (!isNaN(a2) && !extractedAges.includes(a2)) extractedAges.push(a2);
         }
       }

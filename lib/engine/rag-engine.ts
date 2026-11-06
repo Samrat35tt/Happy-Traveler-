@@ -37,7 +37,9 @@ export function evaluateHotelRAG(
 
     const rangeMatch = normalizedRange.match(/([0-9]{1,2})\s*-\s*([0-9]{1,2})/);
     const plusMatch = normalizedRange.match(/([0-9]{1,2})\s*\+/);
+    const underMatch = normalizedRange.match(/(?:under|up to)\s*([0-9]{1,2})/i);
     const isAllAges = /all\s+ages/i.test(normalizedRange);
+    const isGenericAvailable = /available|yes\b|complimentary|daily|included|on-site/i.test(normalizedRange) && !/none|not|n\/a|no\b/i.test(normalizedRange);
 
     let minAge = 4;
     let maxAge = 12;
@@ -51,9 +53,17 @@ export function evaluateHotelRAG(
       minAge = parseInt(plusMatch[1], 10);
       maxAge = 17;
       hasClub = true;
+    } else if (underMatch) {
+      minAge = 0;
+      maxAge = parseInt(underMatch[1], 10);
+      hasClub = true;
     } else if (isAllAges) {
       minAge = 0;
       maxAge = 17;
+      hasClub = true;
+    } else if (isGenericAvailable) {
+      minAge = 4;
+      maxAge = 12;
       hasClub = true;
     }
 
@@ -88,7 +98,7 @@ export function evaluateHotelRAG(
   if (intent.requiresInfantCare) {
     const statusLower = (hotel.infant_care_status || '').toLowerCase().trim();
     const hasNegative = /not\s+available|none|unavailable|no\b/i.test(statusLower);
-    const hasPositive = /available|nanny|babysit|nursery|daycare|infant/i.test(statusLower);
+    const hasPositive = /yes\b|available|provided|included|offered|on\s*request|upon\s*request|certified|nanny|babysit|nursery|daycare|infant|creche|crèche/i.test(statusLower);
 
     if (hasPositive && !hasNegative) {
       score += 20;
@@ -100,14 +110,19 @@ export function evaluateHotelRAG(
     }
   }
 
-  // 3. Guaranteed Connecting Rooms
+  // 3. Guaranteed Connecting Rooms (Strict: check negative indicators first!)
   if (intent.requiresConnectingRooms) {
     const connLower = (hotel.connecting_rooms_status || '').toLowerCase().trim();
-    if (connLower.includes('guarantee') || connLower.includes('confirmed')) {
+    const hasNegative = /not\s+available|not\s+guaranteed|none|unavailable|no\b|unconfirmed/i.test(connLower);
+
+    if (hasNegative) {
+      score -= 15;
+      reasons.push('Connecting rooms are not offered at this property');
+    } else if (connLower.includes('guarantee') || connLower.includes('confirmed')) {
       score += 15;
       criteria.connectingRoomsMatch = true;
       reasons.push('Guaranteed connecting rooms confirmed at booking');
-    } else if (connLower.includes('available') || connLower.includes('yes')) {
+    } else if (connLower.includes('available') || /\byes\b|offered|provided/.test(connLower)) {
       score += 12;
       criteria.connectingRoomsMatch = true;
       reasons.push('Connecting family rooms available upon booking');
@@ -115,9 +130,9 @@ export function evaluateHotelRAG(
       score += 6;
       criteria.connectingRoomsMatch = true;
       reasons.push('Connecting rooms available on request (subject to arrival)');
-    } else if (/not|none|no\b/i.test(connLower)) {
-      score -= 15;
-      reasons.push('Connecting rooms are not offered at this property');
+    } else {
+      score -= 10;
+      reasons.push('Connecting rooms availability unverified for this property');
     }
   }
 

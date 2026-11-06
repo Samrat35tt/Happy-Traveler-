@@ -76,14 +76,11 @@ function mapApiHotelsToHorizontal(hotels: any[]): HorizontalCardHotel[] {
     }
 
     const amenitiesList = Array.isArray(hotel.amenities) && hotel.amenities.length > 0
-      ? hotel.amenities.slice(0, 3).map((a: string) => ({
-          label: a,
-          icon: <Building2 className="w-3.5 h-3.5" />,
-        }))
+      ? hotel.amenities.slice(0, 3).map((a: string) => ({ label: a }))
       : [
-          { label: "Pool", icon: <Building2 className="w-3.5 h-3.5" /> },
-          { label: "Kids Club", icon: <Building2 className="w-3.5 h-3.5" /> },
-          { label: "Family Suites", icon: <Building2 className="w-3.5 h-3.5" /> },
+          { label: "Pool" },
+          { label: "Kids Club" },
+          { label: "Family Suites" },
         ];
 
     return {
@@ -120,6 +117,8 @@ function mapApiHotelsToHorizontal(hotels: any[]): HorizontalCardHotel[] {
 }
 
 const CHAT_STORAGE_KEY = "happytraveler_chat_sessions_v1";
+const LOCAL_SAVED_HOTELS_KEY = "happytraveler_saved_hotels_v1";
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default function HappyTravelerApp() {
   const supabase = createClient();
@@ -160,12 +159,14 @@ export default function HappyTravelerApp() {
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [profileVersion, setProfileVersion] = useState(0);
+  const [savedHotels, setSavedHotels] = useState<any[]>([]);
 
   // Authenticated user state
   const [currentUser, setCurrentUser] = useState<{
     id?: string;
     email?: string;
     fullName?: string;
+    location?: string;
   } | null>(null);
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -185,6 +186,19 @@ export default function HappyTravelerApp() {
       console.warn("Failed to load local chat sessions", e);
     }
 
+    // Initialize savedHotels on mount from localStorage
+    try {
+      const storedSaved = localStorage.getItem(LOCAL_SAVED_HOTELS_KEY);
+      if (storedSaved) {
+        const parsed = JSON.parse(storedSaved);
+        if (Array.isArray(parsed)) {
+          setSavedHotels(parsed);
+        }
+      }
+    } catch (e) {
+      console.warn("Failed to load local saved hotels", e);
+    }
+
     // Check user auth
     async function loadAuth() {
       try {
@@ -200,6 +214,60 @@ export default function HappyTravelerApp() {
             email: user.email || profile?.email || "",
             fullName: profile?.full_name || user.user_metadata?.full_name || "Traveler",
           });
+
+          // Fetch saved hotels from Supabase if authenticated with valid UUID
+          if (UUID_REGEX.test(user.id)) {
+            try {
+              const { data: dbSaved } = await supabase
+                .from("saved_hotels")
+                .select("*, hotels(*)")
+                .eq("user_id", user.id);
+              if (dbSaved && dbSaved.length > 0) {
+                const mapped = dbSaved.map((item: any) => {
+                  const h = item.hotels || {};
+                  return {
+                    id: item.hotel_id || h.id || `saved-${item.id}`,
+                    name: h.name || (item.notes?.startsWith("Saved from chat: ") ? item.notes.replace("Saved from chat: ", "") : "Family Resort"),
+                    location: h.location || h.destination || "Popular Destination",
+                    proximity: h.destination ? `Near ${h.destination}` : "Family Resort Area",
+                    imageUrl: h.image_url || "/images/loews.jpg",
+                    matchStatus: "matches",
+                    matchLabel: "Saved Favorite",
+                    kidsClub: { ageRange: h.kids_club_age_range || "Ages 4–12" },
+                    infantCare: {
+                      status: (h.infant_care_status || "").toLowerCase().includes("available")
+                        ? "Available"
+                        : "Not clearly stated",
+                    },
+                    connectingRooms: {
+                      status: (h.connecting_rooms_status || "").toLowerCase().includes("guaranteed")
+                        ? "Available"
+                        : "Limited availability",
+                    },
+                    verifiedSource: "Verified Hotel Catalog",
+                    verifiedDate: "Live Sync",
+                    pricePerNight: h.starting_price ? `$${Math.round(h.starting_price)}` : "$280",
+                    tripTag: (h.destination || h.location || "").toLowerCase().includes("miami") ? "miami" : "orlando",
+                    notes: item.notes || "Family friendly accommodation",
+                  };
+                });
+                setSavedHotels((prev) => {
+                  const map = new Map();
+                  for (const h of mapped) {
+                    if (h && h.id) map.set(h.id, h);
+                  }
+                  for (const h of prev) {
+                    if (h && h.id && !map.has(h.id)) {
+                      map.set(h.id, h);
+                    }
+                  }
+                  return Array.from(map.values());
+                });
+              }
+            } catch (err) {
+              console.warn("Supabase saved hotels fetch:", err);
+            }
+          }
         } else {
           // Read authenticated session from local storage
           const storedSession = localStorage.getItem("happytraveler_session_user");
@@ -236,6 +304,19 @@ export default function HappyTravelerApp() {
     loadAuth();
   }, []);
 
+  // Re-sync saved hotels whenever active tab changes
+  useEffect(() => {
+    try {
+      const local = localStorage.getItem(LOCAL_SAVED_HOTELS_KEY);
+      if (local) {
+        const parsed = JSON.parse(local);
+        if (Array.isArray(parsed)) {
+          setSavedHotels(parsed);
+        }
+      }
+    } catch (e) {}
+  }, [currentTab]);
+
   // Save sessions to localStorage whenever updated
   const persistSessions = (updated: ChatSession[]) => {
     setChatSessions(updated);
@@ -244,6 +325,52 @@ export default function HappyTravelerApp() {
     } catch (e) {
       console.warn("Failed to persist sessions", e);
     }
+  };
+
+  // Sign out user and purge all session data to guarantee privacy and zero data leakage
+  const handleSignOut = async () => {
+    setIsUserMenuOpen(false);
+    try {
+      await supabase.auth.signOut();
+    } catch (e) {
+      console.warn("Sign out error", e);
+    }
+
+    // 1. Thoroughly purge all stored user & session data from localStorage and sessionStorage
+    if (typeof window !== "undefined") {
+      try {
+        const keysToRemove: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const key = localStorage.key(i);
+          if (
+            key &&
+            (key.startsWith("happytraveler_") ||
+             key.startsWith("sb-") ||
+             key.includes("supabase"))
+          ) {
+            keysToRemove.push(key);
+          }
+        }
+        keysToRemove.forEach((k) => localStorage.removeItem(k));
+        sessionStorage.clear();
+      } catch (err) {
+        console.warn("Error clearing storage on logout:", err);
+      }
+    }
+
+    // 2. Clear all in-memory React state to guarantee zero leakage
+    setCurrentUser(null);
+    setChatSessions([]);
+    setMessages([]);
+    setActiveSessionId(null);
+    setActiveRecentChat("");
+    setSelectedHotel(null);
+    setCurrentTab("chats");
+    setInputValue("");
+    setSavedHotels([]);
+    setProfileVersion((v) => v + 1);
+
+    showToast("Signed out successfully. Session data cleared.");
   };
 
   const navItems = [
@@ -304,25 +431,10 @@ export default function HappyTravelerApp() {
 
   // Open existing chat session
   const handleSelectSession = (session: ChatSession) => {
+    if (!session) return;
     setActiveSessionId(session.id);
     setActiveRecentChat(session.title || "Chat");
-    const rawMsgs = Array.isArray(session.messages) ? session.messages : [];
-    const safeMsgs: ChatMessage[] = rawMsgs.map((m) => ({
-      id: m.id || `msg-${Date.now()}-${Math.random()}`,
-      sender: m.sender || "assistant",
-      text: m.text || "",
-      timestamp: m.timestamp || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      horizontalHotels: Array.isArray(m.horizontalHotels)
-        ? m.horizontalHotels.map((h: any) => ({
-            ...h,
-            rating: typeof h.rating === "number" && !isNaN(h.rating) ? h.rating : 4.5,
-            reviewCount: h.reviewCount || "2,400",
-            priceFormatted: h.priceFormatted || h.pricePerNight || "$280",
-            amenitiesList: Array.isArray(h.amenitiesList) ? h.amenitiesList : [],
-          }))
-        : undefined,
-    }));
-    setMessages(safeMsgs);
+    setMessages(Array.isArray(session.messages) ? session.messages.filter(Boolean) : []);
     setCurrentTab("chats");
     setIsSidebarOpen(false);
     setIsViewAllChatsOpen(false);
@@ -468,7 +580,7 @@ export default function HappyTravelerApp() {
     <div className="flex h-screen w-screen overflow-hidden bg-[#ECF1F9] text-gray-900 font-sans">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-6 right-6 z-50 bg-[#0c8756] text-white px-4 py-2.5 rounded-2xl shadow-xl text-sm font-medium animate-in fade-in slide-in-from-top-2">
+        <div className="fixed top-6 right-6 z-50 bg-[#4B5F9B] text-white px-4 py-2.5 rounded-2xl shadow-xl text-sm font-medium animate-in fade-in slide-in-from-top-2">
           {toastMessage}
         </div>
       )}
@@ -496,7 +608,7 @@ export default function HappyTravelerApp() {
             >
               <HappyTravelerLogo size={34} />
               <div className="flex items-center text-[22px] tracking-tight leading-none">
-                <span className="font-semibold text-[#0c8756]">Happy</span>
+                <span className="font-semibold text-[#4B5F9B]">Happy</span>
                 <span className="font-bold text-[#4B5F9B]">Traveler</span>
               </div>
             </div>
@@ -535,7 +647,7 @@ export default function HappyTravelerApp() {
                   }}
                   className={`group flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-sm transition-all ${
                     isActive
-                      ? "bg-[#0c8756] text-white font-semibold shadow-xs"
+                      ? "bg-[#4B5F9B] text-white font-semibold shadow-xs"
                       : "text-[#4B5F9B] hover:bg-[#F5F3EF] font-normal"
                   }`}
                 >
@@ -561,7 +673,7 @@ export default function HappyTravelerApp() {
               {chatSessions.length > 0 && (
                 <button
                   onClick={() => setIsViewAllChatsOpen(true)}
-                  className="text-[11px] text-[#0c8756] hover:underline font-semibold"
+                  className="text-[11px] text-[#4B5F9B] hover:underline font-semibold"
                 >
                   View All ({chatSessions.length})
                 </button>
@@ -593,7 +705,7 @@ export default function HappyTravelerApp() {
                         <MessageSquare
                           className={`w-4 h-4 shrink-0 ${
                             isActive
-                              ? "text-[#0c8756] stroke-[2]"
+                              ? "text-[#4B5F9B] stroke-[2]"
                               : "text-[#4B5F9B]/60 group-hover:text-[#4B5F9B]"
                           }`}
                         />
@@ -679,7 +791,7 @@ export default function HappyTravelerApp() {
                 className="flex items-center gap-1.5 p-1 rounded-full hover:bg-[#F5F3EF] transition-colors"
                 aria-label="Account menu"
               >
-                <div className="w-9 h-9 rounded-full bg-[#dff3e5] text-[#0c8756] font-bold text-sm flex items-center justify-center shadow-2xs">
+                <div className="w-9 h-9 rounded-full bg-[#ECF1F9] text-[#4B5F9B] font-bold text-sm flex items-center justify-center border border-[#d4deec] shadow-2xs">
                   {currentUser?.fullName?.charAt(0).toUpperCase() || "T"}
                 </div>
                 <ChevronDown className="w-4 h-4 text-[#4B5F9B] stroke-[2]" />
@@ -735,17 +847,7 @@ export default function HappyTravelerApp() {
                   <div className="pt-1 border-t border-gray-100">
                     {currentUser?.email ? (
                       <button
-                        onClick={async () => {
-                          setIsUserMenuOpen(false);
-                          try {
-                            await supabase.auth.signOut();
-                          } catch (e) {
-                            console.warn("Sign out error", e);
-                          }
-                          localStorage.removeItem("happytraveler_session_user");
-                          setCurrentUser(null);
-                          showToast("Signed out successfully.");
-                        }}
+                        onClick={handleSignOut}
                         className="group w-full text-left px-3 py-2 rounded-xl text-rose-600 hover:bg-rose-500 hover:text-white flex items-center gap-2 font-medium transition-colors"
                       >
                         <User className="w-4 h-4 text-rose-500 group-hover:text-white" />
@@ -822,7 +924,7 @@ export default function HappyTravelerApp() {
 
                   <button
                     onClick={() => setIsViewAllChatsOpen(true)}
-                    className="text-xs font-semibold text-[#0c8756] hover:underline flex items-center gap-1.5"
+                    className="text-xs font-semibold text-[#4B5F9B] hover:underline flex items-center gap-1.5"
                   >
                     <Clock className="w-3.5 h-3.5" />
                     <span>View All Chats</span>
@@ -862,7 +964,7 @@ export default function HappyTravelerApp() {
                       </div>
 
                       {msg.sender === "user" && (
-                        <div className="w-9 h-9 rounded-full bg-[#dff3e5] text-[#0c8756] font-bold text-sm flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
+                        <div className="w-9 h-9 rounded-full bg-[#ECF1F9] text-[#4B5F9B] font-bold text-sm flex items-center justify-center border border-[#d4deec] shrink-0 mt-0.5 shadow-2xs">
                           {currentUser?.fullName?.charAt(0).toUpperCase() || "T"}
                         </div>
                       )}
@@ -875,37 +977,60 @@ export default function HappyTravelerApp() {
                           <HorizontalHotelCard
                             key={hotel.id}
                             hotel={hotel}
+                            isSaved={savedHotels.some((h) => h.id === hotel.id)}
                             onViewDetails={(selected) => setSelectedHotel(selected)}
                             onToggleSave={async (id) => {
-                              showToast(`Saved ${hotel.name} to your Saved Hotels!`);
-                              // 1. Immediately persist locally so SavedHotelsView shows it instantly
-                              try {
-                                const local = localStorage.getItem("happytraveler_saved_hotels_v1");
-                                let currentSaved: any[] = [];
-                                if (local) currentSaved = JSON.parse(local);
-                                if (!currentSaved.some((h) => h.id === hotel.id)) {
-                                  currentSaved.unshift({
-                                    ...hotel,
-                                    tripTag: hotel.location?.toLowerCase().includes("miami") ? "miami" : "orlando",
-                                    notes: `Saved from chat: ${hotel.name}`,
-                                  });
-                                  localStorage.setItem("happytraveler_saved_hotels_v1", JSON.stringify(currentSaved));
-                                }
-                              } catch (e) {
-                                console.warn("Local save error", e);
-                              }
-
-                              // 2. Sync to Supabase if session active
-                              if (currentUser?.id) {
+                              const isAlreadySaved = savedHotels.some((h) => h.id === hotel.id);
+                              if (isAlreadySaved) {
+                                // UNSAVE: Remove from state and localStorage
+                                const updated = savedHotels.filter((h) => h.id !== hotel.id);
+                                setSavedHotels(updated);
                                 try {
-                                  await supabase.from("saved_hotels").insert({
-                                    user_id: currentUser.id,
-                                    hotel_id: id,
-                                    notes: `Saved from chat: ${hotel.name}`,
-                                  });
+                                  localStorage.setItem(LOCAL_SAVED_HOTELS_KEY, JSON.stringify(updated));
                                 } catch (e) {
-                                  console.warn("Save hotel error", e);
+                                  console.warn("Local storage unsave error", e);
                                 }
+                                if (currentUser?.id && UUID_REGEX.test(currentUser.id)) {
+                                  try {
+                                    await supabase
+                                      .from("saved_hotels")
+                                      .delete()
+                                      .eq("user_id", currentUser.id)
+                                      .eq("hotel_id", id);
+                                  } catch (e) {
+                                    console.warn("Supabase unsave error", e);
+                                  }
+                                }
+                                showToast(`Removed ${hotel.name} from your Saved Hotels!`);
+                              } else {
+                                // SAVE: Add to state and prepend to localStorage
+                                const savedItem = {
+                                  ...hotel,
+                                  tripTag: hotel.location?.toLowerCase().includes("miami") ? "miami" : "orlando",
+                                  notes: `Saved from chat: ${hotel.name}`,
+                                };
+                                const updated = [savedItem, ...savedHotels.filter((h) => h.id !== hotel.id)];
+                                setSavedHotels(updated);
+                                try {
+                                  localStorage.setItem(LOCAL_SAVED_HOTELS_KEY, JSON.stringify(updated));
+                                } catch (e) {
+                                  console.warn("Local storage save error", e);
+                                }
+                                if (currentUser?.id && UUID_REGEX.test(currentUser.id)) {
+                                  try {
+                                    await supabase.from("saved_hotels").upsert(
+                                      {
+                                        user_id: currentUser.id,
+                                        hotel_id: id,
+                                        notes: "Saved from chat: " + hotel.name,
+                                      },
+                                      { onConflict: "user_id,hotel_id" }
+                                    );
+                                  } catch (e) {
+                                    console.warn("Supabase save error", e);
+                                  }
+                                }
+                                showToast(`Saved ${hotel.name} to your Saved Hotels!`);
                               }
                             }}
                           />
@@ -919,9 +1044,9 @@ export default function HappyTravelerApp() {
                   <div className="flex items-start gap-3 sm:pl-12">
                     <AssistantAvatar />
                     <div className="bg-white border border-[#d4deec] px-4 py-2.5 rounded-2xl flex items-center gap-1.5 shadow-2xs">
-                      <div className="w-2 h-2 rounded-full bg-[#0c8756] animate-bounce" style={{ animationDelay: "0ms" }} />
-                      <div className="w-2 h-2 rounded-full bg-[#0c8756] animate-bounce" style={{ animationDelay: "150ms" }} />
-                      <div className="w-2 h-2 rounded-full bg-[#0c8756] animate-bounce" style={{ animationDelay: "300ms" }} />
+                      <div className="w-2 h-2 rounded-full bg-[#4B5F9B] animate-bounce" style={{ animationDelay: "0ms" }} />
+                      <div className="w-2 h-2 rounded-full bg-[#4B5F9B] animate-bounce" style={{ animationDelay: "150ms" }} />
+                      <div className="w-2 h-2 rounded-full bg-[#4B5F9B] animate-bounce" style={{ animationDelay: "300ms" }} />
                     </div>
                   </div>
                 )}
@@ -939,7 +1064,15 @@ export default function HappyTravelerApp() {
           ) : currentTab === "edit-profile" ? (
             <EditProfileView
               onBack={() => setCurrentTab("profile")}
-              onSave={() => {
+              onSave={(updatedProfile) => {
+                if (updatedProfile?.fullName) {
+                  setCurrentUser((prev: any) => ({
+                    ...(prev || {}),
+                    fullName: updatedProfile.fullName,
+                    email: updatedProfile.email || prev?.email,
+                    location: updatedProfile.location || prev?.location,
+                  }));
+                }
                 setProfileVersion((v) => v + 1);
                 showToast("Profile changes saved successfully!");
                 setCurrentTab("profile");
@@ -996,7 +1129,7 @@ export default function HappyTravelerApp() {
                 type="submit"
                 disabled={!inputValue.trim() || isTyping}
                 aria-label="Send message"
-                className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all bg-[#065a36] hover:bg-[#086a40] disabled:opacity-40 active:scale-95 shadow-sm text-white"
+                className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all bg-[#4B5F9B] hover:bg-[#3d4e80] disabled:opacity-40 active:scale-95 shadow-sm text-white"
               >
                 <SendIcon />
               </button>
@@ -1011,7 +1144,7 @@ export default function HappyTravelerApp() {
           <div className="bg-white rounded-3xl border border-[#d4deec] shadow-2xl max-w-xl w-full p-6 space-y-4 max-h-[85vh] flex flex-col">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <div className="flex items-center gap-2.5">
-                <MessageSquare className="w-5 h-5 text-[#0c8756]" />
+                <MessageSquare className="w-5 h-5 text-[#4B5F9B]" />
                 <h3 className="text-lg font-bold text-gray-900">All Past Conversations</h3>
               </div>
               <button
@@ -1031,7 +1164,7 @@ export default function HappyTravelerApp() {
               </p>
               <button
                 onClick={handleNewChat}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#0c8756] text-white text-xs font-semibold hover:bg-[#096a43] transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#4B5F9B] text-white text-xs font-semibold hover:bg-[#3d4e80] transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>+ New Chat</span>
@@ -1047,7 +1180,7 @@ export default function HappyTravelerApp() {
                 chatSessions.map((session) => (
                   <div
                     key={session.id}
-                    className="p-3.5 rounded-2xl border border-gray-200/90 hover:border-[#0c8756] hover:bg-[#f6faf8] transition-all flex items-center justify-between gap-3 group"
+                    className="p-3.5 rounded-2xl border border-gray-200/90 hover:border-[#4B5F9B] hover:bg-[#ECF1F9]/50 transition-all flex items-center justify-between gap-3 group"
                   >
                     {renamingSessionId === session.id ? (
                       <div className="flex items-center gap-2 flex-1">
@@ -1055,12 +1188,12 @@ export default function HappyTravelerApp() {
                           type="text"
                           value={renameTitleInput}
                           onChange={(e) => setRenameTitleInput(e.target.value)}
-                          className="flex-1 px-3 py-1.5 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#0c8756]"
+                          className="flex-1 px-3 py-1.5 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
                           autoFocus
                         />
                         <button
                           onClick={() => handleRenameSession(session.id)}
-                          className="p-1.5 rounded-lg bg-[#0c8756] text-white hover:bg-[#096a43]"
+                          className="p-1.5 rounded-lg bg-[#4B5F9B] text-white hover:bg-[#3d4e80]"
                           title="Save title"
                         >
                           <Check className="w-4 h-4" />
