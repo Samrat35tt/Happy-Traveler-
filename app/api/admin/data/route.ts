@@ -68,20 +68,26 @@ export async function GET(req: NextRequest) {
     let totalQueries = 0;
     let totalSaves = 0;
 
+    let recentQueries: any[] = [];
+
     if (!isPlaceholder) {
-      const [hotelsRes, profilesRes, batchesRes, chatMsgRes, savedRes] = await Promise.allSettled([
+      const [hotelsRes, profilesRes, batchesRes, chatMsgRes, savedRes, queriesRes] = await Promise.allSettled([
         supabase.from("hotels").select("*").order("created_at", { ascending: false }),
         supabase.from("profiles").select("*").order("created_at", { ascending: false }),
         supabase.from("upload_batches").select("*").order("created_at", { ascending: false }),
         supabase.from("chat_messages").select("*", { count: "exact", head: true }),
         supabase.from("saved_hotels").select("*", { count: "exact", head: true }),
+        supabase.from("search_queries").select("*").order("created_at", { ascending: false }).limit(50),
       ]);
 
       hotels = hotelsRes.status === "fulfilled" && !hotelsRes.value.error ? hotelsRes.value.data || [] : [];
       users = profilesRes.status === "fulfilled" && !profilesRes.value.error ? profilesRes.value.data || [] : [];
       totalUsers = users.length;
       uploadBatches = batchesRes.status === "fulfilled" && !batchesRes.value.error ? batchesRes.value.data || [] : [];
-      totalQueries = chatMsgRes.status === "fulfilled" && !chatMsgRes.value.error ? chatMsgRes.value.count || 0 : 0;
+      recentQueries = queriesRes.status === "fulfilled" && !queriesRes.value.error ? queriesRes.value.data || [] : [];
+      
+      const chatCount = chatMsgRes.status === "fulfilled" && !chatMsgRes.value.error ? chatMsgRes.value.count || 0 : 0;
+      totalQueries = Math.max(chatCount, recentQueries.length);
       totalSaves = savedRes.status === "fulfilled" && !savedRes.value.error ? savedRes.value.count || 0 : 0;
     }
 
@@ -107,6 +113,7 @@ export async function GET(req: NextRequest) {
         hotels,
         users,
         uploadBatches,
+        recentQueries,
       },
     });
   } catch (err: any) {
