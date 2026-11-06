@@ -15,6 +15,7 @@ export interface UserFamilyContext {
   homeLocation?: string;
   travelStyle?: string;
   conversationHistory?: ChatHistoryMessage[];
+  destination?: string;
 }
 
 export interface ParsedTripIntent {

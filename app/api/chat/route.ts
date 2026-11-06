@@ -92,6 +92,7 @@ export async function POST(req: NextRequest) {
       homeLocation,
       travelStyle,
       conversationHistory: Array.isArray(conversationHistory) ? conversationHistory : [],
+      destination: typeof destination === 'string' ? destination : undefined,
     });
 
     return NextResponse.json({

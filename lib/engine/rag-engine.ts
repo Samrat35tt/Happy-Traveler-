@@ -31,7 +31,8 @@ export function evaluateHotelRAG(
 
   // 1. Kids Club Age Range Evaluation
   if (intent.kidsAges && intent.kidsAges.length > 0) {
-    const ageMatch = hotel.kids_club_age_range.match(/([0-9]+)\s*-\s*([0-9]+)/);
+    const ageRangeStr = hotel.kids_club_age_range || '';
+    const ageMatch = ageRangeStr.match(/([0-9]+)\s*-\s*([0-9]+)/);
     if (ageMatch) {
       const minAge = parseInt(ageMatch[1], 10);
       const maxAge = parseInt(ageMatch[2], 10);
@@ -47,6 +48,9 @@ export function evaluateHotelRAG(
         score -= 10;
         reasons.push(`Kids Club requires min age ${minAge}+ (your children: ${intent.kidsAges.join(', ')} yrs)`);
       }
+    } else if (ageRangeStr.toLowerCase().includes('none') || !ageRangeStr) {
+      score -= 10;
+      reasons.push('No dedicated kids club facility on-site');
     }
   }
 
@@ -77,32 +81,35 @@ export function evaluateHotelRAG(
   }
 
   // 4. Budget & Value Optimization
-  if (intent.maxBudgetPerNight) {
-    if (hotel.starting_price <= intent.maxBudgetPerNight) {
+  const startingPrice = Number(hotel.starting_price) || 0;
+  if (intent.maxBudgetPerNight && startingPrice > 0) {
+    if (startingPrice <= intent.maxBudgetPerNight) {
       score += 10;
       criteria.budgetMatch = true;
-      const savings = Math.round(intent.maxBudgetPerNight - hotel.starting_price);
-      reasons.push(`Within budget ($${hotel.starting_price}/night, saving ~$${savings}/night)`);
+      const savings = Math.round(intent.maxBudgetPerNight - startingPrice);
+      reasons.push(`Within budget ($${startingPrice}/night, saving ~$${savings}/night)`);
     } else {
       score -= 15;
-      reasons.push(`Slightly above budget ($${hotel.starting_price} vs $${intent.maxBudgetPerNight} target)`);
+      reasons.push(`Slightly above budget ($${startingPrice} vs $${intent.maxBudgetPerNight} target)`);
     }
   }
 
   // 5. Semantic Rating & Vibe Match (RAG weight)
-  const ratingBonus = Math.round((hotel.rating - 4.0) * 20); // 4.5 -> +10, 4.8 -> +16
+  const rating = Number(hotel.rating) || 4.5;
+  const ratingBonus = Math.round((rating - 4.0) * 20); // 4.5 -> +10, 4.8 -> +16
   score += Math.max(0, ratingBonus);
 
-  if (hotel.review_count > 2000) {
+  const reviewCount = Number(hotel.review_count) || 0;
+  if (reviewCount > 2000) {
     score += 5;
-    reasons.push(`Highly verified (${hotel.review_count.toLocaleString()} family reviews)`);
+    reasons.push(`Highly verified (${reviewCount.toLocaleString()} family reviews)`);
   }
 
   const finalScore = Math.min(99, Math.max(20, Math.round(score)));
 
   return {
     matchScore: finalScore,
-    matchReasons: reasons.length > 0 ? reasons : [`Top rated family resort in ${hotel.destination}`],
+    matchReasons: reasons.length > 0 ? reasons : [`Top rated family resort in ${hotel.destination || hotel.location || 'the area'}`],
     criteria,
   };
 }

@@ -20,7 +20,7 @@ export async function parseUserIntentWithOpenAI(
     ?.filter(a => typeof a === 'number') || [];
 
   if (!openaiClient) {
-    return fallbackRuleBasedParser(userMessage, contextAges);
+    return fallbackRuleBasedParser(userMessage, contextAges, familyContext?.destination);
   }
 
   try {
@@ -31,6 +31,7 @@ Extract their exact constraints, family requirements, and preferences into a cle
 
 User Message: "${userMessage}"
 Known Family Members Ages in Profile: ${JSON.stringify(contextAges)}
+Explicit Context Destination: ${familyContext?.destination || 'None'}
 
 JSON schema required:
 {
@@ -46,7 +47,7 @@ JSON schema required:
 }
 
 Rules:
-- If destination is mentioned (e.g. Orlando, Miami, Paris, Hawaii), extract city/state.
+- If destination is mentioned (e.g. Orlando, Miami, Paris, Hawaii), extract city/state. If not in message, check Explicit Context Destination.
 - If kids, baby, toddler, infant, or specific ages are mentioned, extract them into "kidsAges". If not mentioned in text, include known ages from the profile.
 - If they ask for baby care, nanny, babysitter, or have children <= 2, set requiresInfantCare to true.
 - If they mention connecting doors, adjoining rooms, or large family, set requiresConnectingRooms to true.
@@ -67,10 +68,10 @@ Rules:
     const parsed = JSON.parse(response.choices[0]?.message?.content || '{}');
 
     return {
-      destination: parsed.destination || null,
+      destination: parsed.destination || familyContext?.destination || null,
       maxBudgetPerNight: parsed.maxBudgetPerNight || null,
       minRating: parsed.minRating || null,
-      kidsAges: Array.isArray(parsed.kidsAges) ? parsed.kidsAges : contextAges,
+      kidsAges: Array.isArray(parsed.kidsAges) && parsed.kidsAges.length > 0 ? parsed.kidsAges : contextAges,
       requiresInfantCare: Boolean(parsed.requiresInfantCare),
       requiresConnectingRooms: Boolean(parsed.requiresConnectingRooms),
       preferredCategory: parsed.preferredCategory || null,
@@ -79,14 +80,14 @@ Rules:
     };
   } catch (error) {
     console.error('[OpenAI Intent Parsing Error]:', error);
-    return fallbackRuleBasedParser(userMessage, contextAges);
+    return fallbackRuleBasedParser(userMessage, contextAges, familyContext?.destination);
   }
 }
 
 /**
  * Fallback Parser when OpenAI API key is not yet set
  */
-function fallbackRuleBasedParser(message: string, profileAges: number[]): ParsedTripIntent {
+function fallbackRuleBasedParser(message: string, profileAges: number[], fallbackDest?: string): ParsedTripIntent {
   const lower = message.toLowerCase();
   
   // Destination detection
@@ -94,6 +95,15 @@ function fallbackRuleBasedParser(message: string, profileAges: number[]): Parsed
   if (lower.includes('orlando')) destination = 'Orlando, FL';
   else if (lower.includes('miami')) destination = 'Miami, FL';
   else if (lower.includes('tampa')) destination = 'Tampa, FL';
+
+  if (!destination) {
+    const destMatch = message.match(/\b(?:in|to|for|at|visiting|trip to)\s+([A-Za-z\s]+?)(?:\s+(?:with|for|under|around|this|next|\.|,|$)|$)/i);
+    if (destMatch && destMatch[1] && destMatch[1].trim().length > 2) {
+      destination = destMatch[1].trim();
+    } else if (fallbackDest) {
+      destination = fallbackDest;
+    }
+  }
 
   // Kids age detection
   const detectedAges: number[] = [...profileAges];
