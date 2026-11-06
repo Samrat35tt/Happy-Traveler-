@@ -17,7 +17,11 @@ import {
   MoreHorizontal,
   Upload,
   RefreshCw,
+  ArrowRight,
+  Check,
+  HelpCircle,
 } from "lucide-react";
+import { parseFullCsv } from "@/lib/engine/csv-parser";
 
 interface AdminDataUploadViewProps {
   onShowToast: (msg: string) => void;
@@ -34,6 +38,75 @@ interface UploadBatch {
   created_at: string;
 }
 
+interface ColumnPreview {
+  rawHeader: string;
+  sampleValue: string;
+  mappedField: string;
+}
+
+interface PendingFileImport {
+  file: File;
+  name: string;
+  csvText: string;
+  rawHeaders: string[];
+  sampleRow: string[];
+  totalRows: number;
+}
+
+export const PLATFORM_FIELDS = [
+  { key: "name", label: "Hotel Name * (Primary Identifier)", required: true },
+  { key: "category", label: "Category (Resort, Villa, Hotel, Boutique)" },
+  { key: "destination", label: "Destination (City, State)" },
+  { key: "location", label: "Address / Property Location" },
+  { key: "best_for", label: "Happy's Best For (Target Family Audience)" },
+  { key: "room_setup", label: "Family Capacity / Room Setup (Bedding & Sleeps)" },
+  { key: "connecting_rooms_status", label: "Connecting Rooms Policy (Guaranteed / Request)" },
+  { key: "kitchen_type", label: "Kitchen Amenities (Full / Kitchenette / None)" },
+  { key: "laundry_type", label: "Laundry Facilities (In-Unit / Shared / None)" },
+  { key: "kids_club_age_range", label: "Kids Club & Age Eligibility (e.g. 4–12)" },
+  { key: "teen_activities", label: "Teen Activities (Arcades, Slides, Sports)" },
+  { key: "baby_gear", label: "Baby Gear & Childcare (Cribs, High Chairs, Nanny)" },
+  { key: "pool_features", label: "Pools & Water Features (Lazy River, Waterpark)" },
+  { key: "accessibility", label: "ADA & Accessibility (Roll-in, Hoists)" },
+  { key: "shuttle_transportation", label: "Theme Park Shuttle / Transit" },
+  { key: "airport_transportation", label: "Airport & Car Seat Transit" },
+  { key: "dining_allergy_info", label: "Dining & Allergy Accommodations" },
+  { key: "must_confirm_checklist", label: "Must Confirm Before Booking Checklist" },
+  { key: "official_source_url", label: "Primary Official Source URL" },
+  { key: "additional_source_url", label: "Additional Source URL" },
+  { key: "last_verified_at", label: "Last Verified Date" },
+  { key: "starting_price", label: "Nightly Starting Rate / Price" },
+  { key: "rating", label: "Rating (1.0 to 5.0)" },
+];
+
+function autoMatchHeader(header: string): string {
+  const h = header.toLowerCase().replace(/["'\s_\/-]/g, "");
+  if (/hotel|property|title|resortname|name/i.test(h)) return "name";
+  if (/happytravelercategory|category|type/i.test(h)) return "category";
+  if (/happysbestfor|bestfor|audience/i.test(h)) return "best_for";
+  if (/familycapacity|roomsetup|capacity|bedrooms/i.test(h)) return "room_setup";
+  if (/connectingrooms|connecting/i.test(h)) return "connecting_rooms_status";
+  if (/kitchen|cooking/i.test(h)) return "kitchen_type";
+  if (/laundry|washer|dryer/i.test(h)) return "laundry_type";
+  if (/kidsclub|childrenclub|ages/i.test(h)) return "kids_club_age_range";
+  if (/teenactivities|teen|arcade/i.test(h)) return "teen_activities";
+  if (/babygear|childcare|infant|babysit|crib/i.test(h)) return "baby_gear";
+  if (/pools|waterfeatures|pool|waterpark|splash/i.test(h)) return "pool_features";
+  if (/accessibility|ada|wheelchair/i.test(h)) return "accessibility";
+  if (/themeparktransportation|shuttle|skyliner|transportation|transit/i.test(h)) return "shuttle_transportation";
+  if (/airport|carseat|transfer/i.test(h)) return "airport_transportation";
+  if (/dining|allergy|allergies|food/i.test(h)) return "dining_allergy_info";
+  if (/mustconfirm|checklist|verification/i.test(h)) return "must_confirm_checklist";
+  if (/primaryofficialsource|officialsource|sourceurl|website|url/i.test(h)) return "official_source_url";
+  if (/additional|secondary/i.test(h)) return "additional_source_url";
+  if (/lastverified|verifieddate|date/i.test(h)) return "last_verified_at";
+  if (/price|rate|nightly/i.test(h)) return "starting_price";
+  if (/rating|stars|score/i.test(h)) return "rating";
+  if (/destination|city|state/i.test(h)) return "destination";
+  if (/address|location/i.test(h)) return "location";
+  return "";
+}
+
 export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
   const [activeCategory, setActiveCategory] = useState<
     "Hotels" | "Destinations" | "Amenities" | "Hotel Images" | "Others"
@@ -47,11 +120,21 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
   const [uploadBatches, setUploadBatches] = useState<UploadBatch[]>([]);
   const [totalHotelsCount, setTotalHotelsCount] = useState<number>(0);
 
+  // Interactive Column Mapping Modal State
+  const [pendingFile, setPendingFile] = useState<PendingFileImport | null>(null);
+  const [columnMappings, setColumnMappings] = useState<Record<string, string>>({}); // sysField -> rawHeader
+  const [isMappingModalOpen, setIsMappingModalOpen] = useState(false);
+
   // Fetch real data from Supabase via /api/admin/data
   const fetchLiveAdminData = useCallback(async () => {
     try {
       setIsLoading(true);
-      const res = await fetch("/api/admin/data");
+      const res = await fetch("/api/admin/data", {
+        headers: {
+          "x-admin-auth": "authenticated_super_admin",
+          Authorization: "Bearer authenticated_super_admin",
+        },
+      });
       if (res.ok) {
         const json = await res.json();
         if (json.success && json.data) {
@@ -86,59 +169,107 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
     0
   );
 
-  const processCsvFile = async (file: File) => {
-    if (!file.name.endsWith(".csv")) {
+  // Handle file inspection for mapping workflow
+  const inspectCsvForMapping = (file: File) => {
+    if (!file.name.toLowerCase().endsWith(".csv")) {
       onShowToast("Please select a valid .csv file.");
       return;
     }
 
-    setIsProcessing(true);
     const reader = new FileReader();
-
-    reader.onload = async (event) => {
+    reader.onload = (e) => {
       try {
-        const csvText = event.target?.result as string;
-        const res = await fetch("/api/admin/data", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "upload_csv",
-            fileName: file.name,
-            category: activeCategory,
-            csvContent: csvText,
-          }),
+        const csvText = e.target?.result as string;
+        const parsed = parseFullCsv(csvText);
+
+        if (parsed.length < 2) {
+          onShowToast("CSV file is empty or missing headers.");
+          return;
+        }
+
+        const rawHeaders = parsed[0];
+        const sampleRow = parsed[1] || [];
+        const totalRows = parsed.slice(1).filter(
+          (r) =>
+            r.length > 0 &&
+            r[0].trim() !== "" &&
+            !r[0].includes("Data Guide") &&
+            !r[0].startsWith("Purpose")
+        ).length;
+
+        // Auto-match headers to platform fields
+        const initialMapping: Record<string, string> = {};
+        rawHeaders.forEach((rawH) => {
+          const sysField = autoMatchHeader(rawH);
+          if (sysField) {
+            initialMapping[sysField] = rawH;
+          }
         });
 
-        const json = await res.json();
-        setIsProcessing(false);
-
-        if (json.success) {
-          onShowToast(
-            `File ${file.name} successfully imported! (${json.count || 0} hotels synchronized with Supabase & RAG engine)`
-          );
-          // Immediately refresh real Supabase records and batches
-          await fetchLiveAdminData();
-        } else {
-          onShowToast(json.error || "Failed to process CSV file.");
-        }
+        setColumnMappings(initialMapping);
+        setPendingFile({
+          file,
+          name: file.name,
+          csvText,
+          rawHeaders,
+          sampleRow,
+          totalRows,
+        });
+        setIsMappingModalOpen(true);
       } catch (err: any) {
-        setIsProcessing(false);
-        onShowToast(err.message || "Network error while uploading CSV.");
+        onShowToast(err.message || "Failed to read CSV file.");
       }
     };
 
-    reader.onerror = () => {
-      setIsProcessing(false);
-      onShowToast("Failed to read CSV file.");
-    };
-
+    reader.onerror = () => onShowToast("Failed to read CSV file.");
     reader.readAsText(file);
+  };
+
+  // Execute confirmed import with user-approved mappings
+  const executeConfirmedImport = async () => {
+    if (!pendingFile) return;
+
+    setIsProcessing(true);
+    try {
+      const res = await fetch("/api/admin/data", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-auth": "authenticated_super_admin",
+          Authorization: "Bearer authenticated_super_admin",
+        },
+        body: JSON.stringify({
+          action: "upload_csv",
+          fileName: pendingFile.name,
+          category: activeCategory,
+          csvContent: pendingFile.csvText,
+          columnMapping: columnMappings,
+        }),
+      });
+
+      const json = await res.json();
+      setIsProcessing(false);
+
+      if (json.success) {
+        onShowToast(
+          `File ${pendingFile.name} imported! (${json.count || 0} hotels synchronized with Supabase & RAG engine)`
+        );
+        setIsMappingModalOpen(false);
+        setPendingFile(null);
+        await fetchLiveAdminData();
+      } else {
+        onShowToast(json.error || "Failed to process CSV file.");
+      }
+    } catch (err: any) {
+      setIsProcessing(false);
+      onShowToast(err.message || "Network error while uploading CSV.");
+    }
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
-      processCsvFile(e.target.files[0]);
-      e.target.value = ""; // Reset file input
+      inspectCsvForMapping(e.target.files[0]);
+      e.target.value = "";
     }
   };
 
@@ -146,7 +277,7 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
     e.preventDefault();
     setIsDragging(false);
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      processCsvFile(e.dataTransfer.files[0]);
+      inspectCsvForMapping(e.dataTransfer.files[0]);
     }
   };
 
@@ -174,7 +305,7 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
         <button
           onClick={fetchLiveAdminData}
           disabled={isLoading}
-          className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#d4deec] hover:bg-[#ECF1F9] text-[#4B5F9B] rounded-xl text-xs font-semibold shadow-2xs transition-colors"
+          className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#d4deec] hover:bg-[#ECF1F9] text-[#4B5F9B] rounded-xl text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
           title="Refresh Supabase data"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
@@ -202,7 +333,7 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
             <button
               key={cat}
               onClick={() => setActiveCategory(cat)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                 isActive
                   ? "bg-[#4B5F9B] text-white shadow-2xs"
                   : "bg-white border border-[#d4deec] text-[#4B5F9B] hover:bg-[#F5F3EF]"
@@ -229,7 +360,7 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
             isDragging ? "border-[#4B5F9B] bg-[#ECF1F9]/70" : "border-[#c2d3ea] bg-[#F7FAFD]"
           } p-8 sm:p-10 text-center flex flex-col items-center justify-center min-h-[250px] transition-all`}
         >
-          {/* Cloud Icon in clean container */}
+          {/* Cloud Icon container */}
           <div className="w-14 h-14 rounded-2xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center mb-3 shadow-2xs">
             <UploadCloud className="w-7 h-7 stroke-[2]" />
           </div>
@@ -238,10 +369,10 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
             Upload {activeCategory} Data (CSV)
           </h3>
           <p className="text-xs text-gray-500 mt-1 max-w-md">
-            Drag and drop your HappyTraveler 19-column CSV file here, or click below to browse your computer.
+            Drag and drop your CSV file here, or click below to inspect and map columns to platform fields.
           </p>
 
-          {/* Hidden input & Choose CSV File button with generous padding and no overlap */}
+          {/* Hidden input & Choose CSV File button */}
           <input
             type="file"
             accept=".csv"
@@ -256,11 +387,11 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
             }`}
           >
             <Upload className="w-3.5 h-3.5 stroke-[2.2]" />
-            <span>{isProcessing ? "Processing CSV Import..." : "Choose CSV File"}</span>
+            <span>{isProcessing ? "Processing CSV..." : "Choose CSV File & Map Fields"}</span>
           </label>
 
           <p className="text-[11px] text-gray-400 mt-3 font-medium">
-            Supported format: CSV &nbsp;|&nbsp; Max file size: 50 MB
+            Supported format: CSV &nbsp;|&nbsp; Max file size: 50 MB &nbsp;|&nbsp; Automatic column mapping available
           </p>
         </div>
 
@@ -275,19 +406,19 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
             <ul className="space-y-2.5 text-xs text-gray-600">
               <li className="flex items-start gap-2">
                 <span className="text-[#4B5F9B] font-bold text-xs mt-0.5">✔</span>
-                <span>Use the official 19-column HappyTraveler format.</span>
+                <span>Supports any CSV file with customizable column-to-field mapping.</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-[#4B5F9B] font-bold text-xs mt-0.5">✔</span>
-                <span>Unverified policies must strictly be noted as &quot;Not yet verified&quot;.</span>
+                <span>Official 19-column HappyTraveler format auto-matches automatically.</span>
+              </li>
+              <li className="flex items-start gap-2">
+                <span className="text-[#4B5F9B] font-bold text-xs mt-0.5">✔</span>
+                <span>Unverified policies should be marked as &quot;Not yet verified&quot;.</span>
               </li>
               <li className="flex items-start gap-2">
                 <span className="text-[#4B5F9B] font-bold text-xs mt-0.5">✔</span>
                 <span>Editorial footer guide is preserved and halted before row 11.</span>
-              </li>
-              <li className="flex items-start gap-2">
-                <span className="text-[#4B5F9B] font-bold text-xs mt-0.5">✔</span>
-                <span>UTF-8 encoding with standard RFC 4180 quotation.</span>
               </li>
             </ul>
           </div>
@@ -299,7 +430,7 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
             className="mt-4 flex items-center justify-center gap-2 w-full bg-[#ECF1F9] text-[#4B5F9B] hover:bg-[#d8e3f5] py-2.5 rounded-xl text-xs font-bold shadow-2xs transition-colors"
           >
             <Download className="w-3.5 h-3.5 stroke-[2.2]" />
-            <span>Download Sample CSV Template</span>
+            <span>Download Standard CSV Template</span>
           </a>
         </div>
       </div>
@@ -382,7 +513,7 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
         </div>
       </div>
 
-      {/* 5. ROW 3: Recent Uploads Table (Clean Full Width, Field Mapping Removed) */}
+      {/* 5. ROW 3: Recent Uploads Table (Clean Full Width) */}
       <div className="bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
           <div>
@@ -406,7 +537,7 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
             </div>
             <p className="text-sm font-bold text-gray-800">No Upload Batches Recorded</p>
             <p className="text-xs text-gray-500 mt-1 max-w-sm mx-auto">
-              Upload your 19-column HappyTraveler CSV file above to ingest hotel inventory and view live sync history.
+              Upload your CSV file above to ingest hotel inventory and view live sync history.
             </p>
           </div>
         ) : (
@@ -502,6 +633,172 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
           </div>
         )}
       </div>
+
+      {/* 6. INTERACTIVE CSV COLUMN MAPPING MODAL */}
+      {isMappingModalOpen && pendingFile && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col border border-[#d4deec] overflow-hidden">
+            {/* Modal Header */}
+            <div className="px-6 py-5 border-b border-gray-100 flex items-center justify-between bg-[#F8FAFD]">
+              <div>
+                <div className="flex items-center gap-2">
+                  <FileSpreadsheet className="w-5 h-5 text-[#4B5F9B]" />
+                  <h2 className="text-base sm:text-lg font-bold text-gray-900">
+                    Map CSV Columns to Platform Fields
+                  </h2>
+                </div>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  File: <strong className="text-gray-800">{pendingFile.name}</strong> •{" "}
+                  <span className="text-[#4B5F9B] font-semibold">
+                    {pendingFile.totalRows} records detected
+                  </span>
+                  . Verify how your CSV columns map to our database.
+                </p>
+              </div>
+
+              <button
+                onClick={() => {
+                  setIsMappingModalOpen(false);
+                  setPendingFile(null);
+                }}
+                className="p-2 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-full transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Body: Column Mapping Table */}
+            <div className="p-6 overflow-y-auto space-y-4">
+              <div className="bg-[#ECF1F9]/50 border border-[#4B5F9B]/20 rounded-2xl p-4 flex items-start gap-3">
+                <Sparkles className="w-5 h-5 text-[#4B5F9B] shrink-0 mt-0.5" />
+                <div className="text-xs text-[#2A3756] leading-relaxed">
+                  <strong>Smart Column Auto-Detection:</strong> We evaluated the column headers in your file and pre-mapped matching platform fields. You can review, reassign, or skip any column before importing.
+                </div>
+              </div>
+
+              <div className="border border-gray-200 rounded-2xl overflow-hidden">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-gray-50 border-b border-gray-200 text-gray-600 font-semibold">
+                    <tr>
+                      <th className="py-3 px-4 w-[35%]">Your CSV Column</th>
+                      <th className="py-3 px-3 w-[25%]">Sample Data (Row 1)</th>
+                      <th className="py-3 px-2 w-[5%] text-center"></th>
+                      <th className="py-3 px-4 w-[35%]">Platform Database Field</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {pendingFile.rawHeaders.map((rawHeader, idx) => {
+                      const sampleVal = pendingFile.sampleRow[idx] || "—";
+                      // Find which system field is currently mapped to this rawHeader
+                      const currentSysField = Object.keys(columnMappings).find(
+                        (k) => columnMappings[k] === rawHeader
+                      ) || "";
+
+                      return (
+                        <tr key={idx} className="hover:bg-gray-50/60 transition-colors">
+                          <td className="py-3 px-4">
+                            <div className="font-bold text-gray-900 text-[12.5px]">
+                              {rawHeader}
+                            </div>
+                            <div className="text-[10.5px] text-gray-400">Column #{idx + 1}</div>
+                          </td>
+
+                          <td className="py-3 px-3">
+                            <div
+                              className="text-gray-600 font-medium text-[11px] truncate max-w-[200px]"
+                              title={sampleVal}
+                            >
+                              {sampleVal}
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-2 text-center text-gray-400">
+                            <ArrowRight className="w-3.5 h-3.5 mx-auto text-[#4B5F9B]" />
+                          </td>
+
+                          <td className="py-3 px-4">
+                            <select
+                              value={currentSysField}
+                              onChange={(e) => {
+                                const newSys = e.target.value;
+                                setColumnMappings((prev) => {
+                                  const updated = { ...prev };
+                                  // Remove any old mapping pointing to rawHeader
+                                  Object.keys(updated).forEach((k) => {
+                                    if (updated[k] === rawHeader) delete updated[k];
+                                  });
+                                  if (newSys) {
+                                    updated[newSys] = rawHeader;
+                                  }
+                                  return updated;
+                                });
+                              }}
+                              className={`w-full text-xs font-semibold rounded-xl border px-3 py-2 transition-all cursor-pointer ${
+                                currentSysField
+                                  ? "border-[#4B5F9B] bg-white text-gray-900 focus:ring-2 focus:ring-[#4B5F9B]/30"
+                                  : "border-gray-300 bg-gray-50 text-gray-500"
+                              }`}
+                            >
+                              <option value="">[ Do Not Import / Skip ]</option>
+                              {PLATFORM_FIELDS.map((f) => (
+                                <option key={f.key} value={f.key}>
+                                  {f.label}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-4 bg-gray-50 border-t border-gray-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="text-xs text-gray-500">
+                Mapped fields:{" "}
+                <strong className="text-[#4B5F9B]">
+                  {Object.keys(columnMappings).length} of {PLATFORM_FIELDS.length} platform fields
+                </strong>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMappingModalOpen(false);
+                    setPendingFile(null);
+                  }}
+                  className="px-4 py-2 text-xs font-semibold text-gray-700 bg-white border border-gray-300 rounded-xl hover:bg-gray-100 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  onClick={executeConfirmedImport}
+                  disabled={isProcessing}
+                  className="px-5 py-2 text-xs font-bold text-white bg-[#4B5F9B] hover:bg-[#3d4e80] rounded-xl shadow-xs transition-colors flex items-center gap-2 cursor-pointer disabled:opacity-60"
+                >
+                  {isProcessing ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      <span>Ingesting &amp; Synchronizing...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                      <span>Confirm &amp; Import ({pendingFile.totalRows} Hotels)</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

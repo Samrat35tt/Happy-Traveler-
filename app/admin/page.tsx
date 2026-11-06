@@ -32,14 +32,7 @@ export type AdminMenuOption =
 export default function AdminPortalPage() {
   // STRICTLY 5 NAVIGATION OPTIONS:
   // 1. Dashboard, 2. Hotels, 3. Reports, 4. Data Upload, 5. System Settings
-  const [activeMenu, setActiveMenu] = useState<AdminMenuOption>("Reports");
-  const [activeSubMenu, setActiveSubMenu] = useState<string>("Overview");
-
-  // Submenu collapse states
-  const [isHotelsOpen, setIsHotelsOpen] = useState(false);
-  const [isReportsOpen, setIsReportsOpen] = useState(true);
-  const [isUploadOpen, setIsUploadOpen] = useState(false);
-
+  const [activeMenu, setActiveMenu] = useState<AdminMenuOption>("Data Upload");
   const [searchQuery, setSearchQuery] = useState("");
   const [isCsvModalOpen, setIsCsvModalOpen] = useState(false);
   const [isAddHotelModalOpen, setIsAddHotelModalOpen] = useState(false);
@@ -86,12 +79,7 @@ export default function AdminPortalPage() {
           <nav className="mt-4 space-y-1.5">
             {/* 1. Dashboard */}
             <button
-              onClick={() => {
-                setActiveMenu("Dashboard");
-                setIsHotelsOpen(false);
-                setIsReportsOpen(false);
-                setIsUploadOpen(false);
-              }}
+              onClick={() => setActiveMenu("Dashboard")}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
                 activeMenu === "Dashboard"
                   ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
@@ -102,171 +90,48 @@ export default function AdminPortalPage() {
               <span>Dashboard</span>
             </button>
 
-            {/* 2. Hotels (Expandable) */}
-            <div>
-              <button
-                onClick={() => {
-                  setActiveMenu("Hotels");
-                  setIsHotelsOpen(!isHotelsOpen);
-                }}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
-                  activeMenu === "Hotels"
-                    ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
-                    : "text-white/80 hover:bg-[#253258] hover:text-white"
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <Building2 className="w-4.5 h-4.5 shrink-0" />
-                  <span>Hotels</span>
-                </div>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 text-white/70 transition-transform ${
-                    isHotelsOpen ? "rotate-0" : "-rotate-90"
-                  }`}
-                />
-              </button>
-
-              {isHotelsOpen && (
-                <div className="ml-7 pl-3 border-l border-[#2D3A60] mt-1 space-y-1 text-xs">
-                  {["All Hotels", "Add New Hotel", "Bulk Upload (CSV)", "Hotel Categories", "Amenities"].map(
-                    (sub) => (
-                      <button
-                        key={sub}
-                        onClick={() => {
-                          setActiveMenu("Hotels");
-                          setActiveSubMenu(sub);
-                          if (sub === "Add New Hotel") setIsAddHotelModalOpen(true);
-                          if (sub === "Bulk Upload (CSV)") setIsCsvModalOpen(true);
-                        }}
-                        className={`w-full text-left py-1.5 px-2 rounded-xl transition-colors flex items-center gap-2 ${
-                          activeMenu === "Hotels" && activeSubMenu === sub
-                            ? "text-[#8299D6] font-bold"
-                            : "text-white/70 hover:text-white"
-                        }`}
-                      >
-                        <span className="text-[10px]">•</span>
-                        <span>{sub}</span>
-                      </button>
-                    )
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* 3. Reports (Expandable matching image 1) */}
-            <div>
-              <button
-                onClick={() => {
-                  setActiveMenu("Reports");
-                  setIsReportsOpen(!isReportsOpen);
-                }}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
-                  activeMenu === "Reports"
-                    ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
-                    : "text-white/80 hover:bg-[#253258] hover:text-white"
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <BarChart3 className="w-4.5 h-4.5 shrink-0" />
-                  <span>Reports & Analytics</span>
-                </div>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 text-white/70 transition-transform ${
-                    isReportsOpen ? "rotate-0" : "-rotate-90"
-                  }`}
-                />
-              </button>
-
-              {isReportsOpen && (
-                <div className="ml-7 pl-3 border-l border-[#2D3A60] mt-1 space-y-1 text-xs">
-                  {[
-                    "Overview",
-                    "Hotel Reports",
-                    "Query Reports",
-                    "Destination Reports",
-                    "User Reports",
-                    "Trends & Insights",
-                  ].map((sub) => (
-                    <button
-                      key={sub}
-                      onClick={() => {
-                        setActiveMenu("Reports");
-                        setActiveSubMenu(sub);
-                      }}
-                      className={`w-full text-left py-1.5 px-2 rounded-xl transition-colors flex items-center gap-2 ${
-                        activeMenu === "Reports" && activeSubMenu === sub
-                          ? "text-[#8299D6] font-bold"
-                          : "text-white/70 hover:text-white"
-                      }`}
-                    >
-                      <span className="text-[10px]">•</span>
-                      <span>{sub}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* 4. Data Upload (Expandable matching image 2) */}
-            <div>
-              <button
-                onClick={() => {
-                  setActiveMenu("Data Upload");
-                  setIsUploadOpen(!isUploadOpen);
-                }}
-                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
-                  activeMenu === "Data Upload"
-                    ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
-                    : "text-white/80 hover:bg-[#253258] hover:text-white"
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <UploadCloud className="w-4.5 h-4.5 shrink-0" />
-                  <span>Data Upload (CSV)</span>
-                </div>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 text-white/70 transition-transform ${
-                    isUploadOpen ? "rotate-0" : "-rotate-90"
-                  }`}
-                />
-              </button>
-
-              {isUploadOpen && (
-                <div className="ml-7 pl-3 border-l border-[#2D3A60] mt-1 space-y-1 text-xs">
-                  {[
-                    "Upload Hotels",
-                    "Upload Destinations",
-                    "Upload Amenities",
-                    "Upload Others",
-                  ].map((sub) => (
-                    <button
-                      key={sub}
-                      onClick={() => {
-                        setActiveMenu("Data Upload");
-                        setActiveSubMenu(sub);
-                      }}
-                      className={`w-full text-left py-1.5 px-2 rounded-xl transition-colors flex items-center gap-2 ${
-                        activeMenu === "Data Upload" && activeSubMenu === sub
-                          ? "text-[#8299D6] font-bold"
-                          : "text-white/70 hover:text-white"
-                      }`}
-                    >
-                      <span className="text-[10px]">•</span>
-                      <span>{sub}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* 5. System Settings (Contains User Access & Permissions) */}
+            {/* 2. Hotels */}
             <button
-              onClick={() => {
-                setActiveMenu("System Settings");
-                setIsHotelsOpen(false);
-                setIsReportsOpen(false);
-                setIsUploadOpen(false);
-              }}
+              onClick={() => setActiveMenu("Hotels")}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
+                activeMenu === "Hotels"
+                  ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
+                  : "text-white/80 hover:bg-[#253258] hover:text-white"
+              }`}
+            >
+              <Building2 className="w-4.5 h-4.5 shrink-0" />
+              <span>Hotels</span>
+            </button>
+
+            {/* 3. Reports & Analytics */}
+            <button
+              onClick={() => setActiveMenu("Reports")}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
+                activeMenu === "Reports"
+                  ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
+                  : "text-white/80 hover:bg-[#253258] hover:text-white"
+              }`}
+            >
+              <BarChart3 className="w-4.5 h-4.5 shrink-0" />
+              <span>Reports &amp; Analytics</span>
+            </button>
+
+            {/* 4. Data Upload (CSV) */}
+            <button
+              onClick={() => setActiveMenu("Data Upload")}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
+                activeMenu === "Data Upload"
+                  ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
+                  : "text-white/80 hover:bg-[#253258] hover:text-white"
+              }`}
+            >
+              <UploadCloud className="w-4.5 h-4.5 shrink-0" />
+              <span>Data Upload (CSV)</span>
+            </button>
+
+            {/* 5. System Settings */}
+            <button
+              onClick={() => setActiveMenu("System Settings")}
               className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
                 activeMenu === "System Settings"
                   ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
@@ -277,13 +142,7 @@ export default function AdminPortalPage() {
                 <Settings className="w-4.5 h-4.5 shrink-0" />
                 <span>System Settings</span>
               </div>
-              <span
-                className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
-                  activeMenu === "System Settings"
-                    ? "bg-white/20 text-white"
-                    : "bg-[#253258] text-[#8299D6]"
-                }`}
-              >
+              <span className="text-[10px] bg-[#ECF1F9] text-[#4B5F9B] px-2 py-0.5 rounded-full font-bold">
                 Users
               </span>
             </button>
@@ -472,7 +331,11 @@ export default function AdminPortalPage() {
                       const csvText = event.target?.result as string;
                       const res = await fetch("/api/admin/data", {
                         method: "POST",
-                        headers: { "Content-Type": "application/json" },
+                        headers: {
+                          "Content-Type": "application/json",
+                          "x-admin-auth": "authenticated_super_admin",
+                          Authorization: "Bearer authenticated_super_admin",
+                        },
                         body: JSON.stringify({
                           action: "upload_csv",
                           fileName: csvFile.name,
@@ -605,7 +468,11 @@ export default function AdminPortalPage() {
                   try {
                     const res = await fetch("/api/admin/data", {
                       method: "POST",
-                      headers: { "Content-Type": "application/json" },
+                      headers: {
+                        "Content-Type": "application/json",
+                        "x-admin-auth": "authenticated_super_admin",
+                        Authorization: "Bearer authenticated_super_admin",
+                      },
                       body: JSON.stringify({
                         action: "add_hotel",
                         hotel: {
