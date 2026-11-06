@@ -50,12 +50,23 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  const isSupabaseConfigured = Boolean(
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+    !process.env.NEXT_PUBLIC_SUPABASE_URL.includes("placeholder")
+  );
+
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email || !password) {
       showToast("Please enter both email and password.");
       return;
     }
+
+    if (!isSupabaseConfigured) {
+      showToast("Supabase is not connected. Please set NEXT_PUBLIC_SUPABASE_URL in your environment variables.");
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -118,7 +129,11 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
       }, 600);
     } catch (err: any) {
       console.error("Auth error:", err);
-      showToast(err.message || "Authentication failed. Please verify your network connection.");
+      if (err?.message?.includes("Failed to fetch") || !isSupabaseConfigured) {
+        showToast("Cannot reach Supabase. Please verify NEXT_PUBLIC_SUPABASE_URL in your environment.");
+      } else {
+        showToast(err.message || "Authentication failed. Please verify your network connection.");
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -138,6 +153,12 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
       showToast("Passwords do not match.");
       return;
     }
+
+    if (!isSupabaseConfigured) {
+      showToast("Supabase is not connected. Please set NEXT_PUBLIC_SUPABASE_URL in your environment variables.");
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -210,7 +231,11 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
       }
     } catch (err: any) {
       console.error("Registration error:", err);
-      showToast(err.message || "Failed to create account. Please check your connection.");
+      if (err?.message?.includes("Failed to fetch") || !isSupabaseConfigured) {
+        showToast("Cannot reach Supabase. Please verify NEXT_PUBLIC_SUPABASE_URL in your environment.");
+      } else {
+        showToast(err.message || "Failed to create account. Please check your connection.");
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -340,6 +365,15 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                   Sign in to your account to continue
                 </p>
               </div>
+
+              {!isSupabaseConfigured && (
+                <div className="mb-4 p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs text-left">
+                  <span className="font-semibold">⚠️ Supabase Configuration Required:</span>
+                  <p className="mt-0.5 text-[11px] text-amber-700 leading-relaxed">
+                    Set <code className="font-mono font-bold">NEXT_PUBLIC_SUPABASE_URL</code> and <code className="font-mono font-bold">NEXT_PUBLIC_SUPABASE_ANON_KEY</code> in your environment variables to enable live user authentication.
+                  </p>
+                </div>
+              )}
 
               <form onSubmit={handleLoginSubmit} className="space-y-4">
                 {/* Email Address */}
@@ -497,6 +531,15 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                   Start planning your next adventure today
                 </p>
               </div>
+
+              {!isSupabaseConfigured && (
+                <div className="mb-4 p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-xs text-left">
+                  <span className="font-semibold">⚠️ Supabase Configuration Required:</span>
+                  <p className="mt-0.5 text-[11px] text-amber-700 leading-relaxed">
+                    Set <code className="font-mono font-bold">NEXT_PUBLIC_SUPABASE_URL</code> and <code className="font-mono font-bold">NEXT_PUBLIC_SUPABASE_ANON_KEY</code> in your environment variables to enable live user account creation.
+                  </p>
+                </div>
+              )}
 
               <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
                 {/* Full Name */}

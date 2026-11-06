@@ -21,9 +21,10 @@ const PROJECT_ROOT = path.resolve(__dirname, '..');
  */
 function runEngineSnippet(tsCode) {
   try {
-    const output = execSync(`npx tsx -e "${tsCode.replace(/"/g, '\\"')}"`, {
+    const output = execSync('npx tsx', {
       cwd: PROJECT_ROOT,
       encoding: 'utf8',
+      input: tsCode,
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     return output.trim();
@@ -44,42 +45,81 @@ function createDecisionEngineTestSuite() {
     tier: 1,
     name: 'Zero Demo Hotel Elimination & Codebase Fallback Removal Invariant',
     run: async () => {
-      // 1. Static codebase audit: verify FALLBACK_OFFLINE_HOTELS constant was completely removed
+      // 1. Static codebase audit: verify FALLBACK_OFFLINE_HOTELS, BASELINE_VERIFIED_HOTELS, and mock IDs are completely absent
       const enginePath = path.join(PROJECT_ROOT, 'lib/engine/decision-engine.ts');
       const engineSource = fs.readFileSync(enginePath, 'utf8');
+
       assert.strictEqual(
         engineSource.includes('FALLBACK_OFFLINE_HOTELS'),
         false,
         'FALLBACK_OFFLINE_HOTELS array must be completely removed from lib/engine/decision-engine.ts'
       );
+      assert.strictEqual(
+        engineSource.includes('BASELINE_VERIFIED_HOTELS'),
+        false,
+        'BASELINE_VERIFIED_HOTELS array must be completely removed from lib/engine/decision-engine.ts'
+      );
 
-      // 2. Dynamic runtime test: Query for non-existent destination
+      const mockHotelIds = ['HT-0001', 'HT-0002', 'HT-0003', 'HT-0004'];
+      for (const id of mockHotelIds) {
+        assert.strictEqual(
+          engineSource.includes(id),
+          false,
+          `Mock hotel ID ${id} must not appear anywhere in lib/engine/decision-engine.ts`
+        );
+      }
+
+      // 2. Dynamic runtime tests: Exotic destinations and Orlando queries with empty database/catalog
       const snippet = `
         import { runHappyTravelerEngine } from './lib/engine/decision-engine';
-        runHappyTravelerEngine('Looking for a family resort in Reykjavik, Iceland under $100').then(res => {
-          console.log(JSON.stringify({
-            count: res.recommendedHotels.length,
-            reply: res.reply,
-          }));
-        });
+        async function runChecks() {
+          const queries = [
+            'Looking for family resorts in Orlando',
+            'Antarctica',
+            'Atlantis',
+            'Moon',
+            'Looking for a hotel on the Moon',
+            'Help me plan a family trip',
+            'Looking for a family resort in Reykjavik, Iceland under $100'
+          ];
+          const results = [];
+          for (const q of queries) {
+            const res = await runHappyTravelerEngine(q);
+            results.push({
+              query: q,
+              count: res.recommendedHotels.length,
+              hasMockId: res.recommendedHotels.some(h => ['HT-0001','HT-0002','HT-0003','HT-0004'].includes(h.id)),
+              reply: res.reply
+            });
+          }
+          console.log(JSON.stringify(results));
+        }
+        runChecks();
       `;
-      const result = JSON.parse(runEngineSnippet(snippet));
+      const results = JSON.parse(runEngineSnippet(snippet));
 
-      assert.strictEqual(
-        result.count,
-        0,
-        'Unmatched destination query must return 0 recommended hotels, never demo Orlando hotels'
-      );
-      assert.strictEqual(
-        result.reply.includes('Loews Royal Pacific'),
-        false,
-        'Reply must not mention fallback demo hotel Loews Royal Pacific'
-      );
-      assert.strictEqual(
-        result.reply.includes('Grand Floridian'),
-        false,
-        'Reply must not mention fallback demo hotel Disney Grand Floridian'
-      );
+      for (const r of results) {
+        assert.strictEqual(
+          r.count,
+          0,
+          `Query "${r.query}" must return strictly 0 recommended hotels when catalog is empty, got ${r.count}`
+        );
+        assert.strictEqual(
+          r.hasMockId,
+          false,
+          `Query "${r.query}" must not return any mock hotel IDs`
+        );
+        assert.strictEqual(
+          r.reply.includes('Loews Royal Pacific'),
+          false,
+          `Reply for "${r.query}" must not mention fallback demo hotel Loews Royal Pacific`
+        );
+        assert.strictEqual(
+          r.reply.includes('Grand Floridian'),
+          false,
+          `Reply for "${r.query}" must not mention fallback demo hotel Disney Grand Floridian`
+        );
+      }
     },
   });
 
@@ -214,15 +254,27 @@ function createDecisionEngineTestSuite() {
       const snippet = `
         process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://placeholder-project.supabase.co';
         import { runHappyTravelerEngine } from './lib/engine/decision-engine';
-        runHappyTravelerEngine('Luxury hotel in Honolulu Hawaii').then(res => {
+        async function runOfflineChecks() {
+          const r1 = await runHappyTravelerEngine('Luxury hotel in Honolulu Hawaii');
+          const r2 = await runHappyTravelerEngine('Looking for family resorts in Orlando, FL');
+          const r3 = await runHappyTravelerEngine('Help me plan a family trip');
+          const r4 = await runHappyTravelerEngine('Moon');
           console.log(JSON.stringify({
-            count: res.recommendedHotels.length,
-            mockCheck: res.recommendedHotels.some(h => ['HT-0001','HT-0002','HT-0003','HT-0004'].includes(h.id))
+            count1: r1.recommendedHotels.length,
+            count2: r2.recommendedHotels.length,
+            count3: r3.recommendedHotels.length,
+            count4: r4.recommendedHotels.length,
+            mockCheck: [...r1.recommendedHotels, ...r2.recommendedHotels, ...r3.recommendedHotels, ...r4.recommendedHotels].some(h => ['HT-0001','HT-0002','HT-0003','HT-0004'].includes(h.id))
           }));
-        });
+        }
+        runOfflineChecks();
       `;
       const result = JSON.parse(runEngineSnippet(snippet));
 
+      assert.strictEqual(result.count1, 0, 'Honolulu query must return 0 hotels on empty DB');
+      assert.strictEqual(result.count2, 0, 'Orlando query must return 0 hotels on empty DB');
+      assert.strictEqual(result.count3, 0, 'Generic family trip query must return 0 hotels on empty DB');
+      assert.strictEqual(result.count4, 0, 'Moon query must return 0 hotels on empty DB');
       assert.strictEqual(
         result.mockCheck,
         false,

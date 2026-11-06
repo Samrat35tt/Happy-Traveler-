@@ -193,13 +193,30 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     }
   }
 
-  // English prepositional destination pattern: e.g. "in Orlando, FL", "in Reykjavik, Iceland", "to Paris"
+  // English prepositional destination pattern: e.g. "in Orlando, FL", "in Reykjavik, Iceland", "to Paris", "on the Moon"
   if (!destination) {
-    const destMatch = normalizedMessage.match(/\b(?:in|to|at|visiting|trip to)\s+([A-Za-z\s,]+?)(?:\s+(?:with|for|under|around|this|next|\.|$)|$)/i);
+    const destMatch = normalizedMessage.match(/\b(?:in|to|at|on|visiting|trip to)\s+(?:the\s+)?([A-Za-z\s,]+?)(?:\s+(?:with|for|under|below|budget|around|this|next|\.|$)|$)/i);
     if (destMatch && destMatch[1]) {
       const candidate = destMatch[1].trim().replace(/,\s*$/, '');
-      if (candidate.length > 2 && !GENERIC_DESTINATION_STOP_WORDS.has(candidate.toLowerCase())) {
+      if (candidate.length > 1 && !GENERIC_DESTINATION_STOP_WORDS.has(candidate.toLowerCase())) {
         destination = candidate;
+      }
+    }
+  }
+
+  // Short phrase or single word destination candidate (e.g. "Antarctica", "Atlantis", "Moon", "Reykjavik")
+  if (!destination) {
+    const trimmed = normalizedMessage.trim();
+    const cleanQuery = trimmed.replace(/^["'`\s]+|["'`\s]+$/g, '');
+    const words = cleanQuery.split(/\s+/).filter(Boolean);
+    if (words.length >= 1 && words.length <= 3 && !/[0-9;'"=]/.test(cleanQuery)) {
+      const lowerQuery = cleanQuery.toLowerCase();
+      if (
+        cleanQuery.length >= 2 &&
+        !GENERIC_DESTINATION_STOP_WORDS.has(lowerQuery) &&
+        !NON_DESTINATION_QUERY_WORDS.has(lowerQuery)
+      ) {
+        destination = cleanQuery.replace(/^the\s+/i, '').trim();
       }
     }
   }
@@ -275,18 +292,24 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   // 4. Connecting Rooms Requirement
   const requiresConnectingRooms = /connecting|adjoining|2\s*bedroom|two\s*bedroom|interconnected|family\s*suite|side-by-side|কানেক্টিং/i.test(lower);
 
-  // 5. Price Budget per Night
+  // 5. Price Budget per Night (supports $0, negative budgets, and positive limits)
   let maxBudget: number | null = null;
-  const budgetMatch = lower.match(/(?:under|below|budget|max|less than|up to|বাজেট)\s*\$?([0-9]+)/i);
-  const directPriceMatch = lower.match(/\$([0-9]+)(?:\s*(?:\/|\s*a\s*|\s*per\s*)night)?/i);
-  const currencyMatch = lower.match(/([0-9]+)\s*(?:dollar|dollars|usd|ডলার)/i);
+  const budgetMatch = lower.match(/(?:under|below|budget|max|less than|up to|বাজেট)\s*(?:is|of|:)?\s*(-?\s*\$|\$?\s*-?)\s*([0-9]+)/i);
+  const directPriceMatch = lower.match(/(?:^|\s)(?:-\$|\$-|\$)\s*([0-9]+)(?:\s*(?:\/|\s*a\s*|\s*per\s*)night)?/i);
+  const currencyMatch = lower.match(/(-?\s*[0-9]+)\s*(?:dollar|dollars|usd|ডলার)/i);
 
-  if (budgetMatch && budgetMatch[1]) {
-    maxBudget = parseInt(budgetMatch[1], 10);
+  if (budgetMatch && budgetMatch[2]) {
+    const isNeg = budgetMatch[1].includes('-');
+    const val = parseInt(budgetMatch[2], 10);
+    maxBudget = isNeg || val <= 0 ? 0 : val;
   } else if (directPriceMatch && directPriceMatch[1]) {
-    maxBudget = parseInt(directPriceMatch[1], 10);
+    const isNeg = directPriceMatch[0].includes('-');
+    const val = parseInt(directPriceMatch[1], 10);
+    maxBudget = isNeg || val <= 0 ? 0 : val;
   } else if (currencyMatch && currencyMatch[1]) {
-    maxBudget = parseInt(currencyMatch[1], 10);
+    const isNeg = currencyMatch[1].includes('-');
+    const val = parseInt(currencyMatch[1].replace(/[^0-9]/g, ''), 10);
+    maxBudget = isNeg || val <= 0 ? 0 : val;
   }
 
   // 6. Preferred Category
@@ -310,7 +333,7 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
 
   return {
     destination,
-    maxBudgetPerNight: maxBudget && maxBudget >= 50 ? maxBudget : null,
+    maxBudgetPerNight: typeof maxBudget === 'number' ? maxBudget : null,
     minRating: lower.includes('luxury') || lower.includes('5 star') || lower.includes('সেরা') ? 4.6 : null,
     kidsAges: detectedAges,
     requiresInfantCare,
