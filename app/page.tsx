@@ -199,6 +199,21 @@ export default function HappyTravelerApp() {
             email: user.email || profile?.email || "",
             fullName: profile?.full_name || user.user_metadata?.full_name || "Traveler",
           });
+        } else {
+          // Read authenticated session from local storage
+          const storedSession = localStorage.getItem("happytraveler_session_user");
+          if (storedSession) {
+            try {
+              const sessionUser = JSON.parse(storedSession);
+              if (sessionUser && sessionUser.email) {
+                setCurrentUser({
+                  id: sessionUser.id || `user-${Date.now()}`,
+                  email: sessionUser.email,
+                  fullName: sessionUser.fullName || "Traveler",
+                });
+              }
+            } catch (e) {}
+          }
         }
 
         // Read local profile state so changes appear immediately everywhere
@@ -207,7 +222,7 @@ export default function HappyTravelerApp() {
           const parsed = JSON.parse(localProf);
           if (parsed.fullName) {
             setCurrentUser((prev) => ({
-              id: prev?.id,
+              id: prev?.id || `user-${Date.now()}`,
               email: prev?.email || parsed.email || "",
               fullName: parsed.fullName,
             }));
@@ -701,17 +716,18 @@ export default function HappyTravelerApp() {
                   </div>
 
                   <div className="pt-1 border-t border-gray-100">
-                    {currentUser?.id ? (
+                    {currentUser?.email ? (
                       <button
                         onClick={async () => {
                           setIsUserMenuOpen(false);
                           try {
                             await supabase.auth.signOut();
-                            setCurrentUser(null);
-                            showToast("Signed out successfully.");
                           } catch (e) {
                             console.warn("Sign out error", e);
                           }
+                          localStorage.removeItem("happytraveler_session_user");
+                          setCurrentUser(null);
+                          showToast("Signed out successfully.");
                         }}
                         className="group w-full text-left px-3 py-2 rounded-xl text-rose-600 hover:bg-rose-500 hover:text-white flex items-center gap-2 font-medium transition-colors"
                       >

@@ -119,16 +119,26 @@ export function ProfileView({
           }
         }
 
-        // Read persistent profile state from local storage
+        // Read persistent profile state from local session / storage
+        const storedSession = localStorage.getItem("happytraveler_session_user");
+        let sessionUser: any = null;
+        if (storedSession) {
+          try {
+            sessionUser = JSON.parse(storedSession);
+          } catch (e) {}
+        }
+
         const localProf = localStorage.getItem("happytraveler_user_profile_v1");
-        if (localProf) {
-          const parsed = JSON.parse(localProf);
+        if (localProf || sessionUser) {
+          const parsed = localProf ? JSON.parse(localProf) : {};
           setUserProfile((prev) => ({
             ...prev,
-            fullName: parsed.fullName || prev.fullName,
-            email: parsed.email || prev.email,
+            id: sessionUser?.id || prev.id,
+            fullName: sessionUser?.fullName || parsed.fullName || prev.fullName,
+            email: sessionUser?.email || parsed.email || prev.email,
             location: parsed.location || prev.location,
             travelStyle: parsed.travelStyle || prev.travelStyle,
+            isGuest: !(sessionUser || user),
           }));
         }
 
