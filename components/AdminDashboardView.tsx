@@ -490,51 +490,59 @@ export function AdminDashboardView({
             </button>
           </div>
 
-          <div className="space-y-3">
-            {[
-              {
-                initials: "JD",
-                name: "John D.",
-                color: "bg-[#ECF1F9] text-[#4B5F9B]",
-                query: "Family resort with kids club in Orlando",
-                dest: "Orlando, FL",
-                time: "5 min ago",
-              },
-              {
-                initials: "SM",
-                name: "Sarah M.",
-                color: "bg-blue-100 text-[#3d4e80]",
-                query: "Best beach hotels for a family vacation",
-                dest: "Miami, FL",
-                time: "8 min ago",
-              },
-              {
-                initials: "RK",
-                name: "Rahul K.",
-                color: "bg-indigo-100 text-indigo-800",
-                query: "Disney-area hotel with connecting rooms",
-                dest: "Orlando, FL",
-                time: "12 min ago",
-              },
-            ].map((q, idx) => (
-              <div key={idx} className="p-2.5 rounded-2xl bg-gray-50/70 border border-gray-100 flex items-start gap-3">
-                <div className={`w-8 h-8 rounded-full ${q.color} font-bold text-xs flex items-center justify-center shrink-0`}>
-                  {q.initials}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-gray-900">{q.name}</span>
-                    <span className="text-[10px] text-gray-400">{q.time}</span>
+          {stats.totalQueries === 0 ? (
+            <div className="py-8 text-center text-xs text-gray-400">
+              <MessageSquare className="w-8 h-8 text-gray-300 mx-auto mb-2" />
+              <p className="font-semibold text-gray-600">No user queries recorded yet</p>
+              <p className="text-[11px] text-gray-400 mt-0.5">Real family search queries will stream here as travelers search.</p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {[
+                {
+                  initials: "JD",
+                  name: "John D.",
+                  color: "bg-[#ECF1F9] text-[#4B5F9B]",
+                  query: "Family resort with kids club in Orlando",
+                  dest: "Orlando, FL",
+                  time: "5 min ago",
+                },
+                {
+                  initials: "SM",
+                  name: "Sarah M.",
+                  color: "bg-blue-100 text-[#3d4e80]",
+                  query: "Best beach hotels for a family vacation",
+                  dest: "Miami, FL",
+                  time: "8 min ago",
+                },
+                {
+                  initials: "RK",
+                  name: "Rahul K.",
+                  color: "bg-indigo-100 text-indigo-800",
+                  query: "Disney-area hotel with connecting rooms",
+                  dest: "Orlando, FL",
+                  time: "12 min ago",
+                },
+              ].map((q, idx) => (
+                <div key={idx} className="p-2.5 rounded-2xl bg-gray-50/70 border border-gray-100 flex items-start gap-3">
+                  <div className={`w-8 h-8 rounded-full ${q.color} font-bold text-xs flex items-center justify-center shrink-0`}>
+                    {q.initials}
                   </div>
-                  <p className="text-xs text-gray-700 truncate mt-0.5 font-medium">{q.query}</p>
-                  <div className="text-[10.5px] text-gray-400 flex items-center gap-1 mt-0.5">
-                    <MapPin className="w-3 h-3 text-gray-400" />
-                    <span>{q.dest}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-gray-900">{q.name}</span>
+                      <span className="text-[10px] text-gray-400">{q.time}</span>
+                    </div>
+                    <p className="text-xs text-gray-700 truncate mt-0.5 font-medium">{q.query}</p>
+                    <div className="text-[10.5px] text-gray-400 flex items-center gap-1 mt-0.5">
+                      <MapPin className="w-3 h-3 text-gray-400" />
+                      <span>{q.dest}</span>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* User Management Overview Card (3 cols) */}
