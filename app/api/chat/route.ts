@@ -5,6 +5,7 @@ import { isIpBlacklisted, blacklistIp } from '@/lib/security/ip-jail';
 import { inspectSecurityThreat } from '@/lib/engine/security-guard';
 
 export async function POST(req: NextRequest) {
+  let isBengali = false;
   try {
     // 1. Identify Client IP & User Anchor
     const forwardedFor = req.headers.get('x-forwarded-for');
@@ -69,7 +70,7 @@ export async function POST(req: NextRequest) {
     }
 
     const trimmedMessage = message.trim();
-    const isBengali = /[\u0980-\u09FF]/.test(trimmedMessage);
+    isBengali = /[\u0980-\u09FF]/.test(trimmedMessage);
 
     // 5. Adversarial Threat & Prompt Injection Inspection
     const threatCheck = inspectSecurityThreat(trimmedMessage);
@@ -114,7 +115,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(
       {
         success: false,
-        error: 'একটি সাময়িক কারিগরি সমস্যার কারণে অনুরোধটি সম্পন্ন করা যায়নি। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।',
+        error: isBengali
+          ? 'একটি সাময়িক কারিগরি সমস্যার কারণে অনুরোধটি সম্পন্ন করা যায়নি। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।'
+          : 'A temporary technical issue occurred while processing your request. Please try again shortly.',
       },
       { status: 500 }
     );

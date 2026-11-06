@@ -15,7 +15,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: `অতিরিক্ত অবৈধ প্রচেষ্টার কারণে আপনার IP ঠিকানাটি সাময়িকভাবে ব্লক করা হয়েছে। অবশিষ্ট সময়: ${jailCheck.remainingMinutes} মিনিট।`,
+          error: `Your IP address has been temporarily blocked due to excessive invalid attempts. Remaining time: ${jailCheck.remainingMinutes} minute(s).`,
         },
         { status: 403 }
       );
@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: `নিরাপত্তা লকআউট: ৫ বার ভুল পাসওয়ার্ড দেওয়ার কারণে এই IP থেকে লগইন সাময়িকভাবে ১৫ মিনিটের জন্য বন্ধ রাখা হয়েছে। অবশিষ্ট সময়: ${remainingMinutes} মিনিট।`,
+          error: `Security Lockout: Login temporarily disabled from this IP for 15 minutes due to 5 failed attempts. Remaining time: ${remainingMinutes} minute(s).`,
           lockedRemainingSeconds: authStatus.lockedRemainingSeconds,
         },
         { status: 429 }
@@ -62,7 +62,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json(
           {
             success: false,
-            error: 'আপনি ৫ বার ভুল তথ্য দিয়েছেন! নিরাপত্তার স্বার্থে আপনার IP ১৫ মিনিটের জন্য লকআউট করা হলো।',
+            error: 'You entered incorrect credentials 5 times. For security, your IP has been locked out for 15 minutes.',
             locked: true,
           },
           { status: 429 }
@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: `ভুল ইমেইল বা পাসওয়ার্ড। আপনার আর ${failureResult.remainingAttempts} বার চেষ্টা করার সুযোগ আছে।`,
+          error: `Incorrect email or password. You have ${failureResult.remainingAttempts} attempt(s) remaining.`,
           remainingAttempts: failureResult.remainingAttempts,
         },
         { status: 401 }

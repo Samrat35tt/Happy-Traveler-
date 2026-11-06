@@ -66,8 +66,9 @@ export function mergeConversationalContext(
 
   // Traverse history from most recent to oldest
   for (let i = history.length - 1; i >= 0; i--) {
-    const msg = history[i];
-    const text = (msg.text || '').toLowerCase();
+    const msg = history[i] || {};
+    const rawText = String(msg.text || (msg as any).content || '').trim();
+    const text = rawText.toLowerCase();
 
     // 1. Preserve Destination if not present in new turn
     if (!merged.destination) {
@@ -79,8 +80,8 @@ export function mergeConversationalContext(
       }
 
       // Bengali SOV check in history
-      if (!merged.destination) {
-        const bMatch = msg.text.match(/([\u0980-\u09FFA-Za-z\s]+?)(?:ে|তে|র)?\s*(?:যাব|যেতে চাই|ভ্রমণ|ট্যুর|ঘুরতে)/i);
+      if (!merged.destination && rawText) {
+        const bMatch = rawText.match(/([\u0980-\u09FFA-Za-z\s]+?)(?:ে|তে|র)?\s*(?:যাব|যেতে চাই|ভ্রমণ|ট্যুর|ঘুরতে)/i);
         if (bMatch && bMatch[1]) {
           const cand = bMatch[1].trim();
           if (cand.length >= 2 && !STOP_WORDS.has(cand.toLowerCase())) {
@@ -89,8 +90,8 @@ export function mergeConversationalContext(
         }
       }
 
-      if (!merged.destination) {
-        const destMatch = msg.text.match(/\b(?:in|to|at|visiting|trip to)\s+([A-Za-z\s,]+?)(?:\s+(?:with|for|under|around|this|next|\.|$)|$)/i);
+      if (!merged.destination && rawText) {
+        const destMatch = rawText.match(/\b(?:in|to|at|visiting|trip to)\s+([A-Za-z\s,]+?)(?:\s+(?:with|for|under|around|this|next|\.|$)|$)/i);
         if (destMatch && destMatch[1] && destMatch[1].trim().length > 2) {
           const cand = destMatch[1].trim().replace(/,\s*$/, '');
           if (!STOP_WORDS.has(cand.toLowerCase())) {
