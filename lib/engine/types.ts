@@ -25,6 +25,10 @@ export interface ParsedTripIntent {
   kidsAges: number[];
   requiresInfantCare: boolean;
   requiresConnectingRooms: boolean;
+  requiresKitchen?: boolean;
+  requiresLaundry?: boolean;
+  hasTeens?: boolean;
+  requiresShuttle?: boolean;
   preferredCategory: 'Resort' | 'Hotel' | 'Villa' | 'Boutique' | 'All' | null;
   keyAmenities: string[];
   summaryOfIntent: string;
@@ -36,6 +40,7 @@ export interface HotelRecord {
   destination: string;
   location: string;
   category: string;
+  status?: 'Active' | 'Inactive' | 'Archived' | string;
   rating: number;
   review_count: number;
   starting_price: number;
@@ -44,6 +49,22 @@ export interface HotelRecord {
   connecting_rooms_status: string;
   image_url: string;
   amenities?: string[];
+  best_for?: string;
+  room_setup?: string;
+  kitchen_type?: string;
+  laundry_type?: string;
+  teen_activities?: string;
+  baby_gear?: string;
+  pool_features?: string;
+  accessibility?: string;
+  shuttle_transportation?: string;
+  airport_transportation?: string;
+  dining_allergy_info?: string;
+  must_confirm_checklist?: string[];
+  official_source_url?: string;
+  additional_source_url?: string;
+  last_verified_at?: string;
+  price_is_dynamic?: boolean;
 }
 
 export interface RecommendedHotel extends HotelRecord {

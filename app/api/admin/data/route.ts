@@ -123,13 +123,28 @@ export async function POST(req: NextRequest) {
       }
 
       const rawHeaders = parsedRows[0];
-      // Normalize header keys: remove quotes, spaces, underscores
-      const headers = rawHeaders.map((h: string) => h.toLowerCase().replace(/["'\s_-]/g, ""));
+      // Normalize header keys: remove quotes, spaces, underscores, slashes, dashes
+      const headers = rawHeaders.map((h: string) => h.toLowerCase().replace(/["'\s_\/-]/g, ""));
       const records = [];
 
       for (let i = 1; i < parsedRows.length; i++) {
         const cols = parsedRows[i];
         if (cols.length === 0 || !cols[0]) continue;
+
+        // Stop boundary guard: detect if we have reached the metadata guide footer
+        const firstCol = cols[0].trim();
+        if (
+          firstCol.includes("Data Guide") ||
+          firstCol.startsWith("Purpose") ||
+          firstCol.startsWith("Verification rule") ||
+          firstCol.startsWith("Dynamic facts") ||
+          firstCol.startsWith("Happy interpretation") ||
+          firstCol.startsWith("Recommended next") ||
+          firstCol.startsWith("Last verified") ||
+          firstCol.startsWith("Source priority")
+        ) {
+          break; // Stop processing further rows as they are editorial metadata
+        }
 
         const record: Record<string, any> = {};
         headers.forEach((h: string, idx: number) => {
@@ -137,19 +152,84 @@ export async function POST(req: NextRequest) {
         });
 
         // Flexible column mapping
-        const id = record["id"] || record["hotelid"] || record["code"] || `HT-${(1000 + i).toString()}`;
-        const name = record["name"] || record["hotelname"] || record["title"] || record["property"] || cols[0];
-        const destination = record["destination"] || record["city"] || record["location"] || "Orlando, FL";
+        const id: string = String(record["id"] || record["hotelid"] || record["code"] || `HT-${(1000 + records.length + 1).toString()}`);
+        const name = record["name"] || record["hotel"] || record["hotelname"] || record["title"] || record["property"] || cols[0];
+        
+        let destination = record["destination"] || record["city"] || "Orlando, FL";
+        if (destination.toLowerCase() === "orlando" || destination.toLowerCase().includes("orlando")) {
+          destination = "Orlando, FL";
+        }
         const location = record["location"] || record["address"] || destination;
-        const category = record["category"] || record["type"] || "Resort";
-        const rating = parseFloat(record["rating"] || record["stars"]) || 4.5;
-        const startingPrice = parseFloat(record["price"] || record["startingprice"] || record["rate"] || record["cost"]) || 250;
-        const kidsClub = record["kidsclub"] || record["kidsclubagerange"] || record["kidsclubages"] || "Ages 4–12";
-        const infantCare = record["infantcare"] || record["infantcarestatus"] || record["babysitting"] || "Available";
-        const connectingRooms = record["connectingrooms"] || record["connectingroomsstatus"] || "Available";
-        const imageUrl = record["imageurl"] || record["image"] || record["photo"] || "/images/loews.jpg";
 
-        let amenities: string[] = ["Pool", "Kids Club", "Family Suites"];
+        // Category mapping
+        const rawCategory = record["category"] || record["happytravelercategory"] || record["type"] || "Resort";
+        let category = "Resort";
+        if (/villa|house|residence/i.test(rawCategory)) category = "Villa";
+        else if (/boutique/i.test(rawCategory)) category = "Boutique";
+        else if (/hotel/i.test(rawCategory) && !/resort/i.test(rawCategory)) category = "Hotel";
+
+        // Curated HappyTraveler Family Fields
+        const bestFor = record["happysbestfor"] || record["bestfor"] || "";
+        const roomSetup = record["familycapacityroomsetup"] || record["roomsetup"] || record["capacity"] || "";
+        const connectingRooms = record["connectingrooms"] || record["connectingroomsstatus"] || "Not yet verified";
+        const kitchen = record["kitchen"] || record["kitchentype"] || "Not yet verified";
+        const laundry = record["laundry"] || record["laundrytype"] || "Not yet verified";
+        const kidsClub = record["kidsclubages"] || record["kidsclub"] || record["kidsclubagerange"] || "Not yet verified";
+        const teenActivities = record["teenactivities"] || "";
+        const babyGear = record["babygearchildcare"] || record["babygear"] || record["childcare"] || "";
+        const poolFeatures = record["poolswaterfeatures"] || record["pools"] || record["waterfeatures"] || "";
+        const accessibility = record["accessibility"] || "";
+        const shuttleTransportation = record["themeparktransportation"] || record["transportation"] || record["shuttle"] || "";
+        const airportTransportation = record["airportcarseatinfo"] || record["airport"] || "";
+        const diningAllergyInfo = record["diningallergyinfo"] || record["dining"] || "";
+
+        // Must Confirm Before Booking checklist
+        let mustConfirmChecklist: string[] = [];
+        const rawChecklist = record["mustconfirmbeforebooking"] || record["mustconfirm"];
+        if (rawChecklist) {
+          try {
+            const parsed = JSON.parse(rawChecklist);
+            if (Array.isArray(parsed)) mustConfirmChecklist = parsed;
+          } catch {
+            mustConfirmChecklist = String(rawChecklist).split(/[,;]/).map(s => s.trim()).filter(Boolean);
+          }
+        }
+
+        // Official sources & Last verified
+        const officialSourceUrl = record["primaryofficialsource"] || record["source"] || "";
+        const additionalSourceUrl = record["additionalofficialsource"] || "";
+        const lastVerifiedAt = record["lastverified"] || record["lastverifiedat"] || new Date().toISOString().split("T")[0];
+
+        // Dynamic Benchmark Pricing
+        let startingPrice = parseFloat(record["price"] || record["startingprice"] || record["rate"]) || 0;
+        let priceIsDynamic = false;
+        if (!startingPrice || startingPrice <= 0) {
+          priceIsDynamic = true;
+          if (/luxury|multigenerational/i.test(rawCategory)) startingPrice = 580;
+          else if (/villa|reunion|large families/i.test(rawCategory)) startingPrice = 360;
+          else if (/waterpark|upscale/i.test(rawCategory)) startingPrice = 320;
+          else if (/disney/i.test(rawCategory)) startingPrice = 280;
+          else if (/universal/i.test(rawCategory)) startingPrice = 240;
+          else if (/value/i.test(rawCategory)) startingPrice = 175;
+          else startingPrice = 250;
+        }
+
+        const rating = parseFloat(record["rating"] || record["stars"]) || 4.7;
+
+        // Infant Care Status derived from baby gear or childcare
+        let infantCareStatus = record["infantcarestatus"] || record["infantcare"] || "";
+        if (!infantCareStatus) {
+          if (/babysit|nanny|nursery|crib|childproof/i.test(babyGear)) {
+            infantCareStatus = "Available on request";
+          } else if (/no|none|not verified/i.test(babyGear)) {
+            infantCareStatus = "Not yet verified";
+          } else {
+            infantCareStatus = "Available";
+          }
+        }
+
+        // Auto-populate searchable amenities from verified attributes
+        let amenities: string[] = [];
         const rawAmenities = record["amenities"] || record["features"];
         if (rawAmenities) {
           try {
@@ -158,6 +238,38 @@ export async function POST(req: NextRequest) {
           } catch {
             amenities = String(rawAmenities).split(";").flatMap(s => s.split(",")).map(s => s.trim()).filter(Boolean);
           }
+        }
+
+        if (poolFeatures && !/none|no\b|not yet/i.test(poolFeatures)) amenities.push("Pool");
+        if (/waterslide|water slide|lazy river|water park|waterpark|splash pad|action river/i.test(poolFeatures)) amenities.push("Water Park");
+        if (kidsClub && !/none|no supervised|not verified|not yet/i.test(kidsClub)) amenities.push("Kids Club");
+        if (kitchen && !/none|not yet/i.test(kitchen)) amenities.push("Kitchen");
+        if (laundry && !/none|not yet/i.test(laundry)) amenities.push("In-Suite Laundry");
+        if (shuttleTransportation && !/none|not yet/i.test(shuttleTransportation)) amenities.push("Theme Park Shuttle");
+        if (babyGear && /crib|babysit/i.test(babyGear)) amenities.push("Infant Care");
+        if (teenActivities && !/none|not yet/i.test(teenActivities)) amenities.push("Teen Activities");
+        if (accessibility && !/not yet/i.test(accessibility)) amenities.push("Accessible Rooms");
+        if (connectingRooms && !/not yet|none/i.test(connectingRooms)) amenities.push("Connecting Rooms");
+
+        // Deduplicate amenities
+        amenities = Array.from(new Set(amenities));
+        if (amenities.length === 0) amenities = ["Pool", "Kids Club", "Family Suites"];
+
+        // Curated resort image selection if none in CSV
+        let imageUrl = record["imageurl"] || record["image"] || record["photo"];
+        if (!imageUrl) {
+          const nLower = name.toLowerCase();
+          if (nLower.includes("four seasons")) imageUrl = "https://images.unsplash.com/photo-1571896349842-33c89424de2d?w=800&auto=format&fit=crop&q=80";
+          else if (nLower.includes("evermore")) imageUrl = "https://images.unsplash.com/photo-1613977257363-707ba9348227?w=800&auto=format&fit=crop&q=80";
+          else if (nLower.includes("art of animation")) imageUrl = "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800&auto=format&fit=crop&q=80";
+          else if (nLower.includes("world center marriott")) imageUrl = "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=800&auto=format&fit=crop&q=80";
+          else if (nLower.includes("caribe royale")) imageUrl = "https://images.unsplash.com/photo-1540541338287-41700207dee6?w=800&auto=format&fit=crop&q=80";
+          else if (nLower.includes("floridays")) imageUrl = "https://images.unsplash.com/photo-1584132967334-10e028bd69f7?w=800&auto=format&fit=crop&q=80";
+          else if (nLower.includes("jw marriott")) imageUrl = "https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?w=800&auto=format&fit=crop&q=80";
+          else if (nLower.includes("signia")) imageUrl = "https://images.unsplash.com/photo-1561501900-3701fa6a0864?w=800&auto=format&fit=crop&q=80";
+          else if (nLower.includes("cabana bay")) imageUrl = "https://images.unsplash.com/photo-1571003123894-1f0594d2b5d9?w=800&auto=format&fit=crop&q=80";
+          else if (nLower.includes("gaylord palms")) imageUrl = "https://images.unsplash.com/photo-1564501049412-61c2a3083791?w=800&auto=format&fit=crop&q=80";
+          else imageUrl = "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=800&auto=format&fit=crop&q=80";
         }
 
         records.push({
@@ -169,14 +281,30 @@ export async function POST(req: NextRequest) {
           rating,
           starting_price: startingPrice,
           kids_club_age_range: kidsClub,
-          infant_care_status: infantCare,
+          infant_care_status: infantCareStatus,
           connecting_rooms_status: connectingRooms,
           status: "Active",
-          review_count: 1000 + i * 25,
+          review_count: 1000 + (records.length + 1) * 35,
           queries_count: 0,
           saves_count: 0,
           image_url: imageUrl,
           amenities,
+          best_for: bestFor || undefined,
+          room_setup: roomSetup || undefined,
+          kitchen_type: kitchen || undefined,
+          laundry_type: laundry || undefined,
+          teen_activities: teenActivities || undefined,
+          baby_gear: babyGear || undefined,
+          pool_features: poolFeatures || undefined,
+          accessibility: accessibility || undefined,
+          shuttle_transportation: shuttleTransportation || undefined,
+          airport_transportation: airportTransportation || undefined,
+          dining_allergy_info: diningAllergyInfo || undefined,
+          must_confirm_checklist: mustConfirmChecklist.length > 0 ? mustConfirmChecklist : undefined,
+          official_source_url: officialSourceUrl || undefined,
+          additional_source_url: additionalSourceUrl || undefined,
+          last_verified_at: lastVerifiedAt || undefined,
+          price_is_dynamic: priceIsDynamic,
         });
       }
 

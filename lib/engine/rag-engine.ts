@@ -155,6 +155,51 @@ export function evaluateHotelRAG(
     }
   }
 
+  // 4b. Kitchen Verification Match
+  if (intent.requiresKitchen && hotel.kitchen_type) {
+    const kLower = hotel.kitchen_type.toLowerCase();
+    if (!kLower.includes('not yet') && !kLower.includes('none') && !kLower.includes('no kitchen')) {
+      score += 15;
+      reasons.push(`Verified Kitchen: ${hotel.kitchen_type}`);
+    }
+  }
+
+  // 4c. In-Suite Laundry Verification Match
+  if (intent.requiresLaundry && hotel.laundry_type) {
+    const lLower = hotel.laundry_type.toLowerCase();
+    if (!lLower.includes('not yet') && !lLower.includes('none') && !lLower.includes('no laundry')) {
+      score += 10;
+      reasons.push(`In-Suite Laundry: ${hotel.laundry_type}`);
+    }
+  }
+
+  // 4d. Teen Activities Match (when teens are in the family party)
+  if (intent.hasTeens && hotel.teen_activities) {
+    const tLower = hotel.teen_activities.toLowerCase();
+    if (!tLower.includes('not yet') && !tLower.includes('none') && tLower.length > 5) {
+      score += 12;
+      reasons.push(`Teen Activities: ${hotel.teen_activities}`);
+    }
+  }
+
+  // 4e. Theme Park Shuttle Match
+  if (intent.requiresShuttle && hotel.shuttle_transportation) {
+    const sLower = hotel.shuttle_transportation.toLowerCase();
+    if (!sLower.includes('not yet') && !sLower.includes('none') && sLower.length > 5) {
+      score += 12;
+      reasons.push(`Park Transportation: ${hotel.shuttle_transportation}`);
+    }
+  }
+
+  // 4f. Baby Gear Verification (when traveling with infant/toddler)
+  if (intent.requiresInfantCare && hotel.baby_gear) {
+    const bLower = hotel.baby_gear.toLowerCase();
+    if (!bLower.includes('not yet') && !bLower.includes('none') && bLower.length > 5) {
+      score += 10;
+      reasons.push(`Baby Gear: ${hotel.baby_gear}`);
+    }
+  }
+
   // 5. Budget & Value Optimization
   const startingPrice = Number(hotel.starting_price) || 0;
   if (intent.maxBudgetPerNight && startingPrice > 0) {

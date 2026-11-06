@@ -111,6 +111,10 @@ JSON schema required:
   "kidsAges": number[],
   "requiresInfantCare": boolean,
   "requiresConnectingRooms": boolean,
+  "requiresKitchen": boolean,
+  "requiresLaundry": boolean,
+  "hasTeens": boolean,
+  "requiresShuttle": boolean,
   "preferredCategory": "Resort" | "Hotel" | "Villa" | "Boutique" | "All" | null,
   "keyAmenities": string[],
   "summaryOfIntent": string
@@ -118,11 +122,13 @@ JSON schema required:
 
 Extraction Rules:
 - Destination: Detect any mentioned city or region (e.g. Orlando, Miami, Hawaii, New York, অরল্যান্ডো, মায়ামি). If not in message, check Explicit Context Destination.
-- Kids Ages: Look for ages mentioned in digits or words (e.g., "4 and 8 years old", "toddler", "6 months", "৪ বছর ও ৭ বছর"). Convert month-old infants to age 0 or 1. If child ages <= 2 are present, set requiresInfantCare to true.
+- Kids Ages: Look for ages mentioned in digits or words (e.g., "4 and 8 years old", "toddler", "6 months", "৪ বছর ও ৭ বছর"). Convert month-old infants to age 0 or 1. If child ages <= 2 are present, set requiresInfantCare to true. If ages 13-17 are present or teenager mentioned, set hasTeens to true.
 - Infant Care: If they ask for baby care, nanny, babysitter, crib, nursery, or have children <= 2, set requiresInfantCare to true.
 - Connecting Rooms: If they mention connecting doors, adjoining rooms, family suites, 2 bedrooms, or large family, set requiresConnectingRooms to true.
+- Kitchen / Laundry: If they mention kitchen, kitchenette, in-room cooking, set requiresKitchen to true. If washer, dryer, or laundry mentioned, set requiresLaundry to true.
+- Shuttle / Theme Parks: If they ask for theme park shuttles, park transportation, Disney or Universal shuttles, set requiresShuttle to true.
 - Budget: Extract any max price mentioned per night (e.g. "under $500", "budget 300", "৪০০ ডলারের মধ্যে") into maxBudgetPerNight (numeric integer).
-- Amenities: Extract any amenities like Pool, Kids Club, Water Park, Beach, Breakfast, Spa, Kitchen.
+- Amenities: Extract any amenities like Pool, Kids Club, Water Park, Beach, Breakfast, Spa, Kitchen, Laundry, Shuttle.
 - Summary: Provide a 1-sentence summary of the parent's core intent.
 - Return ONLY valid JSON.
 `;
@@ -147,6 +153,10 @@ Extraction Rules:
       kidsAges: finalKidsAges,
       requiresInfantCare: Boolean(parsed.requiresInfantCare) || finalKidsAges.some((a: number) => a <= 2),
       requiresConnectingRooms: Boolean(parsed.requiresConnectingRooms),
+      requiresKitchen: Boolean(parsed.requiresKitchen),
+      requiresLaundry: Boolean(parsed.requiresLaundry),
+      hasTeens: Boolean(parsed.hasTeens) || finalKidsAges.some((a: number) => a >= 13 && a <= 17),
+      requiresShuttle: Boolean(parsed.requiresShuttle),
       preferredCategory: parsed.preferredCategory || null,
       keyAmenities: Array.isArray(parsed.keyAmenities) ? parsed.keyAmenities : [],
       summaryOfIntent: parsed.summaryOfIntent || userMessage.slice(0, 100),
@@ -292,6 +302,14 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   // 4. Connecting Rooms Requirement
   const requiresConnectingRooms = /connecting|adjoining|2\s*bedroom|two\s*bedroom|interconnected|family\s*suite|side-by-side|কানেক্টিং/i.test(lower);
 
+  // 4b. Kitchen & Laundry Requirements
+  const requiresKitchen = /kitchen|kitchenette|cook|microwave|stove|রান্নাঘর/i.test(lower);
+  const requiresLaundry = /laundry|washer|dryer|washing\s*machine|লন্ড্রি/i.test(lower);
+
+  // 4c. Teens & Theme Park Shuttles
+  const hasTeens = detectedAges.some(a => a >= 13 && a <= 17) || /teen|teenager|older\s*kids|কিশোর/i.test(lower);
+  const requiresShuttle = /shuttle|transportation|disney\s*transport|universal\s*transport|park\s*access|skyliner|শাটল/i.test(lower);
+
   // 5. Price Budget per Night (supports $0, negative budgets, and positive limits)
   let maxBudget: number | null = null;
   const budgetMatch = lower.match(/(?:under|below|budget|max|less than|up to|বাজেট)\s*(?:is|of|:)?\s*(-?\s*\$|\$?\s*-?)\s*([0-9]+)/i);
@@ -338,6 +356,10 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     kidsAges: detectedAges,
     requiresInfantCare,
     requiresConnectingRooms,
+    requiresKitchen,
+    requiresLaundry,
+    hasTeens,
+    requiresShuttle,
     preferredCategory,
     keyAmenities,
     summaryOfIntent: 'Family vacation request with verified kid policies',

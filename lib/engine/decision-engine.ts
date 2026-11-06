@@ -168,6 +168,23 @@ export function normalizeHotelRecord(hotel: any): HotelRecord {
     }
   }
 
+  // Parse must confirm checklist
+  let parsedChecklist: string[] = [];
+  if (Array.isArray(hotel.must_confirm_checklist)) {
+    parsedChecklist = hotel.must_confirm_checklist.map((c: any) => String(c).trim());
+  } else if (typeof hotel.must_confirm_checklist === 'string') {
+    try {
+      const parsed = JSON.parse(hotel.must_confirm_checklist);
+      if (Array.isArray(parsed)) {
+        parsedChecklist = parsed.map((c: any) => String(c).trim());
+      } else {
+        parsedChecklist = [String(parsed).trim()];
+      }
+    } catch {
+      parsedChecklist = hotel.must_confirm_checklist.split(',').map((s: string) => s.trim()).filter(Boolean);
+    }
+  }
+
   return {
     id: String(hotel.id || ''),
     name: String(hotel.name || 'Featured Resort'),
@@ -182,6 +199,22 @@ export function normalizeHotelRecord(hotel: any): HotelRecord {
     connecting_rooms_status: String(hotel.connecting_rooms_status || hotel.connecting_rooms || 'Available'),
     image_url: String(hotel.image_url || hotel.image || 'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=600&auto=format&fit=crop&q=80'),
     amenities: parsedAmenities.length > 0 ? parsedAmenities : ['Pool', 'Kids Club', 'Family Suites'],
+    best_for: hotel.best_for ? String(hotel.best_for) : undefined,
+    room_setup: hotel.room_setup ? String(hotel.room_setup) : undefined,
+    kitchen_type: hotel.kitchen_type ? String(hotel.kitchen_type) : undefined,
+    laundry_type: hotel.laundry_type ? String(hotel.laundry_type) : undefined,
+    teen_activities: hotel.teen_activities ? String(hotel.teen_activities) : undefined,
+    baby_gear: hotel.baby_gear ? String(hotel.baby_gear) : undefined,
+    pool_features: hotel.pool_features ? String(hotel.pool_features) : undefined,
+    accessibility: hotel.accessibility ? String(hotel.accessibility) : undefined,
+    shuttle_transportation: hotel.shuttle_transportation ? String(hotel.shuttle_transportation) : undefined,
+    airport_transportation: hotel.airport_transportation ? String(hotel.airport_transportation) : undefined,
+    dining_allergy_info: hotel.dining_allergy_info ? String(hotel.dining_allergy_info) : undefined,
+    must_confirm_checklist: parsedChecklist.length > 0 ? parsedChecklist : undefined,
+    official_source_url: hotel.official_source_url ? String(hotel.official_source_url) : undefined,
+    additional_source_url: hotel.additional_source_url ? String(hotel.additional_source_url) : undefined,
+    last_verified_at: hotel.last_verified_at ? String(hotel.last_verified_at) : undefined,
+    price_is_dynamic: Boolean(hotel.price_is_dynamic),
   };
 }
 
@@ -387,10 +420,14 @@ User request: "${userMessage}"
 Requested destination: ${intent.destination || 'Not specified'}
 Top recommendation: ${topHotel.name} (Location: ${topHotel.destination}, Match score: ${topHotel.matchScore}%, Rating: ${topHotel.rating})
 Why it matched: ${topHotel.matchReasons.join('; ')}
+${topHotel.best_for ? `Editorial Fit (Happy's Best For): ${topHotel.best_for}` : ''}
+${topHotel.room_setup ? `Room Setup: ${topHotel.room_setup}` : ''}
+${topHotel.kitchen_type ? `Kitchen: ${topHotel.kitchen_type}` : ''}
+${topHotel.must_confirm_checklist?.length ? `Must Confirm Before Booking: ${topHotel.must_confirm_checklist.join(', ')}` : ''}
 Kids ages: ${intent.kidsAges.join(', ')}
 
 Craft a warm, concise (2-3 sentences), highly personalized response to the parents.
-Directly mention how the resort's kids club and infant policies solve their specific family situation.
+Directly mention how the resort's kids club, room setup, and family policies solve their specific family situation.
 `;
       const response = await openaiClient.chat.completions.create({
         model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
