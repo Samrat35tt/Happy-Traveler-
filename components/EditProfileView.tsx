@@ -223,6 +223,16 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
       localStorage.setItem("happytraveler_user_profile_v1", JSON.stringify(profilePayload));
       localStorage.setItem("happytraveler_family_members_v1", JSON.stringify(familyMembers));
 
+      const storedSession = localStorage.getItem("happytraveler_session_user");
+      if (storedSession) {
+        try {
+          const sessionObj = JSON.parse(storedSession);
+          sessionObj.fullName = profilePayload.fullName;
+          sessionObj.email = profilePayload.email;
+          localStorage.setItem("happytraveler_session_user", JSON.stringify(sessionObj));
+        } catch (e) {}
+      }
+
       // 2. Sync to Supabase if session is authenticated
       if (userId) {
         await supabase.from("profiles").upsert({

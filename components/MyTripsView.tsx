@@ -88,7 +88,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
               description: `Family vacation to ${t.destination} with family-friendly accommodation preferences.`,
               imageUrl: "/images/miami-beach.jpg",
               tags: [
-                { label: "Family Suites", icon: <Building2 className="w-3.5 h-3.5 text-[#0c8756]" /> },
+                { label: "Family Suites", icon: <Building2 className="w-3.5 h-3.5 text-[#4B5F9B]" /> },
                 { label: "Kids Club", icon: <KidsClubIcon /> },
               ],
             }));
@@ -136,7 +136,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
       description: newDescription.trim() || `Vacation to ${newDestination.trim()} planned with HappyTraveler.`,
       imageUrl: "/images/miami-beach.jpg",
       tags: [
-        { label: "Family Vacation", icon: <Building2 className="w-3.5 h-3.5 text-[#0c8756]" /> },
+        { label: "Family Vacation", icon: <Building2 className="w-3.5 h-3.5 text-[#4B5F9B]" /> },
         { label: "Kids Activities", icon: <KidsClubIcon /> },
       ],
     };
@@ -180,7 +180,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
       {/* 1. TOP HEADER: Title, Subtitle & Plan a New Trip Button */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-1">
         <div className="flex items-start gap-3.5">
-          <div className="w-10 h-10 rounded-2xl bg-[#edf8f0] text-[#0c8756] flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
+          <div className="w-10 h-10 rounded-2xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0 mt-0.5 shadow-2xs">
             <Calendar className="w-5.5 h-5.5 stroke-[2.2]" />
           </div>
           <div>
@@ -196,7 +196,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
         <div>
           <button
             onClick={() => setIsModalOpen(true)}
-            className="flex items-center gap-2 rounded-2xl bg-[#0c8756] hover:bg-[#096a43] active:scale-95 transition-all text-white font-semibold text-sm px-4.5 py-2.5 shadow-sm"
+            className="flex items-center gap-2 rounded-2xl bg-[#4B5F9B] hover:bg-[#3d4e80] active:scale-95 transition-all text-white font-semibold text-sm px-4.5 py-2.5 shadow-sm"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
             <span>Plan a New Trip</span>
@@ -211,7 +211,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
             onClick={() => setActiveTab("upcoming")}
             className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
               activeTab === "upcoming"
-                ? "bg-[#0c8756] text-white shadow-xs"
+                ? "bg-[#4B5F9B] text-white shadow-xs"
                 : "bg-[#F8F3EC] border border-[#e5dfd4] text-gray-700 hover:bg-white"
             }`}
           >
@@ -222,7 +222,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
             onClick={() => setActiveTab("past")}
             className={`rounded-full px-4 py-1.5 text-xs font-semibold transition-all ${
               activeTab === "past"
-                ? "bg-[#0c8756] text-white shadow-xs"
+                ? "bg-[#4B5F9B] text-white shadow-xs"
                 : "bg-[#F8F3EC] border border-[#e5dfd4] text-gray-700 hover:bg-white"
             }`}
           >
@@ -234,12 +234,12 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
       {/* 3. TRIP CARDS LIST OR CLEAN EMPTY STATE */}
       {isLoading ? (
         <div className="bg-white rounded-3xl border border-gray-200/90 p-12 text-center shadow-xs">
-          <div className="w-8 h-8 border-3 border-[#0c8756] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+          <div className="w-8 h-8 border-3 border-[#4B5F9B] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
           <p className="text-sm text-gray-500">Loading your family itineraries...</p>
         </div>
       ) : trips.length === 0 ? (
         <div className="bg-white rounded-3xl border border-gray-200/90 p-12 text-center shadow-[0_1px_3px_rgba(0,0,0,0.03)]">
-          <div className="w-16 h-16 rounded-full bg-[#edf8f0] text-[#0c8756] flex items-center justify-center mx-auto mb-4">
+          <div className="w-16 h-16 rounded-full bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center mx-auto mb-4">
             <Calendar className="w-8 h-8 stroke-[1.8]" />
           </div>
           <h3 className="text-xl font-bold text-gray-900 tracking-tight">
@@ -251,7 +251,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
           <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
             <button
               onClick={() => setIsModalOpen(true)}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-[#0c8756] text-white font-semibold text-sm hover:bg-[#096a43] transition-all shadow-sm"
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-[#4B5F9B] text-white font-semibold text-sm hover:bg-[#3d4e80] transition-all shadow-sm"
             >
               <Plus className="w-4 h-4" />
               <span>Create First Trip</span>
@@ -260,7 +260,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
               onClick={onPlanNewTrip}
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl border border-gray-300 bg-white text-gray-700 font-semibold text-sm hover:bg-gray-50 transition-all"
             >
-              <Sparkles className="w-4 h-4 text-[#0c8756]" />
+              <Sparkles className="w-4 h-4 text-[#4B5F9B]" />
               <span>Ask AI Assistant to Plan</span>
             </button>
           </div>
@@ -289,7 +289,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
                   <div className="flex items-start justify-between gap-3">
                     <h3
                       onClick={() => onSelectTrip(trip.id)}
-                      className="text-lg sm:text-[19px] font-bold text-gray-900 tracking-tight hover:text-[#0c8756] cursor-pointer transition-colors leading-snug"
+                      className="text-lg sm:text-[19px] font-bold text-gray-900 tracking-tight hover:text-[#4B5F9B] cursor-pointer transition-colors leading-snug"
                     >
                       {trip.title}
                     </h3>
@@ -319,10 +319,10 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
 
                 <div className="flex items-center justify-between gap-3 pt-3 mt-3 border-t border-gray-100/70">
                   <div className="flex flex-wrap items-center gap-2">
-                    {trip.tags.map((tag, idx) => (
+                    {(trip.tags || []).map((tag, idx) => (
                       <div
                         key={idx}
-                        className="flex items-center gap-1.5 bg-[#edf8f0] text-gray-900 px-3 py-1.5 rounded-xl text-xs font-medium hover:bg-[#e1f3e5] transition-colors"
+                        className="flex items-center gap-1.5 bg-[#ECF1F9] text-gray-900 px-3 py-1.5 rounded-xl text-xs font-medium hover:bg-[#DCE4F3] transition-colors"
                       >
                         <span className="shrink-0">{tag.icon}</span>
                         <span>{tag.label}</span>
@@ -332,7 +332,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
 
                   <button
                     onClick={() => onSelectTrip(trip.id)}
-                    className="p-2 rounded-xl text-gray-400 group-hover:text-[#0c8756] hover:bg-[#edf8f0] transition-colors shrink-0"
+                    className="p-2 rounded-xl text-gray-400 group-hover:text-[#4B5F9B] hover:bg-[#ECF1F9] transition-colors shrink-0"
                     aria-label="View trip details"
                   >
                     <ChevronRight className="w-5 h-5 stroke-[2]" />
@@ -369,7 +369,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
                   placeholder="e.g. Summer Orlando Getaway"
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#0c8756]"
+                  className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
                 />
               </div>
 
@@ -383,7 +383,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
                   placeholder="e.g. Orlando, FL"
                   value={newDestination}
                   onChange={(e) => setNewDestination(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#0c8756]"
+                  className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
                 />
               </div>
 
@@ -397,7 +397,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
                     required
                     value={newStartDate}
                     onChange={(e) => setNewStartDate(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#0c8756]"
+                    className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
                   />
                 </div>
                 <div>
@@ -409,7 +409,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
                     required
                     value={newEndDate}
                     onChange={(e) => setNewEndDate(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#0c8756]"
+                    className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
                   />
                 </div>
               </div>
@@ -423,7 +423,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
                   placeholder="e.g. 2 Adults, 2 Kids (Ages 5 & 8)"
                   value={newTravelers}
                   onChange={(e) => setNewTravelers(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#0c8756]"
+                  className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
                 />
               </div>
 
@@ -437,7 +437,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 rounded-xl bg-[#0c8756] text-white text-xs font-semibold hover:bg-[#096a43]"
+                  className="px-5 py-2 rounded-xl bg-[#4B5F9B] text-white text-xs font-semibold hover:bg-[#3d4e80]"
                 >
                   Save Trip
                 </button>

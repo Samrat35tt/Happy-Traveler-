@@ -134,8 +134,8 @@ export function ProfileView({
           setUserProfile((prev) => ({
             ...prev,
             id: sessionUser?.id || prev.id,
-            fullName: sessionUser?.fullName || parsed.fullName || prev.fullName,
-            email: sessionUser?.email || parsed.email || prev.email,
+            fullName: parsed.fullName || sessionUser?.fullName || prev.fullName,
+            email: parsed.email || sessionUser?.email || prev.email,
             location: parsed.location || prev.location,
             travelStyle: parsed.travelStyle || prev.travelStyle,
             isGuest: !(sessionUser || user),

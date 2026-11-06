@@ -159,6 +159,7 @@ export default function HappyTravelerApp() {
   const [selectedHotel, setSelectedHotel] = useState<HotelData | null>(null);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [profileVersion, setProfileVersion] = useState(0);
 
   // Authenticated user state
   const [currentUser, setCurrentUser] = useState<{
@@ -914,6 +915,7 @@ export default function HappyTravelerApp() {
             )
           ) : currentTab === "profile" ? (
             <ProfileView
+              key={profileVersion}
               onSelectTrip={() => setCurrentTab("trips")}
               onSelectSavedHotel={() => setCurrentTab("saved")}
               onEditProfile={() => setCurrentTab("edit-profile")}
@@ -922,6 +924,7 @@ export default function HappyTravelerApp() {
             <EditProfileView
               onBack={() => setCurrentTab("profile")}
               onSave={() => {
+                setProfileVersion((v) => v + 1);
                 showToast("Profile changes saved successfully!");
                 setCurrentTab("profile");
               }}
