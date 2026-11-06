@@ -5,10 +5,16 @@ export interface FamilyMember {
   age: number;
 }
 
+export interface ChatHistoryMessage {
+  sender: 'user' | 'assistant';
+  text: string;
+}
+
 export interface UserFamilyContext {
   familyMembers?: FamilyMember[];
   homeLocation?: string;
   travelStyle?: string;
+  conversationHistory?: ChatHistoryMessage[];
 }
 
 export interface ParsedTripIntent {

@@ -143,7 +143,35 @@ CREATE TABLE IF NOT EXISTS public.upload_batches (
     created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
 );
 
--- 9. AUDIT LOGS (Admin only)
+-- 10. ADMIN TEAM INVITATIONS TABLE (1-Day Magic Link Expiration)
+CREATE TABLE IF NOT EXISTS public.admin_invitations (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    email TEXT NOT NULL,
+    full_name TEXT NOT NULL,
+    role TEXT DEFAULT 'admin' CHECK (role IN ('admin', 'support_agent', 'data_manager')),
+    token TEXT NOT NULL UNIQUE,
+    invited_by UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+    accepted BOOLEAN DEFAULT FALSE,
+    expires_at TIMESTAMPTZ NOT NULL DEFAULT (TIMEZONE('utc'::text, NOW()) + INTERVAL '24 HOURS'),
+    created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_invitations_token ON public.admin_invitations(token);
+CREATE INDEX IF NOT EXISTS idx_admin_invitations_email ON public.admin_invitations(email);
+
+-- Enable RLS on admin invitations
+ALTER TABLE public.admin_invitations ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Admins manage invitations"
+ON public.admin_invitations FOR ALL
+USING (public.is_admin())
+WITH CHECK (public.is_admin());
+
+-- Allow public verification of invitation tokens
+CREATE POLICY "Public token lookup for valid invitations"
+ON public.admin_invitations FOR SELECT
+USING (accepted = false AND expires_at > TIMEZONE('utc'::text, NOW()));
+
 CREATE TABLE IF NOT EXISTS public.audit_logs (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id UUID REFERENCES public.profiles(id) ON DELETE SET NULL,

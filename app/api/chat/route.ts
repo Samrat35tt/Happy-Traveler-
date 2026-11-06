@@ -1,16 +1,31 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { runHappyTravelerEngine } from '@/lib/engine/decision-engine';
 import { checkRateLimit } from '@/lib/rate-limiter';
+import { isIpBlacklisted, blacklistIp } from '@/lib/security/ip-jail';
+import { inspectSecurityThreat } from '@/lib/engine/security-guard';
 
 export async function POST(req: NextRequest) {
   try {
-    // 1. Identify User/IP for Rate Limiting
+    // 1. Identify Client IP & User Anchor
     const forwardedFor = req.headers.get('x-forwarded-for');
     const clientIp = forwardedFor ? forwardedFor.split(',')[0].trim() : '127.0.0.1';
     const authHeader = req.headers.get('authorization') || '';
     const rateLimitIdentifier = authHeader.length > 20 ? authHeader.slice(-20) : clientIp;
 
-    // 2. Strict Rate Limiting: 30 queries per 10 seconds
+    // 2. Automated IP Blacklist Check
+    const blacklistStatus = isIpBlacklisted(clientIp);
+    if (blacklistStatus.blacklisted) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: `নিরাপত্তা সতর্কবার্তা: অতিরিক্ত অগ্রহণযোগ্য কার্যকলাপের কারণে আপনার IP ঠিকানাটি সাময়িকভাবে নিষিদ্ধ (Blacklisted) করা হয়েছে। অবশিষ্ট সময়: ${blacklistStatus.remainingMinutes} মিনিট।`,
+          reason: blacklistStatus.reason,
+        },
+        { status: 403 }
+      );
+    }
+
+    // 3. Strict Rate Limiting (Exactly 30 queries per 10 seconds)
     const rateStatus = checkRateLimit(rateLimitIdentifier, {
       windowMs: 10000, // 10 seconds
       maxRequests: 30, // 30 queries
@@ -18,6 +33,12 @@ export async function POST(req: NextRequest) {
 
     if (!rateStatus.allowed) {
       const waitSeconds = Math.ceil(rateStatus.resetInMs / 1000);
+
+      // If user aggressively exceeds limit, put IP in 30-minute jail
+      if (rateStatus.count >= 35) {
+        blacklistIp(clientIp, 'Exceeded 35 queries in 10 seconds (DoS flood attempt)', 30);
+      }
+
       return NextResponse.json(
         {
           success: false,
@@ -36,9 +57,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 3. Parse Request Payload
+    // 4. Parse Request Payload
     const body = await req.json();
-    const { message, familyMembers, destination, homeLocation, travelStyle } = body;
+    const { message, familyMembers, conversationHistory, destination, homeLocation, travelStyle } = body;
 
     if (!message || typeof message !== 'string' || !message.trim()) {
       return NextResponse.json(
@@ -47,28 +68,48 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 4. Run Decision Engine (OpenAI + Deterministic Database Filter)
-    const result = await runHappyTravelerEngine(message.trim(), {
+    const trimmedMessage = message.trim();
+
+    // 5. Adversarial Threat & Prompt Injection Inspection
+    const threatCheck = inspectSecurityThreat(trimmedMessage);
+    if (!threatCheck.isSafe) {
+      // Auto-blacklist IP for 60 minutes on malicious exploit attempt
+      blacklistIp(clientIp, `Malicious security exploit attempt: ${threatCheck.threatType}`, 60);
+
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'নিরাপত্তা নীতি লঙ্ঘন! আপনার প্রেরিত মেসেজে ক্ষতিকর বা অননুমোদিত কোড/প্রম্পট চিহ্নিত হয়েছে। আপনার IP ঠিকানাটি পর্যবেক্ষণ ও সাময়িক ব্লকলিস্টে রাখা হয়েছে।',
+          securityViolation: true,
+        },
+        { status: 403 }
+      );
+    }
+
+    // 6. Execute Decision Engine with Full Conversational Context
+    const result = await runHappyTravelerEngine(trimmedMessage, {
       familyMembers: Array.isArray(familyMembers) ? familyMembers : [],
       homeLocation,
       travelStyle,
+      conversationHistory: Array.isArray(conversationHistory) ? conversationHistory : [],
     });
 
     return NextResponse.json({
       success: true,
       data: result,
       rateLimit: {
-        remaining: 30 - rateStatus.count,
+        remaining: Math.max(0, 30 - rateStatus.count),
         limit: 30,
         windowSeconds: 10,
       },
     });
   } catch (error: any) {
-    console.error('[Chat API Error]:', error);
+    // Zero technical leakage: Never reveal database or internal errors to client!
+    console.error('[Secure Chat API Error]:', error);
     return NextResponse.json(
       {
         success: false,
-        error: 'একটি অভ্যন্তরীণ ত্রুটি ঘটেছে। দয়া করে কিছুক্ষণ পর আবার চেষ্টা করুন।',
+        error: 'একটি সাময়িক কারিগরি সমস্যার কারণে অনুরোধটি সম্পন্ন করা যায়নি। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।',
       },
       { status: 500 }
     );
