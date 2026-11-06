@@ -320,13 +320,3 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
-
--- Seed initial hotels sample data
-INSERT INTO public.hotels (id, name, destination, location, category, rating, review_count, starting_price, queries_count, saves_count, status, kids_club_age_range, infant_care_status, connecting_rooms_status, image_url)
-VALUES
-('HT-0001', 'Loews Royal Pacific Resort', 'Orlando, FL', 'Orlando, FL', 'Resort', 4.6, 3892, 420.00, 5642, 4128, 'Active', '4-12 years', 'Available (Certified Nanny)', 'Guaranteed at booking', 'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=600&auto=format&fit=crop&q=80'),
-('HT-0002', 'Disney''s Grand Floridian Resort', 'Orlando, FL', 'Orlando, FL', 'Resort', 4.7, 5421, 680.00, 4981, 3976, 'Active', '3-12 years', 'In-room Babysitting', 'On request', 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=600&auto=format&fit=crop&q=80'),
-('HT-0003', 'Hilton Orlando Buena Vista', 'Orlando, FL', 'Orlando, FL', 'Hotel', 4.5, 2804, 289.00, 3297, 2844, 'Active', '5-12 years', 'Not Available', 'Guaranteed at booking', 'https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?w=600&auto=format&fit=crop&q=80'),
-('HT-0004', 'JW Marriott Orlando', 'Orlando, FL', 'Orlando, FL', 'Hotel', 4.6, 1982, 380.00, 2356, 1982, 'Active', '4-12 years', 'Available upon request', 'Guaranteed at booking', 'https://images.unsplash.com/photo-1551882547-ff40c63fe5fa?w=600&auto=format&fit=crop&q=80'),
-('HT-0005', 'Hyatt Regency Orlando', 'Orlando, FL', 'Orlando, FL', 'Hotel', 4.4, 1743, 240.00, 2118, 1743, 'Inactive', 'None', 'Not Available', 'On request', 'https://images.unsplash.com/photo-1542314831-068cd1dbfeeb?w=600&auto=format&fit=crop&q=80')
-ON CONFLICT (id) DO NOTHING;

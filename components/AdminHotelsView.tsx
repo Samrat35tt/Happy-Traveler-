@@ -75,7 +75,7 @@ export function AdminHotelsView({
             queries: (h.queries_count ?? h.queries ?? 0).toLocaleString(),
             saves: (h.saves_count ?? h.saves ?? 0).toLocaleString(),
             status: (h.status === "Inactive" ? "Inactive" : "Active") as "Active" | "Inactive",
-            imageUrl: h.image_url || h.imageUrl || "/images/loews.jpg",
+            imageUrl: h.image_url || h.imageUrl || "",
           }));
           setHotelsList(mapped);
         }
@@ -328,11 +328,17 @@ export function AdminHotelsView({
                     {/* Hotel Details with Thumbnail */}
                     <td className="py-3.5 px-3">
                       <div className="flex items-center gap-3">
-                        <img
-                          src={hotel.imageUrl}
-                          alt={hotel.name}
-                          className="w-14 h-10 rounded-xl object-cover shrink-0 bg-gray-100 shadow-2xs"
-                        />
+                        {hotel.imageUrl && !hotel.imageUrl.includes("loews.jpg") ? (
+                          <img
+                            src={hotel.imageUrl}
+                            alt={hotel.name}
+                            className="w-14 h-10 rounded-xl object-cover shrink-0 bg-gray-100 shadow-2xs"
+                          />
+                        ) : (
+                          <div className="w-14 h-10 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0 border border-[#d4deec]/60 shadow-2xs">
+                            <Building2 className="w-5 h-5 stroke-[1.8]" />
+                          </div>
+                        )}
                         <div className="min-w-0">
                           <div className="font-bold text-gray-900 truncate max-w-[200px]">
                             {hotel.name}
