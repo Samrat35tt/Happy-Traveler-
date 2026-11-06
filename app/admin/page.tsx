@@ -1,0 +1,530 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import { HappyTravelerLogo } from "@/components/HappyTravelerIcons";
+import { AdminHotelsView } from "@/components/AdminHotelsView";
+import { AdminDashboardView } from "@/components/AdminDashboardView";
+import { AdminReportsView } from "@/components/AdminReportsView";
+import { AdminDataUploadView } from "@/components/AdminDataUploadView";
+import { AdminSystemSettingsView } from "@/components/AdminSystemSettingsView";
+import {
+  LayoutDashboard,
+  Building2,
+  BarChart3,
+  UploadCloud,
+  Settings,
+  LogOut,
+  Search,
+  Bell,
+  ChevronDown,
+  X,
+  FileUp,
+} from "lucide-react";
+
+export type AdminMenuOption =
+  | "Dashboard"
+  | "Hotels"
+  | "Reports"
+  | "Data Upload"
+  | "System Settings";
+
+export default function AdminPortalPage() {
+  // STRICTLY 5 NAVIGATION OPTIONS:
+  // 1. Dashboard, 2. Hotels, 3. Reports, 4. Data Upload, 5. System Settings
+  const [activeMenu, setActiveMenu] = useState<AdminMenuOption>("Reports");
+  const [activeSubMenu, setActiveSubMenu] = useState<string>("Overview");
+
+  // Submenu collapse states
+  const [isHotelsOpen, setIsHotelsOpen] = useState(false);
+  const [isReportsOpen, setIsReportsOpen] = useState(true);
+  const [isUploadOpen, setIsUploadOpen] = useState(false);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isCsvModalOpen, setIsCsvModalOpen] = useState(false);
+  const [isAddHotelModalOpen, setIsAddHotelModalOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3500);
+  };
+
+  return (
+    <div className="flex min-h-screen w-screen overflow-x-hidden bg-[#ECF1F9] text-gray-900 font-sans">
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div className="fixed top-6 right-6 z-50 bg-[#0c8756] text-white px-4.5 py-3 rounded-2xl shadow-xl text-sm font-semibold animate-in fade-in slide-in-from-top-2">
+          {toastMessage}
+        </div>
+      )}
+
+      {/* 1. LEFT ADMIN SIDEBAR (DARK EMERALD GREEN - EXACT 5 OPTIONS) */}
+      <aside className="w-[260px] bg-[#072d1f] text-white flex flex-col justify-between p-4.5 shrink-0 select-none">
+        <div className="overflow-y-auto">
+          {/* Logo & Admin Portal Badge */}
+          <div className="pb-4 border-b border-[#143e2f]">
+            <div className="flex items-center gap-2">
+              <HappyTravelerLogo size={32} />
+              <div className="flex items-center text-[21px] tracking-tight leading-none text-white">
+                <span className="font-semibold text-[#1ed788]">Happy</span>
+                <span className="font-bold text-white">Traveler</span>
+              </div>
+            </div>
+
+            {/* Admin Portal Crown Badge */}
+            <div className="mt-2.5 inline-flex items-center gap-1.5 bg-[#0e3b2b] border border-[#1b553e] px-2.5 py-0.5 rounded-xl text-xs text-amber-300 font-medium">
+              <span>👑</span>
+              <span className="text-[11px] font-semibold">Admin Portal</span>
+            </div>
+          </div>
+
+          {/* SIMPLIFIED NAVIGATION MENU: STRICTLY 5 ITEMS */}
+          <nav className="mt-4 space-y-1.5">
+            {/* 1. Dashboard */}
+            <button
+              onClick={() => {
+                setActiveMenu("Dashboard");
+                setIsHotelsOpen(false);
+                setIsReportsOpen(false);
+                setIsUploadOpen(false);
+              }}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
+                activeMenu === "Dashboard"
+                  ? "bg-[#107c4b] text-white shadow-xs font-semibold"
+                  : "text-white/80 hover:bg-[#0e3c2b] hover:text-white"
+              }`}
+            >
+              <LayoutDashboard className="w-4.5 h-4.5 shrink-0" />
+              <span>Dashboard</span>
+            </button>
+
+            {/* 2. Hotels (Expandable) */}
+            <div>
+              <button
+                onClick={() => {
+                  setActiveMenu("Hotels");
+                  setIsHotelsOpen(!isHotelsOpen);
+                }}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
+                  activeMenu === "Hotels"
+                    ? "bg-[#107c4b] text-white shadow-xs font-semibold"
+                    : "text-white/80 hover:bg-[#0e3c2b] hover:text-white"
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <Building2 className="w-4.5 h-4.5 shrink-0" />
+                  <span>Hotels</span>
+                </div>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-white/70 transition-transform ${
+                    isHotelsOpen ? "rotate-0" : "-rotate-90"
+                  }`}
+                />
+              </button>
+
+              {isHotelsOpen && (
+                <div className="ml-7 pl-3 border-l border-[#1b553e] mt-1 space-y-1 text-xs">
+                  {["All Hotels", "Add New Hotel", "Bulk Upload (CSV)", "Hotel Categories", "Amenities"].map(
+                    (sub) => (
+                      <button
+                        key={sub}
+                        onClick={() => {
+                          setActiveMenu("Hotels");
+                          setActiveSubMenu(sub);
+                          if (sub === "Add New Hotel") setIsAddHotelModalOpen(true);
+                          if (sub === "Bulk Upload (CSV)") setIsCsvModalOpen(true);
+                        }}
+                        className={`w-full text-left py-1.5 px-2 rounded-xl transition-colors flex items-center gap-2 ${
+                          activeMenu === "Hotels" && activeSubMenu === sub
+                            ? "text-[#22c55e] font-bold"
+                            : "text-white/70 hover:text-white"
+                        }`}
+                      >
+                        <span className="text-[10px]">•</span>
+                        <span>{sub}</span>
+                      </button>
+                    )
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* 3. Reports (Expandable matching image 1) */}
+            <div>
+              <button
+                onClick={() => {
+                  setActiveMenu("Reports");
+                  setIsReportsOpen(!isReportsOpen);
+                }}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
+                  activeMenu === "Reports"
+                    ? "bg-[#107c4b] text-white shadow-xs font-semibold"
+                    : "text-white/80 hover:bg-[#0e3c2b] hover:text-white"
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <BarChart3 className="w-4.5 h-4.5 shrink-0" />
+                  <span>Reports & Analytics</span>
+                </div>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-white/70 transition-transform ${
+                    isReportsOpen ? "rotate-0" : "-rotate-90"
+                  }`}
+                />
+              </button>
+
+              {isReportsOpen && (
+                <div className="ml-7 pl-3 border-l border-[#1b553e] mt-1 space-y-1 text-xs">
+                  {[
+                    "Overview",
+                    "Hotel Reports",
+                    "Query Reports",
+                    "Destination Reports",
+                    "User Reports",
+                    "Trends & Insights",
+                  ].map((sub) => (
+                    <button
+                      key={sub}
+                      onClick={() => {
+                        setActiveMenu("Reports");
+                        setActiveSubMenu(sub);
+                      }}
+                      className={`w-full text-left py-1.5 px-2 rounded-xl transition-colors flex items-center gap-2 ${
+                        activeMenu === "Reports" && activeSubMenu === sub
+                          ? "text-[#22c55e] font-bold"
+                          : "text-white/70 hover:text-white"
+                      }`}
+                    >
+                      <span className="text-[10px]">•</span>
+                      <span>{sub}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 4. Data Upload (Expandable matching image 2) */}
+            <div>
+              <button
+                onClick={() => {
+                  setActiveMenu("Data Upload");
+                  setIsUploadOpen(!isUploadOpen);
+                }}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
+                  activeMenu === "Data Upload"
+                    ? "bg-[#107c4b] text-white shadow-xs font-semibold"
+                    : "text-white/80 hover:bg-[#0e3c2b] hover:text-white"
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <UploadCloud className="w-4.5 h-4.5 shrink-0" />
+                  <span>Data Upload (CSV)</span>
+                </div>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-white/70 transition-transform ${
+                    isUploadOpen ? "rotate-0" : "-rotate-90"
+                  }`}
+                />
+              </button>
+
+              {isUploadOpen && (
+                <div className="ml-7 pl-3 border-l border-[#1b553e] mt-1 space-y-1 text-xs">
+                  {[
+                    "Upload Hotels",
+                    "Upload Destinations",
+                    "Upload Amenities",
+                    "Upload Others",
+                  ].map((sub) => (
+                    <button
+                      key={sub}
+                      onClick={() => {
+                        setActiveMenu("Data Upload");
+                        setActiveSubMenu(sub);
+                      }}
+                      className={`w-full text-left py-1.5 px-2 rounded-xl transition-colors flex items-center gap-2 ${
+                        activeMenu === "Data Upload" && activeSubMenu === sub
+                          ? "text-[#22c55e] font-bold"
+                          : "text-white/70 hover:text-white"
+                      }`}
+                    >
+                      <span className="text-[10px]">•</span>
+                      <span>{sub}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* 5. System Settings (Contains User Access & Permissions) */}
+            <button
+              onClick={() => {
+                setActiveMenu("System Settings");
+                setIsHotelsOpen(false);
+                setIsReportsOpen(false);
+                setIsUploadOpen(false);
+              }}
+              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
+                activeMenu === "System Settings"
+                  ? "bg-[#107c4b] text-white shadow-xs font-semibold"
+                  : "text-white/80 hover:bg-[#0e3c2b] hover:text-white"
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <Settings className="w-4.5 h-4.5 shrink-0" />
+                <span>System Settings</span>
+              </div>
+              <span
+                className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+                  activeMenu === "System Settings"
+                    ? "bg-white/20 text-white"
+                    : "bg-[#0e3c2b] text-emerald-400"
+                }`}
+              >
+                Users
+              </span>
+            </button>
+          </nav>
+        </div>
+
+        {/* Bottom Super Admin Profile & Segregated Back to App Link */}
+        <div className="pt-3 border-t border-[#143e2f] space-y-2">
+          {/* Admin Identity */}
+          <div className="flex items-center gap-2.5 px-1 py-1">
+            <div className="w-8 h-8 rounded-full bg-white text-[#072d1f] font-bold text-xs flex items-center justify-center shrink-0">
+              S
+            </div>
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-white truncate">Super Admin</div>
+              <div className="text-[10.5px] text-white/60 truncate">superadmin@happytraveler.com</div>
+            </div>
+          </div>
+
+          {/* Strictly separate Back to User App Link */}
+          <Link
+            href="/"
+            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl border border-[#1b553e] hover:bg-[#0e3c2b] text-white/80 text-xs font-medium transition-colors"
+          >
+            <LogOut className="w-3.5 h-3.5 text-emerald-400 rotate-180" />
+            <span>Back to User App</span>
+          </Link>
+        </div>
+      </aside>
+
+      {/* 2. MAIN ADMIN CONTENT AREA */}
+      <main className="flex-1 flex flex-col min-w-0 overflow-y-auto bg-[#ECF1F9]">
+        {/* Top Header Bar */}
+        <header className="bg-[#ECF1F9]/90 backdrop-blur-md border-b border-[#d4deec] px-8 py-3.5 flex items-center justify-between gap-4 sticky top-0 z-30 shadow-2xs">
+          {/* Search Bar */}
+          <div className="relative w-96">
+            <Search className="w-4 h-4 text-[#4B5F9B]/50 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search reports, hotels, users..."
+              className="w-full pl-9.5 pr-4 py-2 bg-white border border-[#d4deec] rounded-xl text-xs sm:text-sm text-[#4B5F9B] placeholder-[#4B5F9B]/50 outline-none focus:border-[#4B5F9B] focus:bg-white transition-all shadow-2xs"
+            />
+          </div>
+
+          {/* Right Profile & Alert Section */}
+          <div className="flex items-center gap-4">
+            {/* Notification Bell with red alert dot */}
+            <button
+              onClick={() => showToast("Admin Alert: 3 new hotel partners submitted verification proofs")}
+              className="relative p-2 rounded-xl text-[#4B5F9B] hover:bg-[#F5F3EF] transition-colors"
+              aria-label="Admin notifications"
+            >
+              <Bell className="w-5 h-5" />
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-red-500" />
+            </button>
+
+            {/* Super Admin User Dropdown */}
+            <div className="flex items-center gap-2 pl-2 border-l border-[#d4deec]">
+              <div className="w-8.5 h-8.5 rounded-full bg-[#dff3e5] text-[#0c8756] font-bold text-xs flex items-center justify-center">
+                S
+              </div>
+              <span className="text-xs sm:text-sm font-semibold text-[#4B5F9B]">
+                Super Admin
+              </span>
+              <ChevronDown className="w-4 h-4 text-[#4B5F9B]/60" />
+            </div>
+          </div>
+        </header>
+
+        {/* Dynamic Admin View: strictly rendering based on the 5 options */}
+        <div className="p-6 sm:p-8 space-y-6 max-w-7xl">
+          {activeMenu === "Dashboard" && (
+            <AdminDashboardView
+              onNavigateToHotels={() => setActiveMenu("Hotels")}
+              onNavigateToUsers={() => setActiveMenu("System Settings")}
+              onNavigateToUpload={() => setActiveMenu("Data Upload")}
+              onAddNewHotel={() => setIsAddHotelModalOpen(true)}
+              onAddNewUser={() => setActiveMenu("System Settings")}
+              onShowToast={showToast}
+            />
+          )}
+
+          {activeMenu === "Hotels" && (
+            <AdminHotelsView
+              onAddNewHotel={() => setIsAddHotelModalOpen(true)}
+              onUploadCsv={() => setIsCsvModalOpen(true)}
+              onEditHotel={(hotel) => {
+                showToast(`Opening editor for ${hotel.name}`);
+                setIsAddHotelModalOpen(true);
+              }}
+              onViewHotel={(hotel) => {
+                showToast(`Viewing live public listing for ${hotel.name}`);
+              }}
+            />
+          )}
+
+          {activeMenu === "Reports" && (
+            <AdminReportsView onShowToast={showToast} />
+          )}
+
+          {activeMenu === "Data Upload" && (
+            <AdminDataUploadView onShowToast={showToast} />
+          )}
+
+          {activeMenu === "System Settings" && (
+            <AdminSystemSettingsView
+              onShowToast={showToast}
+              defaultSubTab="users"
+            />
+          )}
+        </div>
+      </main>
+
+      {/* CSV UPLOAD MODAL */}
+      {isCsvModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+              <div className="flex items-center gap-2 text-gray-900 font-bold text-base">
+                <FileUp className="w-5 h-5 text-[#0c8756]" />
+                <span>Bulk Upload Hotel Inventory (CSV)</span>
+              </div>
+              <button
+                onClick={() => setIsCsvModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 border-2 border-dashed border-[#a7dfb8] rounded-2xl p-6 text-center bg-[#f7fcf8]">
+              <UploadCloud className="w-10 h-10 text-[#0c8756] mx-auto" />
+              <p className="font-semibold text-xs text-gray-800 mt-2">
+                Drag and drop your hotel CSV file here, or click to browse
+              </p>
+              <p className="text-[11px] text-gray-500 mt-1">
+                Supports .csv files with hotel name, room categories, kids club specs, and verified pricing.
+              </p>
+              <input type="file" accept=".csv" className="hidden" id="admin-csv-file-modal" />
+              <label
+                htmlFor="admin-csv-file-modal"
+                className="mt-3 inline-block bg-[#0c8756] text-white text-xs font-semibold px-4 py-2 rounded-xl cursor-pointer hover:bg-[#096a43]"
+              >
+                Select File
+              </label>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2.5">
+              <button
+                onClick={() => setIsCsvModalOpen(false)}
+                className="px-4 py-2 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  setIsCsvModalOpen(false);
+                  showToast("Bulk import completed: 154 hotels added to HappyTraveler database!");
+                }}
+                className="px-4.5 py-2 bg-[#0c8756] text-white rounded-xl text-xs font-semibold hover:bg-[#096a43]"
+              >
+                Process CSV Import
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ADD NEW HOTEL MODAL */}
+      {isAddHotelModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+              <div className="flex items-center gap-2 text-gray-900 font-bold text-base">
+                <Building2 className="w-5 h-5 text-[#0c8756]" />
+                <span>Add New Family Hotel Listing</span>
+              </div>
+              <button
+                onClick={() => setIsAddHotelModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3 text-xs">
+              <div>
+                <label className="font-semibold text-gray-700 block mb-1">Hotel Property Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Disney's Polynesian Village Resort"
+                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0c8756]"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Location / City</label>
+                  <input
+                    type="text"
+                    placeholder="Orlando, FL"
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0c8756]"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Starting Rate / Night</label>
+                  <input
+                    type="text"
+                    placeholder="$320"
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0c8756]"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="font-semibold text-gray-700 block mb-1">Kids Club Ages</label>
+                <input
+                  type="text"
+                  placeholder="Ages 4–12 (CPR Certified)"
+                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#0c8756]"
+                />
+              </div>
+            </div>
+
+            <div className="mt-5 flex justify-end gap-2.5">
+              <button
+                onClick={() => setIsAddHotelModalOpen(false)}
+                className="px-4 py-2 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  setIsAddHotelModalOpen(false);
+                  showToast("New hotel successfully submitted for HappyTraveler verification!");
+                }}
+                className="px-4.5 py-2 bg-[#0c8756] text-white rounded-xl text-xs font-semibold hover:bg-[#096a43]"
+              >
+                Save Hotel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
