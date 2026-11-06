@@ -108,9 +108,7 @@ function autoMatchHeader(header: string): string {
 }
 
 export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
-  const [activeCategory, setActiveCategory] = useState<
-    "Hotels" | "Destinations" | "Amenities" | "Hotel Images" | "Others"
-  >("Hotels");
+  const [activeCategory] = useState<"Hotels">("Hotels");
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
@@ -119,6 +117,9 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
   // Real data state connected to Supabase
   const [uploadBatches, setUploadBatches] = useState<UploadBatch[]>([]);
   const [totalHotelsCount, setTotalHotelsCount] = useState<number>(0);
+
+  // Batch Details Inspection Modal
+  const [selectedBatch, setSelectedBatch] = useState<UploadBatch | null>(null);
 
   // Interactive Column Mapping Modal State
   const [pendingFile, setPendingFile] = useState<PendingFileImport | null>(null);
@@ -313,37 +314,12 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
         </button>
       </div>
 
-      {/* 2. CATEGORY PILL TABS */}
-      <div className="flex flex-wrap items-center gap-2">
-        {(["Hotels", "Destinations", "Amenities", "Hotel Images", "Others"] as const).map((cat) => {
-          const Icon =
-            cat === "Hotels"
-              ? Bed
-              : cat === "Destinations"
-              ? MapPin
-              : cat === "Amenities"
-              ? Sparkles
-              : cat === "Hotel Images"
-              ? ImageIcon
-              : LayoutGrid;
-
-          const isActive = activeCategory === cat;
-
-          return (
-            <button
-              key={cat}
-              onClick={() => setActiveCategory(cat)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
-                isActive
-                  ? "bg-[#4B5F9B] text-white shadow-2xs"
-                  : "bg-white border border-[#d4deec] text-[#4B5F9B] hover:bg-[#F5F3EF]"
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{cat}</span>
-            </button>
-          );
-        })}
+      {/* 2. CATEGORY: HOTELS ONLY */}
+      <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-[#4B5F9B] text-white shadow-2xs">
+          <Bed className="w-3.5 h-3.5" />
+          <span>Hotels Inventory</span>
+        </div>
       </div>
 
       {/* 3. ROW 1: Upload Box (Left) & CSV Guidelines (Right) */}
@@ -436,77 +412,77 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
       </div>
 
       {/* 4. ROW 2: 5 SUMMARY KPI CARDS (Real Supabase Metrics, Zero Overlap) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 sm:gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
         {/* Total Hotels */}
-        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5 min-w-0">
-          <div className="w-11 h-11 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-3.5 sm:p-4 shadow-2xs flex items-center gap-3 min-w-0 overflow-hidden">
+          <div className="w-10 h-10 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
             <Bed className="w-5 h-5 stroke-[2]" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight leading-none truncate">
+            <div className="text-lg sm:text-xl font-bold text-gray-900 tracking-tight leading-tight truncate">
               {totalHotelsCount.toLocaleString()}
             </div>
-            <div className="text-[11.5px] text-gray-500 font-medium truncate mt-1">
+            <div className="text-[11px] sm:text-xs text-gray-500 font-medium truncate mt-0.5">
               Total Hotels
             </div>
           </div>
         </div>
 
         {/* Upload Batches */}
-        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5 min-w-0">
-          <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-3.5 sm:p-4 shadow-2xs flex items-center gap-3 min-w-0 overflow-hidden">
+          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
             <Upload className="w-5 h-5 stroke-[2]" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight leading-none truncate">
+            <div className="text-lg sm:text-xl font-bold text-gray-900 tracking-tight leading-tight truncate">
               {totalBatches.toLocaleString()}
             </div>
-            <div className="text-[11.5px] text-gray-500 font-medium truncate mt-1">
+            <div className="text-[11px] sm:text-xs text-gray-500 font-medium truncate mt-0.5">
               Upload Batches
             </div>
           </div>
         </div>
 
         {/* Successfully Added */}
-        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5 min-w-0">
-          <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-3.5 sm:p-4 shadow-2xs flex items-center gap-3 min-w-0 overflow-hidden">
+          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
             <CheckCircle2 className="w-5 h-5 stroke-[2]" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight leading-none truncate">
+            <div className="text-lg sm:text-xl font-bold text-gray-900 tracking-tight leading-tight truncate">
               {successfullyAdded.toLocaleString()}
             </div>
-            <div className="text-[11.5px] text-gray-500 font-medium truncate mt-1">
+            <div className="text-[11px] sm:text-xs text-gray-500 font-medium truncate mt-0.5">
               Successfully Added
             </div>
           </div>
         </div>
 
         {/* Updated */}
-        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5 min-w-0">
-          <div className="w-11 h-11 rounded-xl bg-[#fef3c7] text-[#d97706] flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-3.5 sm:p-4 shadow-2xs flex items-center gap-3 min-w-0 overflow-hidden">
+          <div className="w-10 h-10 rounded-xl bg-[#fef3c7] text-[#d97706] flex items-center justify-center shrink-0">
             <AlertTriangle className="w-5 h-5 stroke-[2]" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight leading-none truncate">
+            <div className="text-lg sm:text-xl font-bold text-gray-900 tracking-tight leading-tight truncate">
               {updatedCount.toLocaleString()}
             </div>
-            <div className="text-[11.5px] text-gray-500 font-medium truncate mt-1">
+            <div className="text-[11px] sm:text-xs text-gray-500 font-medium truncate mt-0.5">
               Updated
             </div>
           </div>
         </div>
 
         {/* Failed / Skipped */}
-        <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5 min-w-0 col-span-2 sm:col-span-1">
-          <div className="w-11 h-11 rounded-xl bg-[#fee2e2] text-[#ef4444] flex items-center justify-center shrink-0">
+        <div className="bg-white rounded-2xl border border-[#d4deec] p-3.5 sm:p-4 shadow-2xs flex items-center gap-3 min-w-0 overflow-hidden col-span-2 sm:col-span-1">
+          <div className="w-10 h-10 rounded-xl bg-[#fee2e2] text-[#ef4444] flex items-center justify-center shrink-0">
             <X className="w-5 h-5 stroke-[2.2]" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight leading-none truncate">
+            <div className="text-lg sm:text-xl font-bold text-gray-900 tracking-tight leading-tight truncate">
               {failedCount.toLocaleString()}
             </div>
-            <div className="text-[11.5px] text-gray-500 font-medium truncate mt-1">
+            <div className="text-[11px] sm:text-xs text-gray-500 font-medium truncate mt-0.5">
               Failed / Skipped
             </div>
           </div>
@@ -610,18 +586,11 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
                       <td className="py-3 text-right">
                         <div className="flex items-center justify-end gap-1 text-gray-400">
                           <button
-                            onClick={() => onShowToast(`Viewing details for ${batch.file_name}`)}
-                            className="p-1.5 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
-                            title="View Details"
+                            onClick={() => setSelectedBatch(batch)}
+                            className="p-1.5 hover:text-[#4B5F9B] hover:bg-[#ECF1F9] rounded-lg transition-colors cursor-pointer"
+                            title="View Batch Details"
                           >
                             <Eye className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={() => onShowToast(`Options for ${batch.file_name}`)}
-                            className="p-1.5 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
-                            title="More options"
-                          >
-                            <MoreHorizontal className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </td>
@@ -795,6 +764,71 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
                   )}
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 7. BATCH DETAILS MODAL (Real batch inspection, zero dummy toast popups) */}
+      {selectedBatch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 border border-[#d4deec] animate-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between pb-4 border-b border-gray-100">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center">
+                  <FileSpreadsheet className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-gray-900 truncate">{selectedBatch.file_name}</h3>
+                  <p className="text-[11px] text-gray-500">Batch ID: {selectedBatch.id}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setSelectedBatch(null)}
+                className="w-8 h-8 rounded-lg hover:bg-gray-100 flex items-center justify-center text-gray-400 hover:text-gray-700 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="py-4 space-y-3 text-xs">
+              <div className="flex justify-between py-1.5 border-b border-gray-50">
+                <span className="text-gray-500">Category</span>
+                <span className="font-semibold text-gray-900">{selectedBatch.file_type || "Hotels"}</span>
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-gray-50">
+                <span className="text-gray-500">Processed Records</span>
+                <span className="font-bold text-gray-900">
+                  {(selectedBatch.records_count || selectedBatch.success_count || 0).toLocaleString()} hotels
+                </span>
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-gray-50">
+                <span className="text-gray-500">Execution Status</span>
+                <span className="font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full text-[11px]">
+                  {selectedBatch.status || "Completed"}
+                </span>
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-gray-50">
+                <span className="text-gray-500">Execution Timestamp</span>
+                <span className="text-gray-700 font-medium">
+                  {selectedBatch.created_at ? new Date(selectedBatch.created_at).toLocaleString() : "Recently"}
+                </span>
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-gray-50">
+                <span className="text-gray-500">Decision Engine Cache</span>
+                <span className="font-semibold text-[#4B5F9B] bg-[#ECF1F9] px-2 py-0.5 rounded-full text-[11px]">
+                  Active &amp; Queryable
+                </span>
+              </div>
+            </div>
+
+            <div className="pt-2 flex justify-end">
+              <button
+                onClick={() => setSelectedBatch(null)}
+                className="px-4 py-2 bg-[#4B5F9B] text-white rounded-xl text-xs font-semibold hover:bg-[#3d4e80] transition-colors cursor-pointer"
+              >
+                Close Details
+              </button>
             </div>
           </div>
         </div>
