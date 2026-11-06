@@ -290,14 +290,14 @@ export function SavedHotelsView({
                   {/* 3 Amenity Badges */}
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 my-3">
                     <div className="bg-[#edf8f0] border border-[#cbead3] rounded-2xl p-2.5 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
                         <div className="scale-90 shrink-0">
                           <KidsClubIcon />
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <div className="text-[10px] text-gray-500 font-medium">Kids Club</div>
                           <div className="text-xs font-bold text-gray-900 truncate">
-                            {hotel.kidsClub.ageRange}
+                            {hotel.kidsClub?.ageRange || "Ages 4–12"}
                           </div>
                         </div>
                       </div>
@@ -305,18 +305,18 @@ export function SavedHotelsView({
                     </div>
 
                     <div className="bg-[#edf8f0] border border-[#cbead3] rounded-2xl p-2.5 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
                         <div className="scale-85 shrink-0">
                           <InfantCareIcon />
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <div className="text-[10px] text-gray-500 font-medium">Infant Care</div>
                           <div className="text-xs font-bold text-gray-900 truncate">
-                            {hotel.infantCare.status}
+                            {hotel.infantCare?.status || "Available"}
                           </div>
                         </div>
                       </div>
-                      {hotel.infantCare.status === "Available" ? (
+                      {hotel.infantCare?.status === "Available" ? (
                         <Check className="w-4 h-4 text-[#0c8756] stroke-[2.5] shrink-0" />
                       ) : (
                         <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
@@ -324,20 +324,24 @@ export function SavedHotelsView({
                     </div>
 
                     <div className="bg-[#edf8f0] border border-[#cbead3] rounded-2xl p-2.5 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
                         <div className="scale-85 shrink-0">
                           <ConnectingRoomsIcon />
                         </div>
-                        <div>
+                        <div className="min-w-0">
                           <div className="text-[10px] text-gray-500 font-medium">Connecting Rooms</div>
                           <div className="text-xs font-bold text-gray-900 truncate">
-                            {hotel.connectingRooms.status}
+                            {hotel.connectingRooms?.status || "Available"}
                           </div>
                         </div>
                       </div>
-                      {hotel.connectingRooms.status === "Available" ? (
+                      {hotel.connectingRooms?.status === "Available" ? (
                         <Check className="w-4 h-4 text-[#0c8756] stroke-[2.5] shrink-0" />
                       ) : (
+                        <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
+                      )}
+                    </div>
+                  </div>
                         <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
                       )}
                     </div>

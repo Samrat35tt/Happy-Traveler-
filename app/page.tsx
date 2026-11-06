@@ -861,6 +861,24 @@ export default function HappyTravelerApp() {
                             onViewDetails={(selected) => setSelectedHotel(selected)}
                             onToggleSave={async (id) => {
                               showToast(`Saved ${hotel.name} to your Saved Hotels!`);
+                              // 1. Immediately persist locally so SavedHotelsView shows it instantly
+                              try {
+                                const local = localStorage.getItem("happytraveler_saved_hotels_v1");
+                                let currentSaved: any[] = [];
+                                if (local) currentSaved = JSON.parse(local);
+                                if (!currentSaved.some((h) => h.id === hotel.id)) {
+                                  currentSaved.unshift({
+                                    ...hotel,
+                                    tripTag: hotel.location?.toLowerCase().includes("miami") ? "miami" : "orlando",
+                                    notes: `Saved from chat: ${hotel.name}`,
+                                  });
+                                  localStorage.setItem("happytraveler_saved_hotels_v1", JSON.stringify(currentSaved));
+                                }
+                              } catch (e) {
+                                console.warn("Local save error", e);
+                              }
+
+                              // 2. Sync to Supabase if session active
                               if (currentUser?.id) {
                                 try {
                                   await supabase.from("saved_hotels").insert({
