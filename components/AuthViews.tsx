@@ -4,12 +4,8 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  Mail,
-  Lock,
   Eye,
   EyeOff,
-  User,
-  Phone,
   ArrowRight,
   ArrowLeft,
   CheckCircle2,
@@ -263,7 +259,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
   };
 
   return (
-    <div className="min-h-screen w-full relative flex items-center justify-center p-4 sm:p-6 bg-[#ECF1F9] font-sans overflow-x-hidden selection:bg-emerald-100 selection:text-emerald-900">
+    <div className="min-h-screen w-full relative flex items-center justify-center p-4 sm:p-6 bg-[#ECF1F9] font-sans overflow-x-hidden selection:bg-[#4B5F9B]/20 selection:text-[#4B5F9B]">
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-6 right-6 z-50 bg-[#4B5F9B] text-white px-5 py-3 rounded-2xl shadow-xl text-sm font-semibold animate-in fade-in slide-in-from-top-2">
@@ -378,30 +374,26 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
               <form onSubmit={handleLoginSubmit} className="space-y-4">
                 {/* Email Address */}
                 <div>
-                  <div className="relative">
-                    <Mail className="w-4.5 h-4.5 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="email"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      placeholder="Email Address"
-                      required
-                      className="w-full pl-10.5 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
-                    />
-                  </div>
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Email Address"
+                    required
+                    className="w-full px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
+                  />
                 </div>
 
                 {/* Password */}
                 <div>
                   <div className="relative">
-                    <Lock className="w-4.5 h-4.5 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <input
                       type={showPassword ? "text" : "password"}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Password"
                       required
-                      className="w-full pl-10.5 pr-11 py-2.5 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
+                      className="w-full px-4 pr-11 py-2.5 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
                     />
                     <button
                       type="button"
@@ -543,53 +535,49 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
 
               <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
                 {/* Full Name */}
-                <div className="relative">
-                  <User className="w-4.5 h-4.5 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <div>
                   <input
                     type="text"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Full Name"
                     required
-                    className="w-full pl-10.5 pr-4 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
+                    className="w-full px-4 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
                   />
                 </div>
 
                 {/* Email Address */}
-                <div className="relative">
-                  <Mail className="w-4.5 h-4.5 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <div>
                   <input
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="Email Address"
                     required
-                    className="w-full pl-10.5 pr-4 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
+                    className="w-full px-4 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
                   />
                 </div>
 
                 {/* Phone Number */}
-                <div className="relative">
-                  <Phone className="w-4.5 h-4.5 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <div>
                   <input
                     type="tel"
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="Phone Number"
-                    className="w-full pl-10.5 pr-4 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
+                    className="w-full px-4 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
                   />
                 </div>
 
                 {/* Password */}
                 <div className="relative">
-                  <Lock className="w-4.5 h-4.5 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type={showPassword ? "text" : "password"}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Password"
                     required
-                    className="w-full pl-10.5 pr-11 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
+                    className="w-full px-4 pr-11 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
                   />
                   <button
                     type="button"
@@ -602,14 +590,13 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
 
                 {/* Confirm Password */}
                 <div className="relative">
-                  <Lock className="w-4.5 h-4.5 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type={showConfirmPassword ? "text" : "password"}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Confirm Password"
                     required
-                    className="w-full pl-10.5 pr-11 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
+                    className="w-full px-4 pr-11 py-2 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
                   />
                   <button
                     type="button"
@@ -738,17 +725,14 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
                 <form onSubmit={handleForgotSubmit} className="space-y-4">
                   {/* Email Address */}
                   <div>
-                    <div className="relative">
-                      <Mail className="w-4.5 h-4.5 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="email"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="Email Address"
-                        required
-                        className="w-full pl-10.5 pr-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
-                      />
-                    </div>
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="Email Address"
+                      required
+                      className="w-full px-4 py-2.5 bg-white border border-gray-200 rounded-xl text-sm text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:ring-2 focus:ring-[#4B5F9B]/10 transition-all"
+                    />
                   </div>
 
                   {/* Send Reset Link Button */}
