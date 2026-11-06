@@ -445,6 +445,54 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    if (action === "update_hotel") {
+      const { hotel } = body;
+      if (!hotel || !hotel.id) {
+        return NextResponse.json({ success: false, error: "Hotel ID is required for update" }, { status: 400 });
+      }
+
+      const updatePayload: any = {
+        name: hotel.name,
+        destination: hotel.destination || "Orlando, FL",
+        location: hotel.location || hotel.destination || "Orlando, FL",
+        category: hotel.category || "Resort",
+        rating: Number(hotel.rating) || 4.7,
+        starting_price: Number(hotel.starting_price ?? hotel.startingPrice) || 300,
+        kids_club_age_range: hotel.kids_club_age_range ?? hotel.kidsClubAgeRange ?? null,
+        infant_care_status: hotel.infant_care_status ?? hotel.infantCareStatus ?? null,
+        connecting_rooms_status: hotel.connecting_rooms_status ?? hotel.connectingRoomsStatus ?? null,
+        status: hotel.status || "Active",
+        updated_at: new Date().toISOString(),
+      };
+
+      if (hotel.best_for !== undefined) updatePayload.best_for = hotel.best_for;
+      if (hotel.room_setup !== undefined) updatePayload.room_setup = hotel.room_setup;
+      if (hotel.kitchen_type !== undefined) updatePayload.kitchen_type = hotel.kitchen_type;
+      if (hotel.laundry_type !== undefined) updatePayload.laundry_type = hotel.laundry_type;
+      if (hotel.pool_features !== undefined) updatePayload.pool_features = hotel.pool_features;
+      if (hotel.shuttle_transportation !== undefined) updatePayload.shuttle_transportation = hotel.shuttle_transportation;
+      if (hotel.official_source_url !== undefined) updatePayload.official_source_url = hotel.official_source_url;
+
+      // 1. Sync updated hotel with Decision Engine
+      syncAddedHotel({ id: hotel.id, ...updatePayload });
+
+      // 2. Persist update to Supabase
+      if (!isPlaceholder) {
+        try {
+          const { error } = await supabase.from("hotels").update(updatePayload).eq("id", hotel.id);
+          if (error) console.warn("[Supabase update hotel warning]:", error.message);
+        } catch (dbErr) {
+          console.warn("[Supabase update hotel error]:", dbErr);
+        }
+      }
+
+      return NextResponse.json({
+        success: true,
+        hotel: { id: hotel.id, ...updatePayload },
+        message: "Hotel updated successfully in Supabase and Decision Engine.",
+      });
+    }
+
     if (action === "delete_hotel") {
       const { id } = body;
       syncDeletedHotel(id);

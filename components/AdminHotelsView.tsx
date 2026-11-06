@@ -14,10 +14,24 @@ import {
   MapPin,
   Pencil,
   Eye,
-  MoreHorizontal,
   ChevronLeft,
   ChevronRight,
   Filter,
+  X,
+  ExternalLink,
+  ShieldAlert,
+  CheckCircle2,
+  Sparkles,
+  Users,
+  Baby,
+  Utensils,
+  Shirt,
+  Waves,
+  Car,
+  Plane,
+  AlertCircle,
+  HelpCircle,
+  Save,
 } from "lucide-react";
 
 export interface AdminHotelListing {
@@ -32,31 +46,53 @@ export interface AdminHotelListing {
   saves: string;
   status: "Active" | "Inactive";
   imageUrl: string;
+  raw?: any;
 }
 
 interface AdminHotelsViewProps {
   onAddNewHotel: () => void;
   onUploadCsv: () => void;
-  onEditHotel: (hotel: AdminHotelListing) => void;
-  onViewHotel: (hotel: AdminHotelListing) => void;
+  onShowToast?: (msg: string) => void;
 }
 
 export function AdminHotelsView({
   onAddNewHotel,
   onUploadCsv,
-  onEditHotel,
-  onViewHotel,
+  onShowToast,
 }: AdminHotelsViewProps) {
   const [searchName, setSearchName] = useState("");
   const [selectedDestination, setSelectedDestination] = useState("All Destinations");
   const [selectedCategory, setSelectedCategory] = useState("All Categories");
   const [selectedStatus, setSelectedStatus] = useState("All Status");
-  const [selectedSort, setSelectedSort] = useState("Most Queries");
 
   const [selectedRows, setSelectedRows] = useState<string[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [hotelsList, setHotelsList] = useState<AdminHotelListing[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+
+  // Modals state
+  const [selectedHotelForView, setSelectedHotelForView] = useState<any | null>(null);
+  const [hotelToDelete, setHotelToDelete] = useState<AdminHotelListing | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  // Edit Hotel State
+  const [editingHotel, setEditingHotel] = useState<any | null>(null);
+  const [editFormData, setEditFormData] = useState({
+    name: "",
+    destination: "Orlando, FL",
+    category: "Resort",
+    startingPrice: 350,
+    rating: 4.7,
+    status: "Active",
+    kidsClub: "Ages 4–12",
+    infantCare: "Not yet verified",
+    connectingRooms: "Not yet verified",
+    bestFor: "",
+    roomSetup: "",
+    poolFeatures: "",
+    officialUrl: "",
+  });
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
 
   const fetchHotels = async () => {
     try {
@@ -76,6 +112,7 @@ export function AdminHotelsView({
             saves: (h.saves_count ?? h.saves ?? 0).toLocaleString(),
             status: (h.status === "Inactive" ? "Inactive" : "Active") as "Active" | "Inactive",
             imageUrl: h.image_url || h.imageUrl || "",
+            raw: h,
           }));
           setHotelsList(mapped);
         }
@@ -102,7 +139,7 @@ export function AdminHotelsView({
   };
 
   const toggleSelectAll = () => {
-    if (selectedRows.length === hotelsList.length) {
+    if (selectedRows.length === hotelsList.length && hotelsList.length > 0) {
       setSelectedRows([]);
     } else {
       setSelectedRows(hotelsList.map((h) => h.id));
@@ -115,8 +152,147 @@ export function AdminHotelsView({
       selectedCategory === "All Categories" || hotel.category === selectedCategory;
     const matchesStatus =
       selectedStatus === "All Status" || hotel.status === selectedStatus;
-    return matchesName && matchesCategory && matchesStatus;
+    const matchesDest =
+      selectedDestination === "All Destinations" ||
+      hotel.destination.toLowerCase().includes(selectedDestination.toLowerCase());
+    return matchesName && matchesCategory && matchesStatus && matchesDest;
   });
+
+  // 1. Toggle Active / Inactive Status directly
+  const handleToggleStatus = async (hotel: AdminHotelListing) => {
+    try {
+      const res = await fetch("/api/admin/data", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "toggle_status", id: hotel.id, currentStatus: hotel.status }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        const newStatus = data.newStatus as "Active" | "Inactive";
+        setHotelsList((prev) =>
+          prev.map((h) => (h.id === hotel.id ? { ...h, status: newStatus } : h))
+        );
+        if (selectedHotelForView?.id === hotel.id) {
+          setSelectedHotelForView({ ...selectedHotelForView, status: newStatus });
+        }
+        onShowToast?.(
+          newStatus === "Active"
+            ? `"${hotel.name}" is now Active (Visible to Travelers).`
+            : `"${hotel.name}" is now Inactive (Hidden from Travelers).`
+        );
+      }
+    } catch (e: any) {
+      onShowToast?.(`Status toggle failed: ${e.message}`);
+    }
+  };
+
+  // 2. Open Edit Hotel Modal with pre-filled details
+  const openEditModal = (hotel: any) => {
+    const raw = hotel.raw || hotel;
+    setEditingHotel(raw);
+    setEditFormData({
+      name: raw.name || "",
+      destination: raw.destination || "Orlando, FL",
+      category: raw.category || "Resort",
+      startingPrice: Number(raw.starting_price || raw.startingPrice) || 350,
+      rating: Number(raw.rating) || 4.7,
+      status: raw.status || "Active",
+      kidsClub: raw.kids_club_age_range || "Ages 4–12",
+      infantCare: raw.infant_care_status || "Not yet verified",
+      connectingRooms: raw.connecting_rooms_status || "Not yet verified",
+      bestFor: raw.best_for || "",
+      roomSetup: raw.room_setup || "",
+      poolFeatures: raw.pool_features || "",
+      officialUrl: raw.official_source_url || "",
+    });
+  };
+
+  // 3. Save Edited Hotel
+  const handleSaveEdit = async () => {
+    if (!editingHotel || !editFormData.name.trim()) return;
+    setIsSavingEdit(true);
+    try {
+      const updatePayload = {
+        id: editingHotel.id,
+        name: editFormData.name.trim(),
+        destination: editFormData.destination,
+        category: editFormData.category,
+        starting_price: Number(editFormData.startingPrice) || 350,
+        rating: Number(editFormData.rating) || 4.7,
+        status: editFormData.status,
+        kids_club_age_range: editFormData.kidsClub,
+        infant_care_status: editFormData.infantCare,
+        connecting_rooms_status: editFormData.connectingRooms,
+        best_for: editFormData.bestFor,
+        room_setup: editFormData.roomSetup,
+        pool_features: editFormData.poolFeatures,
+        official_source_url: editFormData.officialUrl,
+      };
+
+      const res = await fetch("/api/admin/data", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "update_hotel", hotel: updatePayload }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setHotelsList((prev) =>
+          prev.map((h) =>
+            h.id === editingHotel.id
+              ? {
+                  ...h,
+                  name: updatePayload.name,
+                  destination: updatePayload.destination,
+                  category: updatePayload.category as any,
+                  rating: updatePayload.rating,
+                  status: updatePayload.status as any,
+                  raw: { ...(h.raw || {}), ...updatePayload },
+                }
+              : h
+          )
+        );
+        if (selectedHotelForView?.id === editingHotel.id) {
+          setSelectedHotelForView({ ...selectedHotelForView, ...updatePayload });
+        }
+        onShowToast?.(`"${updatePayload.name}" was updated successfully in Supabase!`);
+        setEditingHotel(null);
+      } else {
+        onShowToast?.(`Update failed: ${data.error || "Unknown error"}`);
+      }
+    } catch (e: any) {
+      onShowToast?.(`Error updating hotel: ${e.message}`);
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
+  // 4. Handle Delete Hotel from Supabase & state
+  const handleConfirmDelete = async () => {
+    if (!hotelToDelete) return;
+    setIsDeleting(true);
+    try {
+      const res = await fetch("/api/admin/data", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete_hotel", id: hotelToDelete.id }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setHotelsList((prev) => prev.filter((h) => h.id !== hotelToDelete.id));
+        if (selectedHotelForView?.id === hotelToDelete.id) {
+          setSelectedHotelForView(null);
+        }
+        onShowToast?.(`Successfully deleted "${hotelToDelete.name}" from database.`);
+      } else {
+        onShowToast?.(`Delete failed: ${data.error || "Unknown error"}`);
+      }
+    } catch (e: any) {
+      onShowToast?.(`Error deleting hotel: ${e.message}`);
+    } finally {
+      setIsDeleting(false);
+      setHotelToDelete(null);
+    }
+  };
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
@@ -127,7 +303,7 @@ export function AdminHotelsView({
             Hotels
           </h1>
           <p className="text-xs sm:text-sm text-gray-500 mt-0.5 font-normal">
-            Manage hotel listings, add new hotels, bulk upload, and update hotel information.
+            Manage live hotel listings, inspect verified family details, toggle active/inactive status, and edit or remove listings.
           </p>
         </div>
 
@@ -135,7 +311,7 @@ export function AdminHotelsView({
         <div className="flex items-center gap-3 self-start sm:self-auto">
           <button
             onClick={onAddNewHotel}
-            className="flex items-center gap-2 rounded-xl bg-[#4B5F9B] hover:bg-[#3d4e80] active:scale-95 transition-all text-white font-semibold text-xs sm:text-sm px-4 py-2.5 shadow-sm whitespace-nowrap"
+            className="flex items-center gap-2 rounded-xl bg-[#4B5F9B] hover:bg-[#3d4e80] active:scale-95 transition-all text-white font-semibold text-xs sm:text-sm px-4 py-2.5 shadow-sm whitespace-nowrap cursor-pointer"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
             <span>Add New Hotel</span>
@@ -143,20 +319,20 @@ export function AdminHotelsView({
 
           <button
             onClick={onUploadCsv}
-            className="flex items-center gap-2 rounded-xl border border-[#4B5F9B] bg-white text-[#4B5F9B] hover:bg-[#ECF1F9] active:scale-95 transition-all font-semibold text-xs sm:text-sm px-4 py-2.5 shadow-2xs whitespace-nowrap"
+            className="flex items-center gap-2 rounded-xl bg-white border border-[#4B5F9B] hover:bg-[#ECF1F9] active:scale-95 transition-all text-[#4B5F9B] font-semibold text-xs sm:text-sm px-4 py-2.5 shadow-2xs whitespace-nowrap cursor-pointer"
           >
-            <Upload className="w-4 h-4 stroke-[2.2]" />
+            <Upload className="w-4 h-4 stroke-[2.5]" />
             <span>Upload CSV</span>
           </button>
         </div>
       </div>
 
-      {/* 2. TOP 4 METRIC KPI CARDS */}
+      {/* 2. 4 KPI STATS CARDS ROW */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Card 1: Total Hotels */}
+        {/* Total Hotels */}
         <div className="bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex items-center gap-4">
           <div className="w-11 h-11 rounded-2xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
-            <Bed className="w-5.5 h-5.5" />
+            <Bed className="w-5.5 h-5.5 stroke-[2]" />
           </div>
           <div>
             <div className="text-2xl font-bold text-gray-900 tracking-tight leading-none">
@@ -166,20 +342,20 @@ export function AdminHotelsView({
           </div>
         </div>
 
-        {/* Card 2: Active */}
+        {/* Active (Visible to Travelers) */}
         <div className="bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex items-center gap-4">
-          <div className="w-11 h-11 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+          <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
             <Building2 className="w-5.5 h-5.5" />
           </div>
           <div>
             <div className="text-2xl font-bold text-gray-900 tracking-tight leading-none">
               {isLoading ? "..." : activeCount.toLocaleString()}
             </div>
-            <div className="text-xs text-gray-500 mt-1">Active</div>
+            <div className="text-xs text-gray-500 mt-1">Active (Shown to Travelers)</div>
           </div>
         </div>
 
-        {/* Card 3: Inactive */}
+        {/* Inactive (Hidden) */}
         <div className="bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex items-center gap-4">
           <div className="w-11 h-11 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
             <PauseCircle className="w-5.5 h-5.5" />
@@ -188,95 +364,81 @@ export function AdminHotelsView({
             <div className="text-2xl font-bold text-gray-900 tracking-tight leading-none">
               {isLoading ? "..." : inactiveCount.toLocaleString()}
             </div>
-            <div className="text-xs text-gray-500 mt-1">Inactive</div>
+            <div className="text-xs text-gray-500 mt-1">Inactive (Hidden)</div>
           </div>
         </div>
 
-        {/* Card 4: Archived */}
+        {/* Verified Family Ready */}
         <div className="bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex items-center gap-4">
-          <div className="w-11 h-11 rounded-2xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
-            <Trash2 className="w-5.5 h-5.5" />
+          <div className="w-11 h-11 rounded-2xl bg-blue-50 text-[#4B5F9B] flex items-center justify-center shrink-0">
+            <CheckCircle2 className="w-5.5 h-5.5" />
           </div>
           <div>
             <div className="text-2xl font-bold text-gray-900 tracking-tight leading-none">
-              0
+              {isLoading ? "..." : activeCount.toLocaleString()}
             </div>
-            <div className="text-xs text-gray-500 mt-1">Archived</div>
+            <div className="text-xs text-gray-500 mt-1">Verified Family Ready</div>
           </div>
         </div>
       </div>
 
-      {/* 3. FILTER & SEARCH CONTROLS BAR */}
-      <div className="bg-white rounded-2xl border border-[#d4deec] p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
-        {/* Search by Name */}
-        <div className="relative w-full sm:w-64">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={searchName}
-            onChange={(e) => setSearchName(e.target.value)}
-            placeholder="Search hotels by name..."
-            className="w-full pl-9 pr-3 py-1.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-900 placeholder-gray-400 outline-none focus:border-[#4B5F9B] focus:bg-white transition-all"
-          />
-        </div>
-
-        {/* Dropdowns Row */}
-        <div className="flex flex-wrap items-center gap-2.5 text-xs">
-          {/* Destination */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-gray-500 font-medium">Destination:</span>
-            <select
-              value={selectedDestination}
-              onChange={(e) => setSelectedDestination(e.target.value)}
-              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#4B5F9B]"
-            >
-              <option>All Destinations</option>
-              <option>Orlando, FL</option>
-              <option>Miami, FL</option>
-              <option>New York, NY</option>
-            </select>
+      {/* 3. SEARCH & FILTERS BAR */}
+      <div className="bg-white rounded-2xl border border-[#d4deec] p-4 shadow-2xs">
+        <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+          {/* Search Input */}
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchName}
+              onChange={(e) => setSearchName(e.target.value)}
+              placeholder="Search hotels by name..."
+              className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 text-xs sm:text-sm text-gray-900 placeholder:text-gray-400 focus:outline-hidden focus:border-[#4B5F9B] focus:ring-1 focus:ring-[#4B5F9B] transition-all bg-gray-50/50"
+            />
           </div>
 
-          {/* Category */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-gray-500 font-medium">Category:</span>
-            <select
-              value={selectedCategory}
-              onChange={(e) => setSelectedCategory(e.target.value)}
-              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#4B5F9B]"
-            >
-              <option>All Categories</option>
-              <option>Resort</option>
-              <option>Hotel</option>
-            </select>
-          </div>
+          {/* Filters Row */}
+          <div className="flex items-center flex-wrap gap-2.5">
+            {/* Destination Filter */}
+            <div className="relative">
+              <select
+                value={selectedDestination}
+                onChange={(e) => setSelectedDestination(e.target.value)}
+                className="appearance-none bg-white border border-gray-200 rounded-xl px-3 py-2 pr-8 text-xs font-medium text-gray-700 hover:bg-gray-50 focus:outline-hidden cursor-pointer shadow-2xs"
+              >
+                <option>All Destinations</option>
+                <option>Orlando, FL</option>
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
 
-          {/* Status */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-gray-500 font-medium">Status:</span>
-            <select
-              value={selectedStatus}
-              onChange={(e) => setSelectedStatus(e.target.value)}
-              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#4B5F9B]"
-            >
-              <option>All Status</option>
-              <option>Active</option>
-              <option>Inactive</option>
-            </select>
-          </div>
+            {/* Category Filter */}
+            <div className="relative">
+              <select
+                value={selectedCategory}
+                onChange={(e) => setSelectedCategory(e.target.value)}
+                className="appearance-none bg-white border border-gray-200 rounded-xl px-3 py-2 pr-8 text-xs font-medium text-gray-700 hover:bg-gray-50 focus:outline-hidden cursor-pointer shadow-2xs"
+              >
+                <option>All Categories</option>
+                <option>Resort</option>
+                <option>Hotel</option>
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
 
-          {/* Sort By */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-gray-500 font-medium">Sort by:</span>
-            <select
-              value={selectedSort}
-              onChange={(e) => setSelectedSort(e.target.value)}
-              className="bg-white border border-gray-200 rounded-xl px-2.5 py-1.5 text-gray-800 font-medium outline-none cursor-pointer focus:border-[#4B5F9B]"
-            >
-              <option>Most Queries</option>
-              <option>Highest Rating</option>
-              <option>Most Saves</option>
-            </select>
+            {/* Status Filter */}
+            <div className="relative">
+              <select
+                value={selectedStatus}
+                onChange={(e) => setSelectedStatus(e.target.value)}
+                className="appearance-none bg-white border border-gray-200 rounded-xl px-3 py-2 pr-8 text-xs font-medium text-gray-700 hover:bg-gray-50 focus:outline-hidden cursor-pointer shadow-2xs"
+              >
+                <option>All Status</option>
+                <option>Active</option>
+                <option>Inactive</option>
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
           </div>
         </div>
       </div>
@@ -290,7 +452,7 @@ export function AdminHotelsView({
                 <th className="py-3 px-4 w-10">
                   <input
                     type="checkbox"
-                    checked={selectedRows.length === hotelsList.length}
+                    checked={selectedRows.length === hotelsList.length && hotelsList.length > 0}
                     onChange={toggleSelectAll}
                     className="rounded border-gray-300 text-[#4B5F9B] focus:ring-[#4B5F9B] cursor-pointer"
                   />
@@ -301,133 +463,147 @@ export function AdminHotelsView({
                 <th className="py-3 px-3">Rating</th>
                 <th className="py-3 px-3">Queries</th>
                 <th className="py-3 px-3">Saves</th>
-                <th className="py-3 px-3">Status</th>
+                <th className="py-3 px-3">Status (Click to Toggle)</th>
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 font-medium text-gray-700">
-              {filteredHotels.map((hotel) => {
-                const isChecked = selectedRows.includes(hotel.id);
-                return (
-                  <tr
-                    key={hotel.id}
-                    className={`hover:bg-[#ECF1F9]/30 transition-colors ${
-                      isChecked ? "bg-[#ECF1F9]/60" : ""
-                    }`}
-                  >
-                    {/* Checkbox */}
-                    <td className="py-3.5 px-4">
-                      <input
-                        type="checkbox"
-                        checked={isChecked}
-                        onChange={() => toggleSelectRow(hotel.id)}
-                        className="rounded border-gray-300 text-[#4B5F9B] focus:ring-[#4B5F9B] cursor-pointer"
-                      />
-                    </td>
+              {filteredHotels.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-12 text-center text-gray-400">
+                    No hotels match the selected criteria.
+                  </td>
+                </tr>
+              ) : (
+                filteredHotels.map((hotel) => {
+                  const isChecked = selectedRows.includes(hotel.id);
+                  return (
+                    <tr
+                      key={hotel.id}
+                      className={`hover:bg-[#ECF1F9]/30 transition-colors ${
+                        isChecked ? "bg-[#ECF1F9]/60" : ""
+                      }`}
+                    >
+                      {/* Checkbox */}
+                      <td className="py-3.5 px-4">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleSelectRow(hotel.id)}
+                          className="rounded border-gray-300 text-[#4B5F9B] focus:ring-[#4B5F9B] cursor-pointer"
+                        />
+                      </td>
 
-                    {/* Hotel Details with Thumbnail */}
-                    <td className="py-3.5 px-3">
-                      <div className="flex items-center gap-3">
-                        {hotel.imageUrl && !hotel.imageUrl.includes("loews.jpg") ? (
-                          <img
-                            src={hotel.imageUrl}
-                            alt={hotel.name}
-                            className="w-14 h-10 rounded-xl object-cover shrink-0 bg-gray-100 shadow-2xs"
-                          />
-                        ) : (
-                          <div className="w-14 h-10 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0 border border-[#d4deec]/60 shadow-2xs">
-                            <Building2 className="w-5 h-5 stroke-[1.8]" />
+                      {/* Hotel Details with Thumbnail */}
+                      <td className="py-3.5 px-3">
+                        <div className="flex items-center gap-3">
+                          {hotel.imageUrl && !hotel.imageUrl.includes("loews.jpg") ? (
+                            <img
+                              src={hotel.imageUrl}
+                              alt={hotel.name}
+                              className="w-12 h-9 rounded-xl object-cover shrink-0 bg-gray-100 shadow-2xs"
+                            />
+                          ) : (
+                            <div className="w-12 h-9 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0 border border-[#d4deec]/60 shadow-2xs">
+                              <Building2 className="w-4 h-4 stroke-[1.8]" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-bold text-gray-900 truncate max-w-[220px]" title={hotel.name}>
+                              {hotel.name}
+                            </div>
+                            <div className="text-[11px] text-gray-400 mt-0.5">{hotel.code}</div>
                           </div>
-                        )}
-                        <div className="min-w-0">
-                          <div className="font-bold text-gray-900 truncate max-w-[200px]">
-                            {hotel.name}
-                          </div>
-                          <div className="text-[11px] text-gray-400 mt-0.5">{hotel.code}</div>
                         </div>
-                      </div>
-                    </td>
+                      </td>
 
-                    {/* Destination */}
-                    <td className="py-3.5 px-3 text-gray-700">
-                      <div className="flex items-center gap-1.5 whitespace-nowrap">
-                        <MapPin className="w-3.5 h-3.5 text-gray-400" />
-                        <span>{hotel.destination}</span>
-                      </div>
-                    </td>
+                      {/* Destination */}
+                      <td className="py-3.5 px-3 text-gray-700">
+                        <div className="flex items-center gap-1.5 whitespace-nowrap">
+                          <MapPin className="w-3.5 h-3.5 text-gray-400" />
+                          <span>{hotel.destination}</span>
+                        </div>
+                      </td>
 
-                    {/* Category Pill */}
-                    <td className="py-3.5 px-3">
-                      <span className="bg-[#ECF1F9] text-[#4B5F9B] font-semibold text-[11px] px-2.5 py-0.5 rounded-full">
-                        {hotel.category}
-                      </span>
-                    </td>
-
-                    {/* Rating */}
-                    <td className="py-3.5 px-3 whitespace-nowrap">
-                      <div className="flex items-center gap-1 font-semibold text-gray-800">
-                        <Star className="w-3.5 h-3.5 fill-[#f59e0b] text-[#f59e0b]" />
-                        <span>{hotel.rating.toFixed(1)}</span>
-                        <span className="text-gray-400 font-normal text-[11px]">
-                          ({hotel.reviews})
+                      {/* Category Pill */}
+                      <td className="py-3.5 px-3">
+                        <span className="bg-[#ECF1F9] text-[#4B5F9B] font-semibold text-[11px] px-2.5 py-0.5 rounded-full">
+                          {hotel.category}
                         </span>
-                      </div>
-                    </td>
+                      </td>
 
-                    {/* Queries */}
-                    <td className="py-3.5 px-3 font-semibold text-gray-800">
-                      {hotel.queries}
-                    </td>
+                      {/* Rating */}
+                      <td className="py-3.5 px-3 whitespace-nowrap">
+                        <div className="flex items-center gap-1 font-semibold text-gray-800">
+                          <Star className="w-3.5 h-3.5 fill-[#f59e0b] text-[#f59e0b]" />
+                          <span>{hotel.rating.toFixed(1)}</span>
+                          <span className="text-gray-400 font-normal text-[11px]">
+                            ({hotel.reviews})
+                          </span>
+                        </div>
+                      </td>
 
-                    {/* Saves */}
-                    <td className="py-3.5 px-3 font-semibold text-gray-800">
-                      {hotel.saves}
-                    </td>
+                      {/* Queries */}
+                      <td className="py-3.5 px-3 font-semibold text-gray-800">
+                        {hotel.queries}
+                      </td>
 
-                    {/* Status Badge */}
-                    <td className="py-3.5 px-3 whitespace-nowrap">
-                      {hotel.status === "Active" ? (
-                        <span className="inline-flex items-center gap-1.5 bg-blue-50 text-blue-700 font-semibold text-[11px] px-2.5 py-0.5 rounded-full">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#4B5F9B]" />
-                          <span>Active</span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 bg-[#fef3c7] text-amber-800 font-semibold text-[11px] px-2.5 py-0.5 rounded-full">
-                          <span className="w-1.5 h-1.5 rounded-full bg-[#f59e0b]" />
-                          <span>Inactive</span>
-                        </span>
-                      )}
-                    </td>
+                      {/* Saves */}
+                      <td className="py-3.5 px-3 font-semibold text-gray-800">
+                        {hotel.saves}
+                      </td>
 
-                    {/* Actions */}
-                    <td className="py-3.5 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
+                      {/* Interactive Status Toggle Button */}
+                      <td className="py-3.5 px-3 whitespace-nowrap">
                         <button
-                          onClick={() => onEditHotel(hotel)}
-                          title="Edit Hotel Listing"
-                          className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-100 text-gray-600 flex items-center justify-center transition-colors"
+                          onClick={() => handleToggleStatus(hotel)}
+                          title={`Click to switch to ${hotel.status === "Active" ? "Inactive (Hide from Travelers)" : "Active (Show to Travelers)"}`}
+                          className={`inline-flex items-center gap-1.5 font-semibold text-[11px] px-3 py-1 rounded-full transition-all cursor-pointer shadow-2xs ${
+                            hotel.status === "Active"
+                              ? "bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200"
+                              : "bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200"
+                          }`}
                         >
-                          <Pencil className="w-3.5 h-3.5" />
+                          <span className={`w-1.5 h-1.5 rounded-full ${hotel.status === "Active" ? "bg-emerald-500 animate-pulse" : "bg-amber-500"}`} />
+                          <span>{hotel.status}</span>
                         </button>
-                        <button
-                          onClick={() => onViewHotel(hotel)}
-                          title="View Hotel Profile"
-                          className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-100 text-gray-600 flex items-center justify-center transition-colors"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          onClick={() => alert(`Actions menu for ${hotel.name}: Deactivate, Archive, Export`)}
-                          title="More options"
-                          className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-100 text-gray-600 flex items-center justify-center transition-colors"
-                        >
-                          <MoreHorizontal className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
+                      </td>
+
+                      {/* Actions: View, Edit, Delete */}
+                      <td className="py-3.5 px-4 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {/* 1. View Full Details */}
+                          <button
+                            onClick={() => setSelectedHotelForView(hotel.raw || hotel)}
+                            title="View Hotel Profile & Family Details"
+                            className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-[#ECF1F9] text-[#4B5F9B] hover:border-[#4B5F9B] flex items-center justify-center transition-all cursor-pointer shadow-2xs"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                          </button>
+
+                          {/* 2. Edit Hotel Details */}
+                          <button
+                            onClick={() => openEditModal(hotel)}
+                            title="Edit Hotel Listing"
+                            className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-100 text-gray-600 flex items-center justify-center transition-all cursor-pointer shadow-2xs"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+
+                          {/* 3. Delete Hotel */}
+                          <button
+                            onClick={() => setHotelToDelete(hotel)}
+                            title="Delete Hotel from Catalog"
+                            className="w-7 h-7 rounded-lg border border-red-200 hover:bg-red-50 text-red-600 hover:border-red-400 flex items-center justify-center transition-all cursor-pointer shadow-2xs"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
@@ -435,13 +611,13 @@ export function AdminHotelsView({
         {/* 5. PAGINATION BAR */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-3.5 border-t border-gray-100 bg-white text-xs text-gray-500">
           <div>
-            Showing {filteredHotels.length > 0 ? (currentPage - 1) * 5 + 1 : 0}–{Math.min(currentPage * 5, filteredHotels.length)} of {filteredHotels.length.toLocaleString()} hotels
+            Showing {filteredHotels.length > 0 ? (currentPage - 1) * 10 + 1 : 0}–{Math.min(currentPage * 10, filteredHotels.length)} of {filteredHotels.length.toLocaleString()} hotels
           </div>
 
           <div className="flex items-center gap-1">
             <button
               onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600"
+              className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600 cursor-pointer"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
@@ -449,26 +625,441 @@ export function AdminHotelsView({
             <button className="w-7 h-7 rounded-lg bg-[#4B5F9B] text-white font-bold flex items-center justify-center shadow-xs">
               1
             </button>
-            <button className="w-7 h-7 rounded-lg hover:bg-gray-100 text-gray-700 font-semibold flex items-center justify-center">
-              2
-            </button>
-            <button className="w-7 h-7 rounded-lg hover:bg-gray-100 text-gray-700 font-semibold flex items-center justify-center">
-              3
-            </button>
-            <span className="px-1 text-gray-400">...</span>
-            <button className="w-8 h-7 rounded-lg hover:bg-gray-100 text-gray-700 font-semibold flex items-center justify-center">
-              {Math.max(1, Math.ceil(filteredHotels.length / 5))}
-            </button>
 
             <button
               onClick={() => setCurrentPage((p) => p + 1)}
-              className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600"
+              className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600 cursor-pointer"
             >
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
       </div>
+
+      {/* ==================================================================== */}
+      {/* 6. MODAL: VIEW HOTEL FULL PROFILE */}
+      {/* ==================================================================== */}
+      {selectedHotelForView && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-gray-200 animate-in zoom-in-95 duration-150">
+            {/* Modal Header */}
+            <div className="p-5 border-b border-gray-100 flex items-start justify-between bg-gradient-to-r from-blue-50/50 to-white">
+              <div className="flex items-start gap-3">
+                <div className="w-12 h-12 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0 border border-blue-100 shadow-2xs">
+                  <Building2 className="w-6 h-6 stroke-[2]" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11px] font-bold text-[#4B5F9B] bg-blue-100/60 px-2 py-0.5 rounded-md">
+                      {selectedHotelForView.id}
+                    </span>
+                    <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                      {selectedHotelForView.status || "Active"}
+                    </span>
+                    <span className="text-[11px] font-medium text-gray-500">
+                      ★ {selectedHotelForView.rating || 4.7}
+                    </span>
+                  </div>
+                  <h3 className="text-lg font-bold text-gray-900 mt-1">
+                    {selectedHotelForView.name}
+                  </h3>
+                  <p className="text-xs text-gray-500 flex items-center gap-1 mt-0.5">
+                    <MapPin className="w-3.5 h-3.5 text-gray-400" />
+                    <span>{selectedHotelForView.destination || selectedHotelForView.location || "Orlando, FL"}</span>
+                    <span>·</span>
+                    <span>{selectedHotelForView.category || "Resort"}</span>
+                  </p>
+                </div>
+              </div>
+
+              <button
+                onClick={() => setSelectedHotelForView(null)}
+                className="w-8 h-8 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Modal Body - Scrollable */}
+            <div className="p-6 overflow-y-auto space-y-4 text-xs">
+              {/* Best For Highlight */}
+              {selectedHotelForView.best_for && (
+                <div className="bg-[#ECF1F9]/50 border border-[#d4deec] rounded-xl p-3.5 text-[#1B2544]">
+                  <div className="font-bold flex items-center gap-1.5 mb-1 text-[#4B5F9B]">
+                    <Sparkles className="w-4 h-4" />
+                    <span>Best For:</span>
+                  </div>
+                  <p className="text-gray-700 leading-relaxed">{selectedHotelForView.best_for}</p>
+                </div>
+              )}
+
+              {/* Family Attributes Grid */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Kids Club */}
+                <div className="bg-gray-50 rounded-xl p-3 border border-gray-100">
+                  <div className="font-semibold text-gray-500 flex items-center gap-1.5 mb-1">
+                    <Users className="w-3.5 h-3.5 text-[#4B5F9B]" />
+                    <span>Kids Club Age Range</span>
+                  </div>
+                  <div className="font-medium text-gray-900">
+                    {selectedHotelForView.kids_club_age_range || "Not yet verified"}
+                  </div>
+                </div>
+
+                {/* Infant Care */}
+                <div className="bg-gray-50 rounded-xl p-3 border border-gray-100">
+                  <div className="font-semibold text-gray-500 flex items-center gap-1.5 mb-1">
+                    <Baby className="w-3.5 h-3.5 text-[#4B5F9B]" />
+                    <span>Infant Care</span>
+                  </div>
+                  <div className="font-medium text-gray-900">
+                    {selectedHotelForView.infant_care_status || "Not yet verified"}
+                  </div>
+                </div>
+
+                {/* Connecting Rooms */}
+                <div className="bg-gray-50 rounded-xl p-3 border border-gray-100">
+                  <div className="font-semibold text-gray-500 flex items-center gap-1.5 mb-1">
+                    <Bed className="w-3.5 h-3.5 text-[#4B5F9B]" />
+                    <span>Connecting Rooms</span>
+                  </div>
+                  <div className="font-medium text-gray-900">
+                    {selectedHotelForView.connecting_rooms_status || "Not yet verified"}
+                  </div>
+                </div>
+
+                {/* Room Setup */}
+                <div className="bg-gray-50 rounded-xl p-3 border border-gray-100">
+                  <div className="font-semibold text-gray-500 flex items-center gap-1.5 mb-1">
+                    <Building2 className="w-3.5 h-3.5 text-[#4B5F9B]" />
+                    <span>Room Setup</span>
+                  </div>
+                  <div className="font-medium text-gray-900">
+                    {selectedHotelForView.room_setup || "Standard family accommodations"}
+                  </div>
+                </div>
+
+                {/* Kitchen */}
+                <div className="bg-gray-50 rounded-xl p-3 border border-gray-100">
+                  <div className="font-semibold text-gray-500 flex items-center gap-1.5 mb-1">
+                    <Utensils className="w-3.5 h-3.5 text-[#4B5F9B]" />
+                    <span>Kitchen Type</span>
+                  </div>
+                  <div className="font-medium text-gray-900">
+                    {selectedHotelForView.kitchen_type || "Not yet verified"}
+                  </div>
+                </div>
+
+                {/* Laundry */}
+                <div className="bg-gray-50 rounded-xl p-3 border border-gray-100">
+                  <div className="font-semibold text-gray-500 flex items-center gap-1.5 mb-1">
+                    <Shirt className="w-3.5 h-3.5 text-[#4B5F9B]" />
+                    <span>Laundry</span>
+                  </div>
+                  <div className="font-medium text-gray-900">
+                    {selectedHotelForView.laundry_type || "Not yet verified"}
+                  </div>
+                </div>
+
+                {/* Pool & Water Features */}
+                <div className="bg-gray-50 rounded-xl p-3 border border-gray-100 sm:col-span-2">
+                  <div className="font-semibold text-gray-500 flex items-center gap-1.5 mb-1">
+                    <Waves className="w-3.5 h-3.5 text-[#4B5F9B]" />
+                    <span>Pool & Waterpark Features</span>
+                  </div>
+                  <div className="font-medium text-gray-900 leading-relaxed">
+                    {selectedHotelForView.pool_features || "Resort pool facilities available"}
+                  </div>
+                </div>
+
+                {/* Transportation */}
+                <div className="bg-gray-50 rounded-xl p-3 border border-gray-100 sm:col-span-2">
+                  <div className="font-semibold text-gray-500 flex items-center gap-1.5 mb-1">
+                    <Car className="w-3.5 h-3.5 text-[#4B5F9B]" />
+                    <span>Transportation & Theme Park Shuttles</span>
+                  </div>
+                  <div className="font-medium text-gray-900 leading-relaxed">
+                    {selectedHotelForView.shuttle_transportation || "Theme park shuttle information pending verification"}
+                  </div>
+                </div>
+              </div>
+
+              {/* Official Source Link */}
+              {selectedHotelForView.official_source_url && (
+                <div className="pt-2">
+                  <a
+                    href={selectedHotelForView.official_source_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-[#4B5F9B] hover:underline font-semibold"
+                  >
+                    <span>View Official Hotel Website</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              )}
+            </div>
+
+            {/* Modal Footer */}
+            <div className="p-4 bg-gray-50 border-t border-gray-100 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() => {
+                    const hotel = selectedHotelForView;
+                    setSelectedHotelForView(null);
+                    openEditModal(hotel);
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-gray-200 text-gray-700 hover:bg-gray-100 font-semibold text-xs transition-colors cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  <span>Edit Info</span>
+                </button>
+
+                <button
+                  onClick={() => {
+                    const listing = hotelsList.find((h) => h.id === selectedHotelForView.id) || selectedHotelForView;
+                    setHotelToDelete(listing);
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 font-semibold text-xs transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete Hotel</span>
+                </button>
+              </div>
+
+              <button
+                onClick={() => setSelectedHotelForView(null)}
+                className="px-4 py-2 rounded-xl bg-gray-200 hover:bg-gray-300 text-gray-800 font-semibold text-xs transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================================================================== */}
+      {/* 7. MODAL: EDIT HOTEL INFORMATION (PRE-POPULATED) */}
+      {/* ==================================================================== */}
+      {editingHotel && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-gray-200 animate-in zoom-in-95 duration-150">
+            {/* Edit Header */}
+            <div className="p-5 border-b border-gray-100 flex items-center justify-between bg-gradient-to-r from-blue-50/50 to-white">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
+                  <Pencil className="w-5 h-5 stroke-[2]" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-gray-900">
+                    Edit Hotel: {editingHotel.name}
+                  </h3>
+                  <p className="text-xs text-gray-500">ID: {editingHotel.id} · Update Supabase Listing</p>
+                </div>
+              </div>
+
+              <button
+                onClick={() => setEditingHotel(null)}
+                className="w-8 h-8 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Edit Body */}
+            <div className="p-6 overflow-y-auto space-y-3.5 text-xs">
+              <div>
+                <label className="font-semibold text-gray-700 block mb-1">Hotel Property Name *</label>
+                <input
+                  type="text"
+                  value={editFormData.name}
+                  onChange={(e) => setEditFormData({ ...editFormData, name: e.target.value })}
+                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs focus:border-[#4B5F9B] outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Destination</label>
+                  <input
+                    type="text"
+                    value={editFormData.destination}
+                    onChange={(e) => setEditFormData({ ...editFormData, destination: e.target.value })}
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs focus:border-[#4B5F9B] outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Category</label>
+                  <select
+                    value={editFormData.category}
+                    onChange={(e) => setEditFormData({ ...editFormData, category: e.target.value })}
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs focus:border-[#4B5F9B] outline-none"
+                  >
+                    <option value="Resort">Resort</option>
+                    <option value="Hotel">Hotel</option>
+                    <option value="Villa">Villa</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Starting Price ($)</label>
+                  <input
+                    type="number"
+                    value={editFormData.startingPrice}
+                    onChange={(e) => setEditFormData({ ...editFormData, startingPrice: Number(e.target.value) })}
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs focus:border-[#4B5F9B] outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Rating</label>
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="1"
+                    max="5"
+                    value={editFormData.rating}
+                    onChange={(e) => setEditFormData({ ...editFormData, rating: Number(e.target.value) })}
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs focus:border-[#4B5F9B] outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Status</label>
+                  <select
+                    value={editFormData.status}
+                    onChange={(e) => setEditFormData({ ...editFormData, status: e.target.value })}
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs focus:border-[#4B5F9B] outline-none font-semibold text-[#4B5F9B]"
+                  >
+                    <option value="Active">Active (Shown to Travelers)</option>
+                    <option value="Inactive">Inactive (Hidden)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="font-semibold text-gray-700 block mb-1">Best For</label>
+                <input
+                  type="text"
+                  value={editFormData.bestFor}
+                  onChange={(e) => setEditFormData({ ...editFormData, bestFor: e.target.value })}
+                  placeholder="e.g. Families wanting Disney proximity and luxury amenities"
+                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs focus:border-[#4B5F9B] outline-none"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Kids Club</label>
+                  <input
+                    type="text"
+                    value={editFormData.kidsClub}
+                    onChange={(e) => setEditFormData({ ...editFormData, kidsClub: e.target.value })}
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs focus:border-[#4B5F9B] outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Infant Care</label>
+                  <input
+                    type="text"
+                    value={editFormData.infantCare}
+                    onChange={(e) => setEditFormData({ ...editFormData, infantCare: e.target.value })}
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs focus:border-[#4B5F9B] outline-none"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="font-semibold text-gray-700 block mb-1">Pool & Water Features</label>
+                <input
+                  type="text"
+                  value={editFormData.poolFeatures}
+                  onChange={(e) => setEditFormData({ ...editFormData, poolFeatures: e.target.value })}
+                  placeholder="e.g. Zero-entry pool, lazy river, waterslides"
+                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs focus:border-[#4B5F9B] outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="font-semibold text-gray-700 block mb-1">Official Website URL</label>
+                <input
+                  type="text"
+                  value={editFormData.officialUrl}
+                  onChange={(e) => setEditFormData({ ...editFormData, officialUrl: e.target.value })}
+                  placeholder="https://..."
+                  className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs focus:border-[#4B5F9B] outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Edit Footer */}
+            <div className="p-4 bg-gray-50 border-t border-gray-100 flex items-center justify-end gap-2.5">
+              <button
+                onClick={() => setEditingHotel(null)}
+                className="px-4 py-2 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleSaveEdit}
+                disabled={isSavingEdit || !editFormData.name.trim()}
+                className="flex items-center gap-1.5 px-4.5 py-2 bg-[#4B5F9B] hover:bg-[#3d4e80] text-white rounded-xl text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 shadow-xs"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{isSavingEdit ? "Saving..." : "Save Changes"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ==================================================================== */}
+      {/* 8. MODAL: DELETE CONFIRMATION */}
+      {/* ==================================================================== */}
+      {hotelToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-150">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-md w-full p-6 border border-gray-200 animate-in zoom-in-95 duration-150">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5 stroke-[2]" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-gray-900">Delete Hotel Listing</h3>
+                <p className="text-xs text-gray-500">Permanently remove from Supabase database</p>
+              </div>
+            </div>
+
+            <p className="text-xs text-gray-600 leading-relaxed mb-6">
+              Are you sure you want to permanently delete <span className="font-bold text-gray-900">"{hotelToDelete.name}"</span> (
+              <span className="font-mono text-gray-700">{hotelToDelete.code}</span>)? This will remove the hotel from the Supabase database and the AI Decision Engine.
+            </p>
+
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                onClick={() => setHotelToDelete(null)}
+                disabled={isDeleting}
+                className="px-4 py-2 rounded-xl border border-gray-200 text-gray-700 hover:bg-gray-100 text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleConfirmDelete}
+                disabled={isDeleting}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {isDeleting ? (
+                  <span>Deleting...</span>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Permanently</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

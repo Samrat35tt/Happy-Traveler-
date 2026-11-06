@@ -231,13 +231,7 @@ export default function AdminPortalPage() {
             <AdminHotelsView
               onAddNewHotel={() => setIsAddHotelModalOpen(true)}
               onUploadCsv={() => setIsCsvModalOpen(true)}
-              onEditHotel={(hotel) => {
-                showToast(`Opening editor for ${hotel.name}`);
-                setIsAddHotelModalOpen(true);
-              }}
-              onViewHotel={(hotel) => {
-                showToast(`Viewing live public listing for ${hotel.name}`);
-              }}
+              onShowToast={showToast}
             />
           )}
 
