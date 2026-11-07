@@ -95,10 +95,16 @@ export interface HotelEvaluationDetail {
   laundryEvaluation?: AttributeEvaluationResult<LaundryClassification>;
   cribStatus?: RequirementStatus;
   cribNotes?: string;
+  packAndPlayStatus?: RequirementStatus;
+  packAndPlayNotes?: string;
   infantCareStatus?: RequirementStatus;
   infantCareNotes?: string;
   babysittingStatus?: RequirementStatus;
   babysittingNotes?: string;
+  bottleWarmingStatus?: RequirementStatus;
+  bottleWarmingNotes?: string;
+  babyFoodPrepStatus?: RequirementStatus;
+  babyFoodPrepNotes?: string;
   elevatorStatus?: RequirementStatus;
   elevatorNotes?: string;
   stepFreeStatus?: RequirementStatus;
@@ -111,6 +117,10 @@ export interface HotelEvaluationDetail {
   wheelchairRoutesNotes?: string;
   connectingRoomsStatus?: RequirementStatus;
   connectingRoomsNotes?: string;
+  airportCarSeatStatus?: RequirementStatus;
+  airportCarSeatNotes?: string;
+  dietaryAllergyStatus?: RequirementStatus;
+  dietaryAllergyNotes?: string;
   kidsClubStatus?: RequirementStatus;
   kidsClubNotes?: string;
   budgetStatus?: RequirementStatus;
@@ -153,6 +163,10 @@ export interface ParsedTripIntent {
   requiresBottleWarming?: boolean;
   requiresBabyFoodPrep?: boolean;
   requiresConnectingRooms: boolean;
+  requiresGuaranteedConnectingRooms?: boolean;
+  requiresCarSeat?: boolean;
+  requiresAllergyDining?: boolean;
+  hasMandatoryBudget?: boolean;
   requiresKitchen?: boolean;
   requiresKitchenetteOrFull?: boolean;
   requiresFullKitchenOnly?: boolean;
@@ -166,6 +180,7 @@ export interface ParsedTripIntent {
   requiresSharedGuestLaundry?: boolean;
   requiresLaundryService?: boolean;
   hasTeens?: boolean;
+  requiresKidsClub?: boolean;
   requiresShuttle?: boolean;
   requiresElevator?: boolean;
   requiresElevatorAccess?: boolean;

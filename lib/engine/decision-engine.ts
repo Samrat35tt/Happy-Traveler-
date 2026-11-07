@@ -2,6 +2,7 @@ import { ParsedTripIntent, RecommendedHotel, EngineDecisionResult, UserFamilyCon
 import { parseUserIntentWithOpenAI, openaiClient } from './openai';
 import { evaluateHotelRAG } from './rag-engine';
 import { mergeConversationalContext } from './context-manager';
+import { validateGeneratedResponse, validateHotelCardData } from './hotel-validator';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 
 function getSupabaseClient() {
@@ -36,13 +37,83 @@ export async function runHappyTravelerEngine(
   // 2. Fetch candidates from Supabase DB (dynamically queries active hotels; falls back to all active Supabase records)
   const hotelList = await fetchHotelsFromDatabase(parsedIntent);
 
-  // 3. Match and Rank against Family Requirements via Hybrid RAG
-  const recommendedHotels = rankHotelsForFamily(hotelList, parsedIntent);
+  // 3. FIX 1: Deterministic Hotel Eligibility Validation
+  // Evaluate every mandatory requirement separately for each hotel BEFORE hotel ranking or AI response generation.
+  // Assign PASS, FAIL, UNKNOWN, CONFLICT.
+  // Only PASS qualifies. A hotel is eligible ONLY when every mandatory requirement has PASS.
+  // Never convert UNKNOWN or CONFLICT into PASS.
+  const evaluatedHotels: RecommendedHotel[] = hotelList
+    .filter(rawHotel => rawHotel && typeof rawHotel === 'object' && Boolean(rawHotel.id || rawHotel.name))
+    .map(rawHotel => {
+      const hotel = normalizeHotelRecord(rawHotel);
+      const evaluation = evaluateHotelRAG(hotel, parsedIntent);
+      return {
+        ...hotel,
+        matchScore: evaluation.matchScore,
+        matchReasons: evaluation.matchReasons,
+        isSynthetic: evaluation.evaluationDetail.isSynthetic,
+        evaluationDetail: evaluation.evaluationDetail,
+      };
+    });
 
-  // 4. Generate Personalized Conversational Recommendation via OpenAI
-  const reply = await synthesizePersonalizedReply(userMessage, parsedIntent, recommendedHotels);
+  const hasMandatoryConstraints = Boolean(
+    (parsedIntent.hasMandatoryCapacity && parsedIntent.minRoomCapacity && parsedIntent.minRoomCapacity > 0) ||
+    parsedIntent.requiresKitchen ||
+    parsedIntent.requiresKitchenetteOrFull ||
+    parsedIntent.requiresFullKitchenOnly ||
+    parsedIntent.requiresLaundry ||
+    parsedIntent.requiresInSuiteLaundry ||
+    parsedIntent.requiresCrib ||
+    parsedIntent.requiresBabysitting ||
+    parsedIntent.requiresInfantCare ||
+    parsedIntent.requiresInfantCareOrBabysitting ||
+    parsedIntent.requiresElevator ||
+    parsedIntent.requiresStepFreeAccess ||
+    parsedIntent.requiresAccessibleRoom ||
+    parsedIntent.requiresConnectingRooms ||
+    parsedIntent.requiresGuaranteedConnectingRooms ||
+    parsedIntent.requiresCarSeat ||
+    parsedIntent.requiresAllergyDining ||
+    parsedIntent.hasMandatoryBudget ||
+    (Array.isArray(parsedIntent.mandatoryRequirements) && parsedIntent.mandatoryRequirements.length > 0)
+  );
 
-  // 5. Intelligent follow-up suggestions (matches user query language)
+  const eligibleHotels = hasMandatoryConstraints
+    ? evaluatedHotels.filter(h => h.evaluationDetail?.overallQualified === true)
+    : evaluatedHotels.filter(h => h.matchScore >= 50);
+
+  // If no hotel passes all mandatory requirements, return a clear no-match response instead of forcing recommendations.
+  if (eligibleHotels.length === 0) {
+    let reply = await synthesizePersonalizedReply(userMessage, parsedIntent, [], hotelList);
+    const validation = validateGeneratedResponse(reply, [], parsedIntent, hotelList);
+    if (!validation.isValid) {
+      reply = validation.sanitizedReply;
+    }
+    const isBengali = /[\u0980-\u09FF]/.test(userMessage);
+    const followUpSuggestions = generateFollowUpSuggestions(parsedIntent, [], isBengali);
+
+    return {
+      reply,
+      recommendedHotels: [],
+      followUpSuggestions,
+      parsedIntent,
+    };
+  }
+
+  // 4. Match and Rank strictly eligible hotels
+  eligibleHotels.sort((a, b) => b.matchScore - a.matchScore);
+  const recommendedHotels = eligibleHotels.slice(0, 3);
+
+  // 5. Generate Personalized Conversational Recommendation via OpenAI
+  let reply = await synthesizePersonalizedReply(userMessage, parsedIntent, recommendedHotels);
+
+  // 5b. FIX 4: Validate every generated response against original database records and eligibility results
+  const validation = validateGeneratedResponse(reply, recommendedHotels, parsedIntent, hotelList);
+  if (!validation.isValid) {
+    reply = validation.sanitizedReply;
+  }
+
+  // 6. Intelligent follow-up suggestions (matches user query language)
   const isBengali = /[\u0980-\u09FF]/.test(userMessage);
   const followUpSuggestions = generateFollowUpSuggestions(parsedIntent, recommendedHotels, isBengali);
 
@@ -439,13 +510,26 @@ export function rankHotelsForFamily(hotels: any[], intent: ParsedTripIntent, lim
   // 1. Min Room Capacity / Total Guests
   // 2. Kitchen / Kitchenette / Full Kitchen
   // 3. Laundry / In-suite Laundry
+  // 4. Crib / Pack 'n Play
+  // 5. Infant Care / Babysitting
+  // 6. Elevator Access
+  // 7. Step-free Public Areas
+  // 8. Accessible Family Room
   const hasMandatoryConstraints = Boolean(
     (intent.hasMandatoryCapacity && intent.minRoomCapacity && intent.minRoomCapacity > 0) ||
     intent.requiresKitchen ||
     intent.requiresKitchenetteOrFull ||
     intent.requiresFullKitchenOnly ||
     intent.requiresLaundry ||
-    intent.requiresInSuiteLaundry
+    intent.requiresInSuiteLaundry ||
+    intent.requiresCrib ||
+    intent.requiresBabysitting ||
+    intent.requiresInfantCare ||
+    intent.requiresInfantCareOrBabysitting ||
+    intent.requiresElevator ||
+    intent.requiresStepFreeAccess ||
+    intent.requiresAccessibleRoom ||
+    (Array.isArray(intent.mandatoryRequirements) && intent.mandatoryRequirements.length > 0)
   );
 
   let qualifying = evaluated;
@@ -472,30 +556,63 @@ export function rankHotelsForFamily(hotels: any[], intent: ParsedTripIntent, lim
 async function synthesizePersonalizedReply(
   userMessage: string,
   intent: ParsedTripIntent,
-  hotels: RecommendedHotel[]
+  hotels: RecommendedHotel[],
+  candidateHotels: HotelRecord[] = []
 ): Promise<string> {
   const topHotel = hotels[0];
   const isBengali = /[\u0980-\u09FF]/.test(userMessage);
 
   if (!topHotel) {
     if (isBengali) {
-      return `আমরা ${intent.destination ? `"${intent.destination}" এ` : 'আপনার কাঙ্ক্ষিত গন্তব্যে'} আপনার সকল আবশ্যিক শর্ত পূরণকারী কোনো হোটেল খুঁজে পাইনি। ${
-        intent.minRoomCapacity ? `${intent.minRoomCapacity} জনের রুম ক্যাপাসিটি, ` : ''
-      }${intent.requiresKitchen ? 'রান্নাঘর/কিচেনেট, ' : ''}${
-        intent.requiresLaundry ? 'লন্ড্রি সুবিধা ' : ''
-      }আমাদের লাইভ ডাটাবেজের তথ্যে যাচাই করা যায়নি। আপনি কি আপনার শর্তাবলি বা গন্তব্য পরিবর্তন করতে চান?`;
+      if (candidateHotels.length > 0) {
+        return `আমরা বর্তমানে আমাদের ডাটাবেজে আপনার পরিবারের সকল আবশ্যিক শর্ত পূরণকারী কোনো হোটেল সুপারিশ করার মতো পর্যাপ্ত যাচাইকৃত তথ্য পাচ্ছি না।`;
+      }
+      return `আমরা আমাদের লাইভ যাচাইকৃত হোটেল ক্যাটালগে ${intent.destination ? `"${intent.destination}" এর` : 'আপনার কাঙ্ক্ষিত গন্তব্যের'} জন্য অনুসন্ধান করেছি, কিন্তু আপনার নির্দিষ্ট চাহিদার সাথে হুবহু মিল খুঁজে পাওয়া যায়নি। আপনার দেওয়া আবশ্যিক শর্তাবলি লাইভ ডাটাবেজের তথ্যে শতভাগ উত্তীর্ণ হয়নি। আপনি কি তারিখ, বাজেট পরিবর্তন করতে চান অথবা অন্যান্য গন্তব্য দেখতে চান?`;
     }
 
-    const reasonsSummary: string[] = [];
-    if (intent.minRoomCapacity) reasonsSummary.push(`room capacity for ${intent.minRoomCapacity} guests`);
-    if (intent.requiresFullKitchenOnly) reasonsSummary.push('a full kitchen');
-    else if (intent.requiresKitchen || intent.requiresKitchenetteOrFull) reasonsSummary.push('a kitchen or kitchenette');
-    if (intent.requiresInSuiteLaundry) reasonsSummary.push('in-suite washer and dryer');
-    else if (intent.requiresLaundry) reasonsSummary.push('guest laundry facilities');
+    if (candidateHotels.length > 0) {
+      const candidatesBreakdown = candidateHotels.slice(0, 3).map(raw => {
+        const h = normalizeHotelRecord(raw);
+        const ev = evaluateHotelRAG(h, intent).evaluationDetail;
+        const issues: string[] = [];
+        if (ev.capacityStatus === 'FAIL') {
+          issues.push(`documented capacity (${ev.documentedCapacity ?? 'unverified'}) does not meet required family occupancy`);
+        } else if (ev.capacityStatus === 'UNKNOWN') {
+          issues.push(`room capacity unverified in database`);
+        }
+        if (intent.requiresCrib && ev.cribStatus !== 'PASS') {
+          issues.push(`crib/Pack 'n Play unverified`);
+        }
+        if ((intent.requiresInfantCareOrBabysitting || intent.requiresInfantCare) && ev.infantCareStatus !== 'PASS') {
+          issues.push(`infant care unverified`);
+        }
+        if (intent.requiresBabysitting && !intent.requiresInfantCareOrBabysitting && ev.babysittingStatus !== 'PASS') {
+          issues.push(`babysitting unverified`);
+        }
+        if (intent.requiresElevator && ev.elevatorStatus !== 'PASS') {
+          issues.push(`elevator access unverified`);
+        }
+        if (intent.requiresStepFreeAccess && ev.stepFreeStatus !== 'PASS') {
+          issues.push(`step-free public areas unverified`);
+        }
+        if (intent.requiresAccessibleRoom && ev.accessibleRoomStatus !== 'PASS') {
+          issues.push(`accessible room features unverified`);
+        }
+        if (intent.requiresKitchen && ev.kitchenStatus !== 'PASS') {
+          issues.push(`kitchen facility unverified`);
+        }
+        if (intent.requiresLaundry && ev.laundryStatus !== 'PASS') {
+          issues.push(`laundry facility unverified`);
+        }
 
-    const criteriaStr = reasonsSummary.length > 0 ? reasonsSummary.join(', ') : 'your specific family requirements';
+        const issuesStr = issues.length > 0 ? issues.join('; ') : 'unverified mandatory requirements';
+        return `• ${h.name}${ev.isSynthetic ? ' (Sample Test Record)' : ''}: Incomplete record — ${issuesStr}.`;
+      });
 
-    return `We searched our live verified hotel catalog for ${intent.destination || 'your destination'}, but couldn't find an exact match meeting all mandatory criteria for ${criteriaStr}. In our database records, existing options either have lower documented room occupancy, lack verified cooking facilities, or offer only valet laundry service rather than guest facilities. Would you like to adjust your requirements or explore nearby destinations?`;
+      return `We don't currently have enough verified hotel information in our database to recommend a hotel that meets all your family's requirements.\n\nPotential candidates in our catalog with incomplete records:\n${candidatesBreakdown.join('\n')}`;
+    }
+
+    return `We searched our live verified hotel catalog for ${intent.destination || 'your destination'}, but couldn't find an exact match under your specific requirements. None of the active properties in our database fully satisfied every mandatory requirement with a verified PASS. Would you like to adjust your dates, budget, or explore other destinations?`;
   }
 
   if (openaiClient) {

@@ -239,6 +239,7 @@ Extraction Rules:
       requiresLaundry: reqLaundry,
       requiresInSuiteLaundry: Boolean(parsed.requiresInSuiteLaundry),
       hasTeens: Boolean(parsed.hasTeens) || finalKidsAges.some((a: number) => a >= 13 && a <= 17),
+      requiresKidsClub: Boolean(parsed.requiresKidsClub || /kids\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities)|কিডস\s*ক্লাব/i.test(userMessage)),
       requiresShuttle: Boolean(parsed.requiresShuttle),
       preferredCategory: parsed.preferredCategory || null,
       keyAmenities: Array.isArray(parsed.keyAmenities) ? parsed.keyAmenities : [],
@@ -474,7 +475,12 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   const minRoomCapacity = hasMandatoryCapacity && totalGuests ? totalGuests : null;
 
   // 4b. Connecting Rooms Requirement
-  const requiresConnectingRooms = /connecting|adjoining|2\s*bedroom|two\s*bedroom|interconnected|family\s*suite|side-by-side|কানেক্টিং/i.test(lower);
+  const requiresGuaranteedConnectingRooms = /guaranteed\s*connecting|confirmed\s*connecting|guaranteed\s*2\s*connecting/i.test(lower);
+  const requiresConnectingRooms = requiresGuaranteedConnectingRooms || /connecting|adjoining|2\s*bedroom|two\s*bedroom|interconnected|family\s*suite|side-by-side|কানেক্টিং/i.test(lower);
+
+  // 4bb. Car Seats & Dietary/Allergy Requirements
+  const requiresCarSeat = /car\s*seat|car-seat|child\s*seat|booster\s*seat/i.test(lower);
+  const requiresAllergyDining = /allergy|allergies|dietary|gluten-free|nut-free|dairy-free/i.test(lower);
 
   // 4c. Kitchen Classification Requirements
   const requiresFullKitchenOnly = /full\s*kitchen\s*only|strictly\s*full\s*kitchen/i.test(lower);
@@ -491,14 +497,20 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
 
   // 5. Price Budget per Night (supports $0, negative budgets, and positive limits)
   let maxBudget: number | null = null;
-  const budgetMatch = lower.match(/(?:under|below|budget|max|less than|up to|বাজেট)\s*(?:is|of|:)?\s*(-?\s*\$|\$?\s*-?)\s*([0-9]+)/i);
+  const budgetMatch = lower.match(/(?:budget|বাজেট)\s*(?:is|of|:)?\s*(-?\s*\$|\$?\s*-?)\s*([0-9]+)|(?<!(?:infant|child|kid|age|aged|baby)\s+)(?:under|below|less than|up to)\s*(?:is|of|:)?\s*(-?\s*\$|\$?\s*-?)\s*([0-9]+)/i);
   const directPriceMatch = lower.match(/(?:^|\s)(?:-\$|\$-|\$)\s*([0-9]+)(?:\s*(?:\/|\s*a\s*|\s*per\s*)night)?/i);
   const currencyMatch = lower.match(/(-?\s*[0-9]+)\s*(?:dollar|dollars|usd|ডলার)/i);
 
-  if (budgetMatch && budgetMatch[2]) {
-    const isNeg = budgetMatch[1].includes('-');
-    const val = parseInt(budgetMatch[2], 10);
-    maxBudget = isNeg || val <= 0 ? 0 : val;
+  if (budgetMatch) {
+    const rawNum = budgetMatch[2] || budgetMatch[4];
+    const prefix = budgetMatch[1] || budgetMatch[3] || '';
+    if (rawNum) {
+      const val = parseInt(rawNum, 10);
+      const hasDollar = prefix.includes('$') || lower.includes('dollar') || lower.includes('usd') || lower.includes('per night');
+      if (hasDollar || val >= 30) {
+        maxBudget = prefix.includes('-') || val <= 0 ? 0 : val;
+      }
+    }
   } else if (directPriceMatch && directPriceMatch[1]) {
     const isNeg = directPriceMatch[0].includes('-');
     const val = parseInt(directPriceMatch[1], 10);
@@ -543,6 +555,12 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   else if (requiresKitchen) mandatoryRequirements.push('kitchen');
   if (requiresInSuiteLaundry) mandatoryRequirements.push('in_suite_laundry');
   else if (requiresLaundry) mandatoryRequirements.push('laundry');
+  if (requiresGuaranteedConnectingRooms) mandatoryRequirements.push('guaranteed_connecting_rooms');
+  if (requiresCarSeat) mandatoryRequirements.push('car_seat');
+  if (requiresAllergyDining) mandatoryRequirements.push('allergy_dining');
+
+  const hasMandatoryBudget = Boolean(maxBudget !== null && (lower.includes('under') || lower.includes('below') || lower.includes('max') || lower.includes('strictly') || lower.includes('budget') || lower.includes('বাজেট')));
+  if (hasMandatoryBudget) mandatoryRequirements.push('budget');
 
   return {
     destination,
@@ -564,12 +582,17 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     requiresAccessibleRoom,
     mandatoryRequirements,
     requiresConnectingRooms,
+    requiresGuaranteedConnectingRooms,
+    requiresCarSeat,
+    requiresAllergyDining,
+    hasMandatoryBudget,
     requiresKitchen,
     requiresKitchenetteOrFull,
     requiresFullKitchenOnly,
     requiresLaundry,
     requiresInSuiteLaundry,
     hasTeens,
+    requiresKidsClub: /kids\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities)|কিডস\s*ক্লাব/i.test(lower),
     requiresShuttle,
     preferredCategory,
     keyAmenities,

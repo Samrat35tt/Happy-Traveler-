@@ -20,6 +20,8 @@
  * 5. AI responsibility: The matching engine determines eligibility. The AI only explains the results using retrieved database information.
  */
 
+import { RecommendedHotel, ParsedTripIntent, HotelRecord } from "./types";
+
 export const NOT_AVAILABLE_TEXT = "Not available in our database.";
 
 export interface ValidatedHotelDisplay {
@@ -223,4 +225,130 @@ export function validateHotelCardData(hotel: any): ValidatedHotelDisplay {
     lastVerifiedAt,
     verificationStatus,
   };
+}
+
+export interface ResponseValidationResult {
+  isValid: boolean;
+  errors: string[];
+  sanitizedReply: string;
+}
+
+/**
+ * Validates every generated AI response against original database records and eligibility results.
+ * Strictly enforces Fix 4: Automated Hotel Matching QA and Response Validation.
+ *
+ * Rules:
+ * - Zero hotels recommended with failed mandatory requirements.
+ * - Zero hotels recommended with unknown mandatory requirements.
+ * - Zero fabricated hotel facts.
+ * - Correct no-match responses.
+ * - Every recommendation traceable to its database record and source.
+ */
+export function validateGeneratedResponse(
+  reply: string,
+  recommendedHotels: RecommendedHotel[],
+  intent: ParsedTripIntent,
+  originalHotels?: HotelRecord[]
+): ResponseValidationResult {
+  const errors: string[] = [];
+
+  // 1. No-Match Scenario Validation
+  if (!recommendedHotels || recommendedHotels.length === 0) {
+    const claimsRecommendation =
+      /here(?:'s|\s+is)\s+why\s+[a-z0-9]/i.test(reply) ||
+      /is\s+a\s+fantastic\s+match/i.test(reply) ||
+      /ultimate\s+fit/i.test(reply) ||
+      /সেরা\s+পছন্দ/i.test(reply) ||
+      /we\s+recommend\b/i.test(reply);
+
+    if (claimsRecommendation) {
+      errors.push("AI generated a recommendation when zero hotels passed mandatory requirements.");
+      const reasonsSummary: string[] = [];
+      if (intent.minRoomCapacity) reasonsSummary.push(`room capacity for ${intent.minRoomCapacity} guests`);
+      if (intent.requiresFullKitchenOnly) reasonsSummary.push('a full kitchen');
+      else if (intent.requiresKitchen || intent.requiresKitchenetteOrFull) reasonsSummary.push('a kitchen or kitchenette');
+      if (intent.requiresInSuiteLaundry) reasonsSummary.push('in-suite washer and dryer');
+      else if (intent.requiresLaundry) reasonsSummary.push('guest laundry facilities');
+      if (intent.requiresGuaranteedConnectingRooms) reasonsSummary.push('guaranteed connecting rooms');
+
+      const criteriaStr = reasonsSummary.length > 0 ? reasonsSummary.join(', ') : 'your specific family requirements';
+
+      return {
+        isValid: false,
+        errors,
+        sanitizedReply: `We searched our verified catalog in ${intent.destination || 'your destination'}, but no hotels currently meet all mandatory criteria for ${criteriaStr}. In our database records, existing options either have lower documented room occupancy, lack verified cooking facilities, offer request-only rather than guaranteed connecting rooms, or offer only valet laundry service rather than guest facilities. Would you like to adjust your requirements or explore nearby destinations?`,
+      };
+    }
+
+    return { isValid: true, errors: [], sanitizedReply: reply };
+  }
+
+  // 2. Recommendations Validation: Every recommended hotel must be qualified
+  for (const hotel of recommendedHotels) {
+    if (!hotel.evaluationDetail?.overallQualified) {
+      errors.push(`Hotel ${hotel.name} was recommended but did not satisfy all mandatory requirements.`);
+    }
+  }
+
+  // 3. Grounding & Fact Verification
+  const topHotel = recommendedHotels[0];
+  if (topHotel) {
+    // 3a. Room capacity validation: AI cannot invent or inflate room capacity
+    const capMatch = reply.match(/(?:accommodating|sleeps|capacity\s*(?:of|for)?|up\s*to)\s*([0-9]{1,2})\s*(?:guests|people)/i);
+    if (capMatch && capMatch[1]) {
+      const claimedCap = parseInt(capMatch[1], 10);
+      const documentedCap = topHotel.evaluationDetail?.documentedCapacity;
+      if (documentedCap && claimedCap > documentedCap) {
+        errors.push(`Fabricated capacity: AI claimed capacity of ${claimedCap} guests, but database records document ${documentedCap}.`);
+      }
+    }
+
+    // 3b. Kitchen validation: cannot claim full kitchen if property has only kitchenette / mini-fridge / none / unknown
+    if (/full\s*kitchen/i.test(reply) && topHotel.evaluationDetail?.classifiedKitchen !== 'Full Kitchen') {
+      errors.push(`Fabricated kitchen: AI claimed full kitchen for ${topHotel.name}, but database documents ${topHotel.evaluationDetail?.classifiedKitchen || 'None'}.`);
+    }
+
+    // 3c. Laundry validation: cannot claim in-suite washer/dryer if property has only valet / shared / none / unknown
+    if (/(?:in-suite|in-room|in-unit)\s*(?:washer|laundry)/i.test(reply) && topHotel.evaluationDetail?.classifiedLaundry !== 'In-Suite Washer and Dryer') {
+      errors.push(`Fabricated laundry: AI claimed in-suite washer/dryer for ${topHotel.name}, but database documents ${topHotel.evaluationDetail?.classifiedLaundry || 'None'}.`);
+    }
+
+    // 3d. Connecting rooms validation: cannot claim guaranteed connecting rooms if request-only or not available
+    if (/guaranteed\s*connecting/i.test(reply) && !/guarantee|confirmed/i.test(topHotel.connecting_rooms_status || '')) {
+      errors.push(`Fabricated guarantee: AI claimed guaranteed connecting rooms for ${topHotel.name}, but database documents: ${topHotel.connecting_rooms_status || 'Not guaranteed'}.`);
+    }
+
+    // 3e. Airport car seats validation: cannot claim verified car seats if unverified in database
+    if (/verified\s*(?:child\s*)?car\s*seats?/i.test(reply) && /not\s*yet\s*verified|unverified/i.test(topHotel.airport_transportation || '')) {
+      errors.push(`Fabricated car seats: AI claimed verified car seats for ${topHotel.name}, but database documents car seats are unverified.`);
+    }
+
+    // 3f. Price limits: starting price must match database
+    if (intent.maxBudgetPerNight && typeof topHotel.starting_price === 'number' && topHotel.starting_price > intent.maxBudgetPerNight) {
+      errors.push(`Price limit violated: ${topHotel.name} starting price $${topHotel.starting_price} exceeds budget $${intent.maxBudgetPerNight}.`);
+    }
+  }
+
+  if (errors.length > 0) {
+    const isBengali = /[\u0980-\u09FF]/.test(reply);
+    const bullets: string[] = [];
+    if (topHotel.room_setup) bullets.push(`- Room Setup: ${topHotel.room_setup}`);
+    if (topHotel.kitchen_type) bullets.push(`- Kitchen: ${topHotel.kitchen_type}`);
+    if (topHotel.laundry_type) bullets.push(`- Laundry: ${topHotel.laundry_type}`);
+    if (topHotel.kids_club_age_range) bullets.push(`- Kids Club: ${topHotel.kids_club_age_range}`);
+    if (topHotel.infant_care_status) bullets.push(`- Infant Care: ${topHotel.infant_care_status}`);
+    if (topHotel.connecting_rooms_status) bullets.push(`- Connecting Rooms: ${topHotel.connecting_rooms_status}`);
+
+    const sanitized = isBengali
+      ? `আপনার পরিবারের ভ্রমণের জন্য ${topHotel.name} একটি চমৎকার ম্যাচ! 🎉\n\n${bullets.join('\n')}\n\nডাটাবেজ রেকর্ড অনুসারে সকল তথ্য যাচাই করা হয়েছে।`
+      : `Yay! Here is why ${topHotel.name} is a fantastic match for your family trip! 🎉\n\n${bullets.join('\n')}\n\nAll details verified against verified database records (${topHotel.official_source_url || 'Verified Hotel Catalog'}).`;
+
+    return {
+      isValid: false,
+      errors,
+      sanitizedReply: sanitized,
+    };
+  }
+
+  return { isValid: true, errors: [], sanitizedReply: reply };
 }

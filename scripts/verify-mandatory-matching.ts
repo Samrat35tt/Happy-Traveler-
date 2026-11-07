@@ -1,3 +1,16 @@
+import fs from 'fs';
+import path from 'path';
+
+// Load .env.local into process.env before initializing database clients
+const envPath = path.resolve(__dirname, '../.env.local');
+if (fs.existsSync(envPath)) {
+  const envText = fs.readFileSync(envPath, 'utf8');
+  envText.split('\n').forEach(l => {
+    const [k, ...v] = l.split('=');
+    if (k && v.length) process.env[k.trim()] = v.join('=').trim().replace(/^['\"]|['\"]$/g, '');
+  });
+}
+
 import { runHappyTravelerEngine, rankHotelsForFamily, fetchHotelsFromDatabase } from '../lib/engine/decision-engine';
 import {
   classifyKitchen,
