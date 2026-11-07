@@ -144,6 +144,11 @@ export async function POST(req: NextRequest) {
       console.warn('[Analytics execution note]:', logErr);
     }
 
+    // Ensure zero markdown asterisks/stars (**) in AI output
+    if (result && typeof result.reply === 'string') {
+      result.reply = result.reply.replace(/\*\*/g, '');
+    }
+
     return NextResponse.json({
       success: true,
       data: result,

@@ -522,7 +522,7 @@ export default function HappyTravelerApp() {
       const assistantMsg: ChatMessage = {
         id: (Date.now() + 1).toString(),
         sender: "assistant",
-        text: replyText,
+        text: replyText.replace(/\*\*/g, ""),
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         horizontalHotels,
       };
@@ -939,7 +939,7 @@ export default function HappyTravelerApp() {
                               : "bg-white border border-[#d4deec] text-[#4B5F9B] font-normal rounded-tl-xs shadow-2xs"
                           }`}
                         >
-                          {msg.text}
+                          {typeof msg.text === "string" ? msg.text.replace(/\*\*/g, "") : msg.text}
                         </div>
 
                         <span

@@ -806,6 +806,37 @@ export function AdminHotelsView({
                 </div>
               </div>
 
+              {/* Location & Map Preview */}
+              <div className="pt-2 space-y-2">
+                <div className="flex items-center justify-between text-xs font-semibold text-gray-700">
+                  <span className="flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5 text-[#4B5F9B]" />
+                    <span>Location & Map</span>
+                  </span>
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${selectedHotelForView.name} ${selectedHotelForView.location || selectedHotelForView.destination || "Orlando, FL"}`)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[11px] text-[#4B5F9B] hover:underline flex items-center gap-1 font-semibold"
+                  >
+                    <span>Open in Google Maps</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+                <div className="w-full h-44 rounded-xl overflow-hidden border border-gray-200 bg-gray-100 shadow-2xs">
+                  <iframe
+                    title={`${selectedHotelForView.name} Map`}
+                    width="100%"
+                    height="100%"
+                    style={{ border: 0 }}
+                    loading="lazy"
+                    allowFullScreen
+                    referrerPolicy="no-referrer-when-downgrade"
+                    src={`https://maps.google.com/maps?q=${encodeURIComponent(`${selectedHotelForView.name}, ${selectedHotelForView.location || selectedHotelForView.destination || "Orlando, FL"}`)}&t=&z=14&ie=UTF8&iwloc=&output=embed`}
+                  />
+                </div>
+              </div>
+
               {/* Official Source Link */}
               {selectedHotelForView.official_source_url && (
                 <div className="pt-2">

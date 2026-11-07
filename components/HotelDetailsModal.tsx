@@ -2,7 +2,7 @@
 
 import React from "react";
 import { HotelData } from "./HotelCard";
-import { X, Check, MapPin, Users, Baby, DoorOpen, Calendar, ShieldCheck, ExternalLink } from "lucide-react";
+import { X, Check, MapPin, Users, Baby, DoorOpen, Calendar, ShieldCheck, ExternalLink, Navigation } from "lucide-react";
 
 interface HotelDetailsModalProps {
   hotel: HotelData | null;
@@ -117,6 +117,44 @@ export function HotelDetailsModal({ hotel, onClose }: HotelDetailsModalProps) {
                   Can be guaranteed upon booking confirmation for families traveling with minors. Recommended to confirm reservation with front desk directly.
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* Location & Map Section */}
+          <div className="mt-6 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-bold text-gray-900 uppercase tracking-wider flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-[#0c8756]" />
+                <span>Location & Map</span>
+              </h4>
+              <a
+                href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${hotel.name} ${hotel.location}`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-xs text-[#0c8756] hover:underline font-semibold flex items-center gap-1"
+              >
+                <span>Open in Google Maps</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+
+            {/* Google Map Embedded Iframe */}
+            <div className="relative w-full h-52 sm:h-60 rounded-2xl overflow-hidden border border-gray-200 shadow-2xs bg-gray-100">
+              <iframe
+                title={`${hotel.name} Location Map`}
+                width="100%"
+                height="100%"
+                style={{ border: 0 }}
+                loading="lazy"
+                allowFullScreen
+                referrerPolicy="no-referrer-when-downgrade"
+                src={`https://maps.google.com/maps?q=${encodeURIComponent(`${hotel.name}, ${hotel.location}`)}&t=&z=14&ie=UTF8&iwloc=&output=embed`}
+                className="w-full h-full"
+              />
+            </div>
+            <div className="flex items-center justify-between text-[11.5px] text-gray-500 px-1">
+              <span className="truncate">📍 {hotel.location}</span>
+              <span className="shrink-0 text-emerald-700 font-medium">{hotel.proximity}</span>
             </div>
           </div>
 

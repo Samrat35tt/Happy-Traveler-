@@ -444,9 +444,10 @@ Kids ages: ${intent.kidsAges.join(', ')}
 STRICT STYLE & FORMAT INSTRUCTIONS:
 1. TONE: Warm, energetic, fun, and conversational with cheerful family vibes! Use natural, happy emojis (✨, 🌴, 🏰, 🏊, 🎉). Avoid robotic, dry, or formal corporate phrasing.
 2. FORMAT (COMPACT & POINT-TO-POINT):
-   - 1 short, cheerful opening line (e.g., "Yay! Here's why **${topHotel.name}** is a fantastic match for your family trip! 🎉").
+   - 1 short, cheerful opening line (e.g., "Yay! Here's why ${topHotel.name} is a fantastic match for your family trip! 🎉").
    - Exactly 2 to 3 compact, punchy bullet points directly answering their specific needs (e.g. shuttles, kids club, room configuration).
-3. NO FLUFF: Keep it concise and easy for busy parents to read on mobile. Do NOT add robotic sign-offs like "Let me know if you have questions or need assistance with your booking".
+3. NO ASTERISKS OR STARS: Strictly NEVER use markdown double asterisks (**) anywhere. Present clean hotel names and text without any ** symbols.
+4. NO FLUFF: Keep it concise and easy for busy parents to read on mobile. Do NOT add robotic sign-offs like "Let me know if you have questions or need assistance with your booking".
 `;
       const response = await openaiClient.chat.completions.create({
         model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
@@ -456,7 +457,7 @@ STRICT STYLE & FORMAT INSTRUCTIONS:
       });
 
       const reply = response.choices[0]?.message?.content?.trim();
-      if (reply) return reply;
+      if (reply) return reply.replace(/\*\*/g, '');
     } catch (e) {
       console.warn('[OpenAI Synthesis fallback]:', e);
     }
@@ -464,14 +465,14 @@ STRICT STYLE & FORMAT INSTRUCTIONS:
 
   // Multilingual High-Quality Concierge Fallback
   if (isBengali) {
-    return `দারুণ খবর! 🎉 আপনার পরিবারের জন্য **${topHotel.name}** একদম সেরা পছন্দ (ম্যাচ স্কোর: ${topHotel.matchScore}%):\n\n• 🏰 **কিডস ক্লাব**: ${topHotel.kids_club_age_range}\n• 👶 **ছোটদের যত্ন**: ${topHotel.infant_care_status}\n• 🛏️ **কানেক্টিং রুম**: ${topHotel.connecting_rooms_status}`;
+    return `দারুণ খবর! 🎉 আপনার পরিবারের জন্য ${topHotel.name} একদম সেরা পছন্দ (ম্যাচ স্কোর: ${topHotel.matchScore}%):\n\n• 🏰 কিডস ক্লাব: ${topHotel.kids_club_age_range}\n• 👶 ছোটদের যত্ন: ${topHotel.infant_care_status}\n• 🛏️ কানেক্টিং রুম: ${topHotel.connecting_rooms_status}`;
   }
 
   const destinationNote = intent.destination && !topHotel.destination.toLowerCase().includes(intent.destination.toLowerCase().split(',')[0].trim())
     ? `While we are currently expanding our verified inventory to ${intent.destination}, `
     : '';
 
-  return `${destinationNote}Yay! 🎉 **${topHotel.name}** is the ultimate fit for your family (Match score: ${topHotel.matchScore}%):\n\n• 🏰 **Kids Club & Fun**: ${topHotel.kids_club_age_range}\n• 👶 **Family Care**: ${topHotel.infant_care_status}\n• 🛏️ **Room Comfort**: ${topHotel.connecting_rooms_status}`;
+  return `${destinationNote}Yay! 🎉 ${topHotel.name} is the ultimate fit for your family (Match score: ${topHotel.matchScore}%):\n\n• 🏰 Kids Club & Fun: ${topHotel.kids_club_age_range}\n• 👶 Family Care: ${topHotel.infant_care_status}\n• 🛏️ Room Comfort: ${topHotel.connecting_rooms_status}`;
 }
 
 function generateFollowUpSuggestions(intent: ParsedTripIntent, hotels: RecommendedHotel[], isBengali: boolean = false): string[] {
