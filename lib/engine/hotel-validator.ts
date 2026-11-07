@@ -314,7 +314,9 @@ export function validateGeneratedResponse(
     }
 
     // 3d. Connecting rooms validation: cannot claim guaranteed connecting rooms if request-only or not available
-    if (/guaranteed\s*connecting/i.test(reply) && !/guarantee|confirmed/i.test(topHotel.connecting_rooms_status || '')) {
+    const connLower = (topHotel.connecting_rooms_status || '').toLowerCase();
+    const isGuaranteedInDb = (connLower.includes('guarantee') || connLower.includes('confirmed')) && !connLower.includes('not guaranteed') && !connLower.includes('cannot guarantee');
+    if (/guaranteed\s*connecting/i.test(reply) && !isGuaranteedInDb) {
       errors.push(`Fabricated guarantee: AI claimed guaranteed connecting rooms for ${topHotel.name}, but database documents: ${topHotel.connecting_rooms_status || 'Not guaranteed'}.`);
     }
 
