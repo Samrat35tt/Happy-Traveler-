@@ -297,21 +297,40 @@ export default function AdminPortalPage() {
                   }
                 }}
               />
-              <label
-                htmlFor="admin-csv-file-modal"
-                className="mt-3 inline-block bg-[#4B5F9B] text-white text-xs font-semibold px-4 py-2 rounded-xl cursor-pointer hover:bg-[#3d4e80] transition-colors"
-              >
-                {csvFile ? `Selected: ${csvFile.name}` : "Select File"}
-              </label>
+              {csvFile ? (
+                <div className="mt-4 inline-flex items-center gap-2.5 px-4 py-2 rounded-xl bg-blue-50 border border-blue-200/80 text-[#4B5F9B] text-xs font-medium max-w-sm mx-auto shadow-2xs">
+                  <FileUp className="w-4 h-4 shrink-0 text-[#4B5F9B]" />
+                  <span className="truncate font-semibold text-gray-800">{csvFile.name}</span>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setCsvFile(null);
+                    }}
+                    className="ml-1 text-gray-400 hover:text-red-500 p-0.5 rounded-full transition-colors"
+                    title="Remove selected file"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <label
+                  htmlFor="admin-csv-file-modal"
+                  className="mt-3.5 inline-flex items-center gap-2 bg-[#4B5F9B] hover:bg-[#3d4e80] text-white text-xs font-semibold px-6 py-2.5 rounded-xl cursor-pointer shadow-xs hover:shadow transition-all active:scale-[0.98]"
+                >
+                  <FileUp className="w-3.5 h-3.5" />
+                  <span>Choose CSV File</span>
+                </label>
+              )}
             </div>
 
-            <div className="mt-5 flex justify-end gap-2.5">
+            <div className="mt-6 flex items-center justify-end gap-3 pt-3 border-t border-gray-100">
               <button
                 onClick={() => {
                   setIsCsvModalOpen(false);
                   setCsvFile(null);
                 }}
-                className="px-4 py-2 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                className="inline-flex items-center justify-center px-5 py-2.5 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 hover:bg-gray-50 shadow-2xs transition-all active:scale-[0.98] cursor-pointer"
               >
                 Cancel
               </button>
@@ -350,7 +369,7 @@ export default function AdminPortalPage() {
                   };
                   reader.readAsText(csvFile);
                 }}
-                className="px-4.5 py-2 bg-[#4B5F9B] disabled:opacity-50 text-white rounded-xl text-xs font-semibold hover:bg-[#3d4e80] transition-colors"
+                className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-[#4B5F9B] hover:bg-[#3d4e80] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-semibold shadow-xs hover:shadow transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer"
               >
                 Process CSV Import
               </button>
@@ -449,10 +468,10 @@ export default function AdminPortalPage() {
               </div>
             </div>
 
-            <div className="mt-5 flex justify-end gap-2.5">
+            <div className="mt-6 flex items-center justify-end gap-3 pt-3 border-t border-gray-100">
               <button
                 onClick={() => setIsAddHotelModalOpen(false)}
-                className="px-4 py-2 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                className="inline-flex items-center justify-center px-5 py-2.5 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 hover:bg-gray-50 shadow-2xs transition-all active:scale-[0.98] cursor-pointer"
               >
                 Cancel
               </button>
@@ -501,7 +520,7 @@ export default function AdminPortalPage() {
                     showToast(err.message || "Failed to add hotel.");
                   }
                 }}
-                className="px-4.5 py-2 bg-[#4B5F9B] disabled:opacity-50 text-white rounded-xl text-xs font-semibold hover:bg-[#3d4e80] transition-colors"
+                className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-[#4B5F9B] hover:bg-[#3d4e80] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-semibold shadow-xs hover:shadow transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer"
               >
                 Save Hotel
               </button>

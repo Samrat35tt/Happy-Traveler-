@@ -245,7 +245,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
         <div>
           <button
             onClick={() => setIsModalOpen(true)}
-            className="flex items-center gap-2 rounded-2xl bg-[#4B5F9B] hover:bg-[#3d4e80] active:scale-95 transition-all text-white font-semibold text-sm px-4.5 py-2.5 shadow-sm"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#4B5F9B] hover:bg-[#3d4e80] active:scale-[0.98] transition-all text-white font-semibold text-sm px-6 py-2.5 shadow-sm cursor-pointer"
           >
             <Plus className="w-4 h-4 stroke-[2.5]" />
             <span>Plan a New Trip</span>

@@ -567,10 +567,10 @@ export function AdminUsersManagement() {
               </div>
             </div>
 
-            <div className="mt-5 flex justify-end gap-2.5">
+            <div className="mt-6 flex items-center justify-end gap-3 pt-3 border-t border-gray-100">
               <button
                 onClick={() => setIsAddUserModalOpen(false)}
-                className="px-4 py-2 border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                className="inline-flex items-center justify-center px-5 py-2.5 bg-white border border-gray-200 rounded-xl text-xs font-semibold text-gray-700 hover:bg-gray-50 shadow-2xs transition-all active:scale-[0.98] cursor-pointer"
               >
                 Cancel
               </button>
@@ -579,7 +579,7 @@ export function AdminUsersManagement() {
                   setIsAddUserModalOpen(false);
                   showToast("Invitation email sent successfully!");
                 }}
-                className="px-4.5 py-2 bg-[#4B5F9B] text-white rounded-xl text-xs font-semibold hover:bg-[#3d4e80]"
+                className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-[#4B5F9B] hover:bg-[#3d4e80] text-white rounded-xl text-xs font-semibold shadow-xs hover:shadow transition-all active:scale-[0.98] cursor-pointer"
               >
                 Create Account
               </button>

@@ -207,7 +207,7 @@ export function SavedHotelsView({
           <div>
             <button
               onClick={() => setIsCompareModalOpen(true)}
-              className="flex items-center gap-2 rounded-2xl border border-[#4B5F9B] bg-white text-[#4B5F9B] hover:bg-[#ECF1F9] active:scale-95 transition-all font-semibold text-xs sm:text-sm px-4.5 py-2 shadow-2xs"
+              className="inline-flex items-center gap-2 rounded-xl border border-[#4B5F9B] bg-white text-[#4B5F9B] hover:bg-[#ECF1F9] active:scale-[0.98] transition-all font-semibold text-xs sm:text-sm px-5 py-2.5 shadow-2xs cursor-pointer"
             >
               <ArrowLeftRight className="w-4 h-4 stroke-[2.2]" />
               <span>Compare ({comparedHotels.length})</span>
