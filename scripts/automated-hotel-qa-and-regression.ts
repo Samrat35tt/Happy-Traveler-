@@ -513,6 +513,130 @@ async function runTestSuite() {
   );
 
   // ===========================================================================
+  // SECTION 6: QA 5 REQUIRED IMPROVEMENTS
+  // ===========================================================================
+  console.log('\n--- Section 6: QA 5 Required Improvements ---');
+
+  // QA5-1: Interpret "ideally", "preferably", and "would be nice" as preferences, not mandatory requirements
+  const prefIntent1 = fallbackRuleBasedParser('Looking for a family resort in Honolulu for a family of 6. Ideally with laundry', []);
+  assert(
+    'QA5-1a',
+    '"ideally with laundry" parsed as preference requirement (not mandatory)',
+    prefIntent1.preferenceRequirements?.includes('laundry') === true &&
+    prefIntent1.mandatoryRequirements?.includes('laundry') === false &&
+    prefIntent1.mandatoryRequirements?.includes('occupancy') === true
+  );
+
+  const prefIntent2 = fallbackRuleBasedParser('Resort in Orlando for 4 guests, preferably with full kitchen and a pool would be nice', []);
+  assert(
+    'QA5-1b',
+    '"preferably with full kitchen" and "pool would be nice" parsed as preferences',
+    prefIntent2.preferenceRequirements?.includes('full_kitchen') === true &&
+    prefIntent2.preferenceRequirements?.includes('pool') === true &&
+    prefIntent2.mandatoryRequirements?.includes('full_kitchen') === false &&
+    prefIntent2.mandatoryRequirements?.includes('pool') === false
+  );
+
+  const mandatoryIntent = fallbackRuleBasedParser('Must strictly have guaranteed connecting rooms and in-suite laundry in Orlando', []);
+  assert(
+    'QA5-1c',
+    '"strictly have guaranteed connecting rooms" remains mandatory requirement',
+    mandatoryIntent.mandatoryRequirements?.includes('guaranteed_connecting_rooms') === true &&
+    mandatoryIntent.mandatoryRequirements?.includes('in_suite_laundry') === true
+  );
+
+  // QA5-2: Ask clarification when the distinction between mandatory requirements and preferences is unclear
+  const ambiguousQuery = 'Thinking of a full kitchen for our family trip to Orlando for 4';
+  const ambiguousIntent = fallbackRuleBasedParser(ambiguousQuery, []);
+  assert(
+    'QA5-2a',
+    'Ambiguous modal phrasing ("thinking of a full kitchen") triggers isClarificationNeeded',
+    ambiguousIntent.isClarificationNeeded === true &&
+    Boolean(ambiguousIntent.clarificationPrompt) &&
+    ambiguousIntent.clarificationPrompt!.includes('full kitchen')
+  );
+
+  const ambiguousEngineResult = await runHappyTravelerEngine('Thinking of a full kitchen for our family trip to Orlando for 4');
+  assert(
+    'QA5-2b',
+    'Ambiguous request generates clarification follow-up suggestions',
+    ambiguousEngineResult.followUpSuggestions.includes('Yes, this is a strict requirement') &&
+    ambiguousEngineResult.followUpSuggestions.includes("No, it's just a preference")
+  );
+
+  // QA5-3: Do not reject a hotel solely because a preferred facility is unknown
+  const hotelUnknownPref: HotelRecord = {
+    ...hotelCap6,
+    id: 'HT-TEST-PREF-UNKNOWN',
+    laundry_type: 'Unknown or not verified in database',
+  };
+  const evalPrefUnknown = evaluateMandatoryRequirements(hotelUnknownPref, prefIntent1);
+  assert(
+    'QA5-3',
+    'Hotel with unknown preferred facility is NOT rejected (overallQualified remains true)',
+    evalPrefUnknown.overallQualified === true && evalPrefUnknown.capacityStatus === 'PASS'
+  );
+
+  // QA5-4: Include all relevant database candidates, including Maple Grove Honolulu Family Resort 03 (HT-2048)
+  const honoluluResult = await runHappyTravelerEngine('Looking for a family resort in Honolulu for a family of 6. Ideally with laundry');
+  const hasMapleGrove = honoluluResult.recommendedHotels.some(h => h.id === 'HT-2048');
+  assert(
+    'QA5-4',
+    'Includes relevant database candidate Maple Grove Honolulu Family Resort 03 (HT-2048)',
+    hasMapleGrove === true
+  );
+
+  // QA5-5: Do not introduce unrelated information such as infant care, connecting rooms, or budget when user did not request them
+  const replyHonolulu = honoluluResult.reply.toLowerCase();
+  const mentionsUnrelatedInfant = /\b(infant\s*care|babysitt|nursery|daycare)\b/i.test(replyHonolulu);
+  const mentionsUnrelatedConnecting = /\b(connecting\s*rooms?)\b/i.test(replyHonolulu);
+  const mentionsUnrelatedBudget = /\b(within\s+your\s+budget|starting\s+price:\s*\$|budget\s*cap)\b/i.test(replyHonolulu);
+  assert(
+    'QA5-5',
+    'Does not introduce unrelated information (infant care, connecting rooms, budget) when unrequested',
+    !mentionsUnrelatedInfant && !mentionsUnrelatedConnecting && !mentionsUnrelatedBudget
+  );
+
+  // QA5-6: Distinguish accessible room availability from confirmed room-level accessibility
+  const hotelGeneralAcc: HotelRecord = {
+    ...hotelCap6,
+    id: 'HT-ACC-GENERAL',
+    accessibility: 'Accessible rooms available; elevator access in main building',
+  };
+  const hotelConfirmedAcc: HotelRecord = {
+    ...hotelCap6,
+    id: 'HT-ACC-CONFIRMED',
+    accessibility: 'Accessible rooms available; roll-in shower and grab bars confirmed in designated units',
+  };
+  const intentAccRoom = fallbackRuleBasedParser('Need confirmed room-level accessibility with roll-in shower', []);
+  const evalGen = evaluateMandatoryRequirements(hotelGeneralAcc, intentAccRoom);
+  const evalConf = evaluateMandatoryRequirements(hotelConfirmedAcc, intentAccRoom);
+  assert(
+    'QA5-6',
+    'Distinguishes general accessible room availability from confirmed room-level accessibility',
+    evalGen.confirmedRoomLevelAccessibilityStatus !== 'PASS' &&
+    evalConf.confirmedRoomLevelAccessibilityStatus === 'PASS'
+  );
+
+  // QA5-7: Never label synthetic test records as verified real-world properties
+  const syntheticRecord = honoluluResult.recommendedHotels.find(h => h.id === 'HT-2048');
+  const syntheticReply = honoluluResult.reply;
+  assert(
+    'QA5-7a',
+    'Synthetic hotel record is flagged as isSynthetic and verification_status is NOT VERIFIED — SYNTHETIC TEST DATA',
+    Boolean(syntheticRecord?.isSynthetic) &&
+    syntheticRecord?.verification_status === 'NOT VERIFIED — SYNTHETIC TEST DATA'
+  );
+
+  assert(
+    'QA5-7b',
+    'Synthetic record is never labeled as a verified real-world property in reply',
+    syntheticReply.includes('NOT VERIFIED — SYNTHETIC TEST DATA') &&
+    syntheticReply.includes('not a verified real-world property') &&
+    !syntheticReply.includes('is a verified match for your family')
+  );
+
+  // ===========================================================================
   // SUMMARY
   // ===========================================================================
   console.log('\n================================================================');

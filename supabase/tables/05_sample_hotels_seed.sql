@@ -7,6 +7,11 @@
 -- Step A: Clean up any old demo hotels from initial draft
 DELETE FROM public.hotels WHERE id LIKE 'HT-000%';
 
+-- Ensure location & coordinate columns exist
+ALTER TABLE IF EXISTS public.hotels ADD COLUMN IF NOT EXISTS address TEXT;
+ALTER TABLE IF EXISTS public.hotels ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION;
+ALTER TABLE IF EXISTS public.hotels ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
+
 INSERT INTO public.hotels (
   id, name, destination, location, category, rating, starting_price,
   queries_count, saves_count, review_count, status,

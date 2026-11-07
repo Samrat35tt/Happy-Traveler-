@@ -30,6 +30,12 @@ export interface ValidatedHotelDisplay {
   id: string;
   name: string;
   location: string;
+  address: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  hasValidCoordinates: boolean;
+  coordinatesFormatted: string | null;
+  directionsUrl: string | null;
   proximity: string | null;
   imageUrl: string | null;
   hasOwnImage: boolean;
@@ -76,6 +82,12 @@ export function validateHotelCardData(hotel: any): ValidatedHotelDisplay {
       id: "",
       name: NOT_AVAILABLE_TEXT,
       location: NOT_AVAILABLE_TEXT,
+      address: null,
+      latitude: null,
+      longitude: null,
+      hasValidCoordinates: false,
+      coordinatesFormatted: null,
+      directionsUrl: null,
       proximity: null,
       imageUrl: null,
       hasOwnImage: false,
@@ -214,12 +226,58 @@ export function validateHotelCardData(hotel: any): ValidatedHotelDisplay {
     ? "NOT VERIFIED — SYNTHETIC TEST DATA"
     : (hotel.status === "Active" || hotel.verificationStatus === "Verified" ? "Verified" : (hotel.status || hotel.verificationStatus || "Verified"));
 
+  // Address: Database-backed address only
+  const rawAddress = hotel.address ? String(hotel.address).trim() : null;
+  const address = rawAddress && rawAddress.length > 0 ? rawAddress : null;
+
+  // Geographic coordinates: Strict database validation (never approximate, never infer from name/city)
+  let latitude: number | null = null;
+  let longitude: number | null = null;
+  let hasValidCoordinates = false;
+  let coordinatesFormatted: string | null = null;
+
+  const rawLat = hotel.latitude !== undefined && hotel.latitude !== null && hotel.latitude !== '' ? Number(hotel.latitude) : null;
+  const rawLng = hotel.longitude !== undefined && hotel.longitude !== null && hotel.longitude !== '' ? Number(hotel.longitude) : null;
+
+  if (
+    rawLat !== null &&
+    rawLng !== null &&
+    !isNaN(rawLat) &&
+    !isNaN(rawLng) &&
+    rawLat >= -90 &&
+    rawLat <= 90 &&
+    rawLng >= -180 &&
+    rawLng <= 180
+  ) {
+    latitude = rawLat;
+    longitude = rawLng;
+    hasValidCoordinates = true;
+    const latDir = rawLat >= 0 ? 'N' : 'S';
+    const lngDir = rawLng >= 0 ? 'E' : 'W';
+    coordinatesFormatted = `${Math.abs(rawLat).toFixed(4)}° ${latDir}, ${Math.abs(rawLng).toFixed(4)}° ${lngDir}`;
+  }
+
+  // Google Maps Directions Link: Always verified destination
+  let directionsUrl: string | null = null;
+  if (hasValidCoordinates && latitude !== null && longitude !== null) {
+    directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}`;
+  } else if (address) {
+    const destParam = location !== NOT_AVAILABLE_TEXT ? `${address}, ${location}` : address;
+    directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(destParam)}`;
+  }
+
   return {
     isValid: errors.length === 0 && Boolean(id && name),
     validationErrors: errors,
     id,
     name,
     location,
+    address,
+    latitude,
+    longitude,
+    hasValidCoordinates,
+    coordinatesFormatted,
+    directionsUrl,
     proximity,
     imageUrl,
     hasOwnImage,
@@ -344,21 +402,76 @@ export function validateGeneratedResponse(
     if (intent.maxBudgetPerNight && typeof topHotel.starting_price === 'number' && topHotel.starting_price > intent.maxBudgetPerNight) {
       errors.push(`Price limit violated: ${topHotel.name} starting price $${topHotel.starting_price} exceeds budget $${intent.maxBudgetPerNight}.`);
     }
+
+    // 3g. Kids club & supervision validation: cannot invent kids club facilities or supervision details
+    if (topHotel.evaluationDetail?.activitySupervisionUnknown) {
+      if (/supervised\s*kids\s*club|dedicated\s*kids\s*club/i.test(reply)) {
+        errors.push(`Fabricated kids club: AI claimed dedicated supervised kids club for ${topHotel.name}, but database documents family activity program with unverified supervision.`);
+      }
+    }
+
+    // 3h. Synthetic record verification status: never present synthetic test records as real or verified properties
+    if (topHotel.isSynthetic) {
+      const claimsVerified = /\b(?:is\s+a|as\s+a|our)\s+(?:verified\s*hotel|verified\s*property|verified\s*resort|real\s*hotel|real-world\s*property)\b/i.test(reply) ||
+        (/\b(?:verified\s*hotel|verified\s*property|verified\s*resort|real\s*hotel)\b/i.test(reply) && !/\b(?:not\s+a\s+(?:real-world\s+)?(?:verified|property)|not\s+verified|synthetic)\b/i.test(reply));
+      if (claimsVerified) {
+        errors.push(`Synthetic record misrepresentation: ${topHotel.name} is a synthetic test record and must never be presented as a verified or real property.`);
+      }
+    }
+
+    // 3i. Room-specific kitchen condition: preserve exact room-specific condition
+    if (topHotel.kitchen_type && /selected suites/i.test(topHotel.kitchen_type)) {
+      if (/full\s*kitchen/i.test(reply) && !/selected\s*suites?|suites?\s*only/i.test(reply)) {
+        errors.push(`Room-specific condition omitted: ${topHotel.name} full kitchen is available only in selected suites, which must be explicitly preserved.`);
+      }
+    }
   }
 
   if (errors.length > 0) {
     const isBengali = /[\u0980-\u09FF]/.test(reply);
     const bullets: string[] = [];
     if (topHotel.room_setup) bullets.push(`- Room Setup: ${topHotel.room_setup}`);
-    if (topHotel.kitchen_type) bullets.push(`- Kitchen: ${topHotel.kitchen_type}`);
-    if (topHotel.laundry_type) bullets.push(`- Laundry: ${topHotel.laundry_type}`);
-    if (topHotel.kids_club_age_range) bullets.push(`- Kids Club: ${topHotel.kids_club_age_range}`);
-    if (topHotel.infant_care_status) bullets.push(`- Infant Care: ${topHotel.infant_care_status}`);
-    if (topHotel.connecting_rooms_status) bullets.push(`- Connecting Rooms: ${topHotel.connecting_rooms_status}`);
+    if ((intent.requiresKitchen || intent.requiresKitchenetteOrFull || intent.requiresFullKitchen || intent.requiresKitchenette) && topHotel.kitchen_type) {
+      bullets.push(`- Kitchen: ${topHotel.kitchen_type}`);
+    }
+    if ((intent.requiresLaundry || intent.requiresInSuiteLaundry) && topHotel.laundry_type) {
+      bullets.push(`- Laundry: ${topHotel.laundry_type}`);
+    }
+    if (intent.requiresPool && topHotel.pool_features) {
+      bullets.push(`- Pool: ${topHotel.pool_features}`);
+    }
+    if (intent.requiresKidsClub || intent.kidsAges.length > 0) {
+      if (topHotel.kids_club_age_range) {
+        const isAct = /family activity program|activities/i.test(topHotel.kids_club_age_range);
+        const label = isAct ? 'Family Activities' : 'Kids Club';
+        bullets.push(`- ${label}: ${topHotel.kids_club_age_range}`);
+      }
+    }
+    if (intent.requiresInfantCare || intent.requiresBabysitting || intent.requiresInfantCareOrBabysitting || (intent.infantsCount && intent.infantsCount > 0) || intent.kidsAges.some(a => a <= 2)) {
+      if (topHotel.infant_care_status) bullets.push(`- Infant Care: ${topHotel.infant_care_status}`);
+    }
+    if (intent.requiresConnectingRooms || intent.requiresGuaranteedConnectingRooms) {
+      if (topHotel.connecting_rooms_status) bullets.push(`- Connecting Rooms: ${topHotel.connecting_rooms_status}`);
+    }
+    if (bullets.length === 0) {
+      if (topHotel.room_setup) bullets.push(`- Room Setup: ${topHotel.room_setup}`);
+      if (topHotel.pool_features) bullets.push(`- Pool: ${topHotel.pool_features}`);
+    }
 
-    const sanitized = isBengali
-      ? `আপনার পরিবারের ভ্রমণের জন্য ${topHotel.name} একটি চমৎকার ম্যাচ! 🎉\n\n${bullets.join('\n')}\n\nডাটাবেজ রেকর্ড অনুসারে সকল তথ্য যাচাই করা হয়েছে।`
-      : `Yay! Here is why ${topHotel.name} is a fantastic match for your family trip! 🎉\n\n${bullets.join('\n')}\n\nAll details verified against verified database records (${topHotel.official_source_url || 'Verified Hotel Catalog'}).`;
+    const supervisionDisclosureText = topHotel.evaluationDetail?.activitySupervisionUnknown
+      ? '\n\nDisclosure: Age limits and supervision details for the family activity program are unknown in database records.'
+      : '';
+
+    let sanitized: string;
+    if (isBengali) {
+      sanitized = topHotel.isSynthetic
+        ? `বিজ্ঞপ্তি: ${topHotel.name} হলো ডাটাবেজ টেস্ট ম্যাচ (যাচাইকৃত নয় — সিন্থেটিক টেস্ট ডাটা)। এই টেস্ট রেকর্ডটি আপনার চাহিদা পূরণ করে, তবে এটি বাস্তব যাচাইকৃত হোটেল নয়:\n\n${bullets.join('\n')}${supervisionDisclosureText}`
+        : `আপনার পরিবারের ভ্রমণের জন্য ${topHotel.name} একটি চমৎকার ম্যাচ! 🎉\n\n${bullets.join('\n')}${supervisionDisclosureText}\n\nডাটাবেজ রেকর্ড অনুসারে সকল তথ্য যাচাই করা হয়েছে।`;
+    } else {
+      sanitized = topHotel.isSynthetic
+        ? `Notice: ${topHotel.name} is a database test match (NOT VERIFIED — SYNTHETIC TEST DATA). This synthetic test record matches your search requirements, but is not a real-world verified hotel:\n\n${bullets.join('\n')}${supervisionDisclosureText}`
+        : `Yay! Here is why ${topHotel.name} is a fantastic match for your family trip! 🎉\n\n${bullets.join('\n')}${supervisionDisclosureText}\n\nAll details verified against verified database records (${topHotel.official_source_url || 'Verified Hotel Catalog'}).`;
+    }
 
     return {
       isValid: false,

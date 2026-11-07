@@ -68,11 +68,12 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
     }
 
+    const noCache = req.headers.get("cache-control")?.includes("no-cache") || req.nextUrl.searchParams.has("t");
     const now = Date.now();
-    if (cachedAdminPayload && now - lastCacheTime < ADMIN_CACHE_TTL_MS) {
+    if (!noCache && cachedAdminPayload && now - lastCacheTime < ADMIN_CACHE_TTL_MS) {
       return NextResponse.json(cachedAdminPayload, {
         headers: {
-          "Cache-Control": "private, max-age=15, stale-while-revalidate=30",
+          "Cache-Control": "no-store, no-cache, must-revalidate",
         },
       });
     }
@@ -143,7 +144,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json(payload, {
       headers: {
-        "Cache-Control": "private, max-age=15, stale-while-revalidate=30",
+        "Cache-Control": "no-store, no-cache, must-revalidate",
       },
     });
   } catch (err: any) {
@@ -452,6 +453,8 @@ export async function POST(req: NextRequest) {
         created_at: new Date().toISOString(),
       });
 
+      invalidateAdminCache();
+
       return NextResponse.json({
         success: true,
         message: `Successfully processed and synchronized ${records.length} hotel records with the AI Decision Engine.`,
@@ -496,6 +499,8 @@ export async function POST(req: NextRequest) {
           console.warn("[Supabase add hotel error]:", dbErr);
         }
       }
+
+      invalidateAdminCache();
 
       return NextResponse.json({
         success: true,
@@ -545,6 +550,8 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      invalidateAdminCache();
+
       return NextResponse.json({
         success: true,
         hotel: { id: hotel.id, ...updatePayload },
@@ -564,6 +571,8 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      invalidateAdminCache();
+
       return NextResponse.json({ success: true, deletedId: id });
     }
 
@@ -579,6 +588,8 @@ export async function POST(req: NextRequest) {
           console.warn("[Supabase toggle status error]:", dbErr);
         }
       }
+
+      invalidateAdminCache();
 
       return NextResponse.json({ success: true, newStatus });
     }

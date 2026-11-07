@@ -207,6 +207,14 @@ Extraction Rules:
     if (parsed.requiresInSuiteLaundry) mandatoryRequirements.push('in_suite_laundry');
     else if (reqLaundry) mandatoryRequirements.push('laundry');
 
+    const reqPool = Boolean(parsed.requiresPool || /pool|swimming|splash\s*(?:pad|area)|water\s*park|সুইমিং\s*পুল/i.test(userMessage));
+    const reqActivities = Boolean(parsed.requiresActivities || parsed.requiresChildrenActivities || parsed.requiresFamilyActivities || /children['’\s]*activities|activities\s+for\s+children|kids\s*activities|family\s*activit(?:y|ies)|family\s*activity\s*program|activity\s*program|kids\s*program|পারিবারিক\s*কার্যক্রম|বাচ্চাদের\s*কার্যক্রম/i.test(userMessage));
+    if (reqPool && !mandatoryRequirements.includes('pool')) mandatoryRequirements.push('pool');
+    if (reqActivities && !mandatoryRequirements.includes('activities')) mandatoryRequirements.push('activities');
+
+    const keyAmenities = Array.isArray(parsed.keyAmenities) ? [...parsed.keyAmenities] : [];
+    if (reqPool && !keyAmenities.includes('Pool')) keyAmenities.push('Pool');
+
     const hasMandatoryCapacity = Boolean(
       parsed.hasMandatoryCapacity ||
       /\b(?:family of|party of|accommodate(?: a family of)?|accommodating|sleeps?|capacity\s*of)\s*[0-9]+/i.test(userMessage) ||
@@ -240,9 +248,13 @@ Extraction Rules:
       requiresInSuiteLaundry: Boolean(parsed.requiresInSuiteLaundry),
       hasTeens: Boolean(parsed.hasTeens) || finalKidsAges.some((a: number) => a >= 13 && a <= 17),
       requiresKidsClub: Boolean(parsed.requiresKidsClub || /kids\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities)|কিডস\s*ক্লাব/i.test(userMessage)),
+      requiresPool: reqPool,
+      requiresActivities: reqActivities,
+      requiresChildrenActivities: reqActivities,
+      requiresFamilyActivities: reqActivities,
       requiresShuttle: Boolean(parsed.requiresShuttle),
       preferredCategory: parsed.preferredCategory || null,
-      keyAmenities: Array.isArray(parsed.keyAmenities) ? parsed.keyAmenities : [],
+      keyAmenities,
       summaryOfIntent: parsed.summaryOfIntent || userMessage.slice(0, 100),
     };
   } catch (error) {
@@ -545,7 +557,11 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
 
   // 7. Desired Key Amenities
   const keyAmenities: string[] = [];
-  if (lower.includes('pool') || lower.includes('সুইমিং पूल') || lower.includes('সুইমিং পুল')) keyAmenities.push('Pool');
+  const requiresPool = Boolean(
+    lower.includes('pool') || lower.includes('সুইমিং pool') || lower.includes('সুইমিং पूल') || lower.includes('সুইমিং পুল') ||
+    lower.includes('swimming') || lower.includes('splash')
+  );
+  if (requiresPool) keyAmenities.push('Pool');
   if (lower.includes('water park') || lower.includes('waterpark') || lower.includes('পানি পার্ক')) keyAmenities.push('Water Park');
   if (lower.includes('beach') || lower.includes('সৈকত')) keyAmenities.push('Beach');
   if (lower.includes('breakfast') || lower.includes('নাস্তা')) keyAmenities.push('Breakfast');
@@ -555,37 +571,131 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     keyAmenities.push('Pool', 'Kids Club');
   }
 
+  const requiresActivities = /children['’\s]*activities|activities\s+for\s+children|kids\s*activities|family\s*activit(?:y|ies)|family\s*activity\s*program|activity\s*program|kids\s*program|পারিবারিক\s*কার্যক্রম|বাচ্চাদের\s*কার্যক্রম/i.test(lower);
+  const requiresChildrenActivities = requiresActivities;
+  const requiresFamilyActivities = requiresActivities;
+
+  // QA 5 Helper: Detect if an amenity is expressed as a preference rather than a mandatory requirement
+  const isPref = (keywordRegex: RegExp): boolean => {
+    const match = lower.match(keywordRegex);
+    if (!match || match.index === undefined) return false;
+    const start = Math.max(0, match.index - 70);
+    const end = Math.min(lower.length, match.index + match[0].length + 70);
+    const windowText = lower.slice(start, end);
+    const prefTerms = /\b(ideally|preferably|prefer|preference|would be nice|nice to have|if possible|bonus if|would love|great to have|optional|if available|open to|flexible on)\b/i;
+    const mandatoryTerms = /\b(must|strictly|required|mandatory|dealbreaker|need to have|have to have|essential|only|guaranteed)\b/i;
+    return prefTerms.test(windowText) && !mandatoryTerms.test(windowText);
+  };
+
+  // QA 5 Requirement 2: Ask clarification when the distinction between mandatory requirements and preferences is unclear
+  let isClarificationNeeded = false;
+  let clarificationPrompt: string | undefined = undefined;
+  const ambiguousMatch = lower.match(/\b(maybe|perhaps|thinking of|thinking about|might want|could use|could have|possibly)\s+(?:a\s+|an\s+|with\s+)?(full\s*kitchen|kitchen|in-suite\s*laundry|laundry|pool|connecting\s*rooms?|kids\s*club|infant\s*care|crib)/i);
+  if (ambiguousMatch && ambiguousMatch[2]) {
+    isClarificationNeeded = true;
+    const fac = ambiguousMatch[2].trim();
+    clarificationPrompt = `To make sure we find the best match for your family: Is having a ${fac} a strict mandatory requirement (must-have) or a flexible preference (nice-to-have)?`;
+  }
+
   const mandatoryRequirements: string[] = [];
+  const preferenceRequirements: string[] = [];
+
   if (minRoomCapacity && minRoomCapacity > 0) mandatoryRequirements.push('occupancy');
-  if (requiresCrib) mandatoryRequirements.push('crib');
-  if (requiresPackAndPlay) mandatoryRequirements.push('pack_and_play');
+
+  if (requiresPool) {
+    if (isPref(/pool|swimming|splash|পুলের/i)) preferenceRequirements.push('pool');
+    else mandatoryRequirements.push('pool');
+  }
+
+  if (requiresActivities) {
+    if (isPref(/activities|program/i)) preferenceRequirements.push('activities');
+    else mandatoryRequirements.push('activities');
+  }
+
+  if (requiresCrib) {
+    if (isPref(/crib|pack\s*['’n\s-]*play/i)) preferenceRequirements.push('crib');
+    else mandatoryRequirements.push('crib');
+  }
+  if (requiresPackAndPlay) {
+    if (isPref(/pack\s*['’n\s-]*play/i)) preferenceRequirements.push('pack_and_play');
+    else mandatoryRequirements.push('pack_and_play');
+  }
   if (requiresBottleWarming) mandatoryRequirements.push('bottle_warming');
   if (requiresBabyFoodPrep) mandatoryRequirements.push('baby_food_prep');
-  if (requiresInfantCareOrBabysitting) mandatoryRequirements.push('infant_care_or_babysitting');
-  else {
-    if (requiresSupervisedInfantCare || requiresInfantCare) mandatoryRequirements.push('infant_care');
-    if (requiresBabysitting) mandatoryRequirements.push('babysitting');
+  if (requiresInfantCareOrBabysitting) {
+    if (isPref(/infant\s*care|babysitt/i)) preferenceRequirements.push('infant_care_or_babysitting');
+    else mandatoryRequirements.push('infant_care_or_babysitting');
+  } else {
+    if (requiresSupervisedInfantCare || requiresInfantCare) {
+      if (isPref(/infant\s*care|nursery|daycare/i)) preferenceRequirements.push('infant_care');
+      else mandatoryRequirements.push('infant_care');
+    }
+    if (requiresBabysitting) {
+      if (isPref(/babysitt/i)) preferenceRequirements.push('babysitting');
+      else mandatoryRequirements.push('babysitting');
+    }
   }
-  if (requiresElevatorAccess || requiresElevator) mandatoryRequirements.push('elevator');
-  if (requiresStepFreeAreas || requiresStepFreeAccess) mandatoryRequirements.push('step_free');
-  if (requiresAccessibleRoom) mandatoryRequirements.push('accessible_room');
+
+  if (requiresElevatorAccess || requiresElevator) {
+    if (isPref(/elevator|lift/i)) preferenceRequirements.push('elevator');
+    else mandatoryRequirements.push('elevator');
+  }
+  if (requiresStepFreeAreas || requiresStepFreeAccess) {
+    if (isPref(/step[- ]free/i)) preferenceRequirements.push('step_free');
+    else mandatoryRequirements.push('step_free');
+  }
+  if (requiresAccessibleRoom) {
+    if (isPref(/accessible\s*room/i)) preferenceRequirements.push('accessible_room');
+    else mandatoryRequirements.push('accessible_room');
+  }
   if (requiresAccessibleBathroom) mandatoryRequirements.push('accessible_bathroom');
   if (requiresWheelchairRoutes) mandatoryRequirements.push('wheelchair_routes');
 
-  if (requiresFullKitchenOnly || requiresFullKitchen) mandatoryRequirements.push('full_kitchen');
-  else if (requiresKitchenette) mandatoryRequirements.push('kitchenette');
-  else if (requiresMiniFridgeOnly) mandatoryRequirements.push('mini_fridge');
-  else if (requiresMicrowaveOnly) mandatoryRequirements.push('microwave');
-  else if (requiresKitchen) mandatoryRequirements.push('kitchen');
+  // Kitchen handling (QA 5: "ideally", "preferably", "would be nice" are preferences)
+  if (requiresFullKitchenOnly || requiresFullKitchen) {
+    if (isPref(/full\s*kitchen/i)) preferenceRequirements.push('full_kitchen');
+    else mandatoryRequirements.push('full_kitchen');
+  } else if (requiresKitchenette) {
+    if (isPref(/kitchenette/i)) preferenceRequirements.push('kitchenette');
+    else mandatoryRequirements.push('kitchenette');
+  } else if (requiresMiniFridgeOnly) {
+    mandatoryRequirements.push('mini_fridge');
+  } else if (requiresMicrowaveOnly) {
+    mandatoryRequirements.push('microwave');
+  } else if (requiresKitchen) {
+    if (isPref(/kitchen|cook|stove|রান্নাঘর/i)) preferenceRequirements.push('kitchen');
+    else mandatoryRequirements.push('kitchen');
+  }
 
-  if (requiresInSuiteWasherDryer || requiresInSuiteLaundry) mandatoryRequirements.push('in_suite_laundry');
-  else if (requiresSharedGuestLaundry) mandatoryRequirements.push('shared_laundry');
-  else if (requiresLaundryService) mandatoryRequirements.push('laundry_service');
-  else if (requiresLaundry) mandatoryRequirements.push('laundry');
+  // Laundry handling (QA 5: "ideally", "preferably", "would be nice" are preferences)
+  if (requiresInSuiteWasherDryer || requiresInSuiteLaundry) {
+    if (isPref(/in-suite\s*(?:laundry|washer)|in-room\s*(?:laundry|washer)/i)) preferenceRequirements.push('in_suite_laundry');
+    else mandatoryRequirements.push('in_suite_laundry');
+  } else if (requiresSharedGuestLaundry) {
+    if (isPref(/shared\s*(?:guest\s*)?laundry/i)) preferenceRequirements.push('shared_laundry');
+    else mandatoryRequirements.push('shared_laundry');
+  } else if (requiresLaundryService) {
+    mandatoryRequirements.push('laundry_service');
+  } else if (requiresLaundry) {
+    if (isPref(/guest\s*laundry|laundry(?:\s*facilities)?|washer|dryer|লন্ড্রি/i)) preferenceRequirements.push('laundry');
+    else mandatoryRequirements.push('laundry');
+  }
 
-  if (requiresGuaranteedConnectingRooms) mandatoryRequirements.push('guaranteed_connecting_rooms');
+  if (requiresGuaranteedConnectingRooms) {
+    mandatoryRequirements.push('guaranteed_connecting_rooms');
+  } else if (requiresConnectingRooms) {
+    if (isPref(/connecting|adjoining/i)) preferenceRequirements.push('connecting_rooms');
+    else mandatoryRequirements.push('connecting_rooms');
+  }
+
   if (requiresCarSeat) mandatoryRequirements.push('car_seat');
   if (requiresAllergyDining) mandatoryRequirements.push('allergy_dining');
+
+  const requiresKidsClub = /kids\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities)|কিডস\s*ক্লাব/i.test(lower);
+  if (requiresKidsClub) {
+    if (isPref(/kids\s*club/i)) preferenceRequirements.push('kids_club');
+    else mandatoryRequirements.push('kids_club');
+  }
 
   const hasMandatoryBudget = Boolean(maxBudget !== null && (lower.includes('under') || lower.includes('below') || lower.includes('max') || lower.includes('strictly') || lower.includes('budget') || lower.includes('বাজেট')));
   if (hasMandatoryBudget) mandatoryRequirements.push('budget');
@@ -617,6 +727,9 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     requiresAccessibleBathroom,
     requiresWheelchairRoutes,
     mandatoryRequirements,
+    preferenceRequirements,
+    isClarificationNeeded,
+    clarificationPrompt,
     requiresConnectingRooms,
     requiresGuaranteedConnectingRooms,
     requiresCarSeat,
@@ -636,6 +749,10 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     requiresLaundryService,
     hasTeens,
     requiresKidsClub: /kids\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities)|কিডস\s*ক্লাব/i.test(lower),
+    requiresPool,
+    requiresActivities,
+    requiresChildrenActivities,
+    requiresFamilyActivities,
     requiresShuttle,
     preferredCategory,
     keyAmenities,

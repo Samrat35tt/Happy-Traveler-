@@ -13,6 +13,7 @@ import {
   Bed,
   ExternalLink,
   ShieldCheck,
+  Navigation,
 } from "lucide-react";
 import { validateHotelCardData, NOT_AVAILABLE_TEXT } from "@/lib/engine/hotel-validator";
 
@@ -63,6 +64,8 @@ interface HorizontalHotelCardProps {
   onViewDetails: (hotel: HotelData) => void;
   onToggleSave?: (hotelId: string) => void;
   isSaved?: boolean;
+  isSelected?: boolean;
+  onSelectHotel?: (hotelId: string) => void;
 }
 
 export function HorizontalHotelCard({
@@ -70,6 +73,8 @@ export function HorizontalHotelCard({
   onViewDetails,
   onToggleSave,
   isSaved = false,
+  isSelected = false,
+  onSelectHotel,
 }: HorizontalHotelCardProps) {
   const [saved, setSaved] = useState(isSaved);
 
@@ -90,7 +95,15 @@ export function HorizontalHotelCard({
   const neutralPlaceholder = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='260' viewBox='0 0 400 260' fill='none'%3E%3Crect width='400' height='260' fill='%23f1f5f9'/%3E%3Cpath d='M160 110h80v40h-80z' fill='%23cbd5e1'/%3E%3Ctext x='200' y='180' font-family='sans-serif' font-size='12' fill='%2364748b' text-anchor='middle'%3EImage: Not available in our database%3C/text%3E%3C/svg%3E";
 
   return (
-    <div className="bg-white rounded-3xl border border-gray-200/90 overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.03)] hover:shadow-md transition-shadow flex flex-col justify-between group">
+    <div
+      id={`hotel-card-${validated.id}`}
+      onClick={() => onSelectHotel?.(validated.id)}
+      className={`bg-white rounded-3xl border overflow-hidden transition-all flex flex-col justify-between group ${
+        isSelected
+          ? "ring-2 ring-[#4B5F9B] border-[#4B5F9B] shadow-md bg-blue-50/5"
+          : "border-gray-200/90 shadow-[0_1px_3px_rgba(0,0,0,0.03)] hover:shadow-md"
+      }`}
+    >
       {/* Top Image: Confirm image belongs to that hotel; never reuse another hotel's photo */}
       <div className="relative h-44 w-full overflow-hidden bg-gray-100">
         {validated.hasOwnImage && validated.imageUrl ? (
@@ -157,13 +170,41 @@ export function HorizontalHotelCard({
             )}
           </div>
 
-          {/* Location & Proximity: Never generate unsupported proximity claims */}
-          <div className="flex items-center gap-1.5 mt-1 text-xs text-gray-500 min-w-0">
-            <MapPin className="w-3.5 h-3.5 text-gray-400 shrink-0" />
-            <span className="truncate">
-              {validated.location}
-              {validated.proximity ? ` • ${validated.proximity}` : ""}
-            </span>
+          {/* Location, Address & Verified Coordinates: Never infer exact locations */}
+          <div className="flex flex-col gap-1 mt-1 text-xs text-gray-500 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <MapPin className="w-3.5 h-3.5 text-gray-400 shrink-0" />
+              <span className="truncate" title={validated.address ? `${validated.address}, ${validated.location}` : validated.location}>
+                {validated.address ? `${validated.address}, ${validated.location}` : validated.location}
+                {validated.proximity ? ` • ${validated.proximity}` : ""}
+              </span>
+            </div>
+
+            {/* Coordinates & Google Maps Directions */}
+            <div className="flex items-center gap-2 text-[11px] text-gray-500 pl-5">
+              {validated.hasValidCoordinates && validated.coordinatesFormatted ? (
+                <>
+                  <span className="font-mono text-gray-600 bg-gray-50 px-1.5 py-0.5 rounded border border-gray-100 text-[10px] shrink-0">
+                    {validated.coordinatesFormatted}
+                  </span>
+                  {validated.directionsUrl && (
+                    <a
+                      href={validated.directionsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1 text-[#4B5F9B] hover:underline font-medium text-[11px] shrink-0 ml-auto"
+                      title="Open Google Maps Directions"
+                    >
+                      <Navigation className="w-3 h-3 text-[#4B5F9B]" />
+                      <span>Directions</span>
+                    </a>
+                  )}
+                </>
+              ) : (
+                <span className="text-gray-400 italic text-[10.5px]">Location coordinates: Not available in our database.</span>
+              )}
+            </div>
           </div>
 
           {/* Amenities Row: Never assume hotel has a pool, kitchen, laundry, or shuttle */}

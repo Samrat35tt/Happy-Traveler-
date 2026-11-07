@@ -13,6 +13,10 @@ export interface HotelData {
   id: string;
   name: string;
   location: string;
+  address?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
+  directionsUrl?: string | null;
   proximity?: string;
   imageUrl?: string;
   matchStatus: "matches" | "most" | "worth";
@@ -100,6 +104,11 @@ export function HotelCard({ hotel, onViewDetails }: HotelCardProps) {
               <span className="text-[11px] italic text-gray-500 leading-tight">Image: Not available in our database.</span>
             </div>
           )}
+          {hotel.isSynthetic && (
+            <span className="absolute top-2 left-2 bg-amber-600/95 text-white font-semibold text-[9.5px] px-2 py-0.5 rounded-full shadow-md tracking-wide">
+              NOT VERIFIED — SYNTHETIC TEST DATA
+            </span>
+          )}
         </div>
 
         {/* Card Details */}
@@ -185,8 +194,12 @@ export function HotelCard({ hotel, onViewDetails }: HotelCardProps) {
           {/* Footer Row: Source Transparency + View Details Button */}
           <div className="flex items-center justify-between gap-2 pt-1 border-t border-gray-100/60">
             {/* Source Transparency Badge */}
-            <div className="flex items-center gap-1.5 bg-[#edf7f0] text-[#0c8756] px-2.5 py-1 rounded-full text-[11.5px] font-medium">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#0c8756] shrink-0" />
+            <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-medium ${
+              hotel.isSynthetic
+                ? "bg-amber-50 text-amber-900 border border-amber-200"
+                : "bg-[#edf7f0] text-[#0c8756]"
+            }`}>
+              <ShieldCheck className={`w-3.5 h-3.5 ${hotel.isSynthetic ? "text-amber-600" : "text-[#0c8756]"} shrink-0`} />
               <span className="truncate max-w-[240px]">
                 {validated.verificationStatus} • Source: {validated.source} ({validated.lastVerifiedAt})
               </span>

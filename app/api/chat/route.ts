@@ -63,15 +63,33 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { message, familyMembers, conversationHistory, destination, homeLocation, travelStyle } = body;
 
-    if (!message || typeof message !== 'string' || !message.trim()) {
-      return NextResponse.json(
-        { success: false, error: 'Message field is required.' },
-        { status: 400 }
-      );
-    }
-
-    const trimmedMessage = message.trim();
+    const trimmedMessage = typeof message === 'string' ? message.trim() : '';
     isBengali = /[\u0980-\u09FF]/.test(trimmedMessage);
+
+    // Handle empty or whitespace message gracefully (Section 7: Empty and Meaningless Input)
+    if (!trimmedMessage) {
+      return NextResponse.json({
+        success: true,
+        data: {
+          reply: isBengali ? 'আমি আছি! আমি আপনাকে কীভাবে সাহায্য করতে পারি?' : "I'm here! What would you like help with?",
+          recommendedHotels: [],
+          followUpSuggestions: isBengali
+            ? ['পারিবারিক হোটেল খুঁজুন', 'গন্তব্যের পরামর্শ']
+            : ['Find family resorts in Orlando', 'Explore San Diego beach hotels', 'Traveling with a baby'],
+          parsedIntent: {
+            destination: null,
+            kidsAges: [],
+            requiresInfantCare: false,
+            requiresConnectingRooms: false,
+            keyAmenities: [],
+            summaryOfIntent: '',
+            preferredCategory: null,
+          },
+          classification: 'EMPTY_OR_MEANINGLESS',
+          decision: 'NO_ACTION',
+        },
+      });
+    }
 
     // 5. Adversarial Threat & Prompt Injection Inspection
     const threatCheck = inspectSecurityThreat(trimmedMessage);

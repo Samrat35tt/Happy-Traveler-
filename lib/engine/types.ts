@@ -115,6 +115,8 @@ export interface HotelEvaluationDetail {
   accessibleBathroomNotes?: string;
   wheelchairRoutesStatus?: RequirementStatus;
   wheelchairRoutesNotes?: string;
+  confirmedRoomLevelAccessibilityStatus?: RequirementStatus;
+  confirmedRoomLevelAccessibilityNotes?: string;
   connectingRoomsStatus?: RequirementStatus;
   connectingRoomsNotes?: string;
   airportCarSeatStatus?: RequirementStatus;
@@ -123,6 +125,11 @@ export interface HotelEvaluationDetail {
   dietaryAllergyNotes?: string;
   kidsClubStatus?: RequirementStatus;
   kidsClubNotes?: string;
+  poolStatus?: RequirementStatus;
+  poolNotes?: string;
+  activitiesStatus?: RequirementStatus;
+  activitiesNotes?: string;
+  activitySupervisionUnknown?: boolean;
   budgetStatus?: RequirementStatus;
   budgetNotes?: string;
   shuttleStatus?: RequirementStatus;
@@ -181,6 +188,10 @@ export interface ParsedTripIntent {
   requiresLaundryService?: boolean;
   hasTeens?: boolean;
   requiresKidsClub?: boolean;
+  requiresPool?: boolean;
+  requiresActivities?: boolean;
+  requiresChildrenActivities?: boolean;
+  requiresFamilyActivities?: boolean;
   requiresShuttle?: boolean;
   requiresElevator?: boolean;
   requiresElevatorAccess?: boolean;
@@ -190,6 +201,9 @@ export interface ParsedTripIntent {
   requiresAccessibleBathroom?: boolean;
   requiresWheelchairRoutes?: boolean;
   mandatoryRequirements?: string[];
+  preferenceRequirements?: string[];
+  isClarificationNeeded?: boolean;
+  clarificationPrompt?: string;
   preferredCategory: 'Resort' | 'Hotel' | 'Villa' | 'Boutique' | 'All' | null;
   keyAmenities: string[];
   summaryOfIntent: string;
@@ -201,6 +215,9 @@ export interface HotelRecord {
   destination: string;
   location: string;
   category: string;
+  address?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   status?: 'Active' | 'Inactive' | 'Archived' | string;
   rating?: number | null;
   review_count?: number | null;
@@ -241,9 +258,60 @@ export interface RecommendedHotel extends HotelRecord {
   evaluationDetail?: HotelEvaluationDetail;
 }
 
+export type InputCategory =
+  // Travel-related
+  | 'HOTEL_SEARCH'
+  | 'DESTINATION_DISCOVERY'
+  | 'HOTEL_INFORMATION'
+  | 'TRAVEL_INFORMATION'
+  | 'FAMILY_TRAVEL_REQUIREMENT'
+  | 'FOLLOW_UP'
+  | 'CONTEXT_CORRECTION'
+  | 'CLARIFICATION_RESPONSE'
+  // Conversational
+  | 'GREETING'
+  | 'THANK_YOU'
+  | 'GENERAL_QUESTION'
+  | 'CASUAL_CONVERSATION'
+  | 'FEEDBACK'
+  // Unrelated or inappropriate
+  | 'OFF_TOPIC'
+  | 'SEXUAL_OR_INAPPROPRIATE'
+  | 'PERSONAL_INFORMATION_REQUEST'
+  | 'ABUSIVE_OR_HOSTILE'
+  | 'EMPTY_OR_MEANINGLESS'
+  | 'UNSAFE_REQUEST'
+  | 'UNCLEAR_INTENT';
+
+export type DecisionAction =
+  | 'ANSWER'
+  | 'GREET'
+  | 'SEARCH'
+  | 'CLARIFY'
+  | 'CONTINUE'
+  | 'UPDATE_CONTEXT'
+  | 'REDIRECT'
+  | 'REFUSE'
+  | 'NO_ACTION';
+
+export interface InputClassificationResult {
+  category: InputCategory;
+  decision: DecisionAction;
+  confidence: number;
+  reasoning: string;
+  isSearchAuthorized: boolean;
+  requiresClarification?: boolean;
+  clarificationPrompt?: string;
+  isDestinationCleared?: boolean;
+  updatedDestination?: string | null;
+  targetHotelName?: string | null;
+}
+
 export interface EngineDecisionResult {
   reply: string;
   recommendedHotels: RecommendedHotel[];
   followUpSuggestions: string[];
   parsedIntent: ParsedTripIntent;
+  classification?: InputCategory;
+  decision?: DecisionAction;
 }

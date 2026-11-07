@@ -2,7 +2,7 @@
 
 import React from "react";
 import { HotelData } from "./HotelCard";
-import { X, Check, MapPin, Users, Baby, DoorOpen, ShieldCheck, ExternalLink, Bus, Waves, Building2 } from "lucide-react";
+import { X, Check, MapPin, Users, Baby, DoorOpen, ShieldCheck, ExternalLink, Bus, Waves, Building2, Navigation } from "lucide-react";
 import { validateHotelCardData, NOT_AVAILABLE_TEXT } from "@/lib/engine/hotel-validator";
 
 interface HotelDetailsModalProps {
@@ -65,25 +65,52 @@ export function HotelDetailsModal({ hotel, onClose }: HotelDetailsModalProps) {
           <h2 className="text-xl font-bold text-gray-900 tracking-tight">
             {validated.name}
           </h2>
-          <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500 mt-1">
-            <div className="flex items-center gap-1">
-              <MapPin className="w-3.5 h-3.5 text-emerald-600" />
-              <span>
-                {validated.location}
+          {/* Location & Verified Address */}
+          <div className="flex flex-col gap-1.5 mt-1.5 text-xs text-gray-600">
+            <div className="flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span className="font-medium text-gray-800">
+                {validated.address ? `${validated.address}, ${validated.location}` : validated.location}
                 {validated.proximity ? ` • ${validated.proximity}` : ""}
               </span>
             </div>
-            {hotel.officialUrl && (
-              <a
-                href={hotel.officialUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[#0c8756] hover:underline font-semibold"
-              >
-                <span>Official Hotel Website</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
-            )}
+
+            {/* Verified Coordinates & Google Maps Directions */}
+            <div className="flex flex-wrap items-center gap-3 pl-5 text-[11px] text-gray-500">
+              {validated.hasValidCoordinates && validated.coordinatesFormatted ? (
+                <>
+                  <span className="font-mono bg-gray-100 text-gray-700 px-2 py-0.5 rounded text-[10.5px]">
+                    Coordinates: {validated.coordinatesFormatted}
+                  </span>
+                  {validated.directionsUrl && (
+                    <a
+                      href={validated.directionsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[#4B5F9B] hover:underline font-semibold"
+                    >
+                      <Navigation className="w-3 h-3 text-[#4B5F9B]" />
+                      <span>Get Directions on Google Maps</span>
+                      <ExternalLink className="w-2.5 h-2.5" />
+                    </a>
+                  )}
+                </>
+              ) : (
+                <span className="text-gray-400 italic">Location coordinates: Not available in our database.</span>
+              )}
+
+              {hotel.officialUrl && (
+                <a
+                  href={hotel.officialUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[#0c8756] hover:underline font-semibold ml-auto"
+                >
+                  <span>Official Hotel Website</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+            </div>
           </div>
 
           {/* Source Transparency Badge */}

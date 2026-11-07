@@ -508,6 +508,10 @@ export default function AdminPortalPage() {
                     const json = await res.json();
                     setIsAddHotelModalOpen(false);
                     if (json.success) {
+                      try {
+                        sessionStorage.removeItem("happytraveler_admin_hotels_cache");
+                        window.dispatchEvent(new CustomEvent("happytraveler:refresh_hotels"));
+                      } catch (e) {}
                       showToast(`Hotel "${newHotelForm.name}" synchronized with RAG decision engine!`);
                       setNewHotelForm({
                         name: "",

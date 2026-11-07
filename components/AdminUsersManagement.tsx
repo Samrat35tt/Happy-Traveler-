@@ -158,7 +158,8 @@ export function AdminUsersManagement() {
     }
   }, [totalPages, currentPage]);
 
-  const startIndex = (currentPage - 1) * PAGE_SIZE;
+  const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
+  const startIndex = (safeCurrentPage - 1) * PAGE_SIZE;
   const endIndex = Math.min(startIndex + PAGE_SIZE, filteredUsers.length);
   const paginatedUsers = filteredUsers.slice(startIndex, startIndex + PAGE_SIZE);
 
@@ -527,7 +528,7 @@ export function AdminUsersManagement() {
             <div className="flex items-center gap-1">
               <button
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                disabled={currentPage <= 1}
+                disabled={safeCurrentPage <= 1}
                 aria-label="Previous Page"
                 className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center text-gray-600 transition-colors"
               >
@@ -539,7 +540,7 @@ export function AdminUsersManagement() {
                   key={page}
                   onClick={() => setCurrentPage(page)}
                   className={`w-7 h-7 rounded-lg text-xs font-semibold flex items-center justify-center transition-all cursor-pointer ${
-                    currentPage === page
+                    safeCurrentPage === page
                       ? "bg-[#4B5F9B] text-white font-bold shadow-xs"
                       : "border border-gray-200 hover:bg-gray-50 text-gray-700"
                   }`}
@@ -550,7 +551,7 @@ export function AdminUsersManagement() {
 
               <button
                 onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                disabled={currentPage >= totalPages}
+                disabled={safeCurrentPage >= totalPages}
                 aria-label="Next Page"
                 className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center text-gray-600 transition-colors"
               >

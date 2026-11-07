@@ -115,7 +115,10 @@ export function AdminHotelsView({
 
   const fetchHotels = async () => {
     try {
-      const res = await fetch("/api/admin/data");
+      const res = await fetch(`/api/admin/data?t=${Date.now()}`, {
+        cache: "no-store",
+        headers: { "Cache-Control": "no-cache" },
+      });
       if (res.ok) {
         const json = await res.json();
         if (json.success && json.data && Array.isArray(json.data.hotels)) {
@@ -201,7 +204,8 @@ export function AdminHotelsView({
     }
   }, [totalPages, currentPage]);
 
-  const startIndex = (currentPage - 1) * PAGE_SIZE;
+  const safeCurrentPage = Math.min(Math.max(1, currentPage), totalPages);
+  const startIndex = (safeCurrentPage - 1) * PAGE_SIZE;
   const endIndex = Math.min(startIndex + PAGE_SIZE, filteredHotels.length);
   const paginatedHotels = filteredHotels.slice(startIndex, startIndex + PAGE_SIZE);
 
@@ -666,7 +670,7 @@ export function AdminHotelsView({
           <div className="flex items-center gap-1">
             <button
               onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={currentPage <= 1}
+              disabled={safeCurrentPage <= 1}
               aria-label="Previous Page"
               className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center text-gray-600 cursor-pointer transition-colors"
             >
@@ -677,7 +681,7 @@ export function AdminHotelsView({
               .filter((p) => {
                 if (totalPages <= 7) return true;
                 if (p === 1 || p === totalPages) return true;
-                return Math.abs(p - currentPage) <= 1;
+                return Math.abs(p - safeCurrentPage) <= 1;
               })
               .reduce<(number | string)[]>((acc, p, idx, arr) => {
                 if (idx > 0 && typeof p === "number" && typeof arr[idx - 1] === "number") {
@@ -698,7 +702,7 @@ export function AdminHotelsView({
                     key={`page-${item}`}
                     onClick={() => setCurrentPage(Number(item))}
                     className={`w-7 h-7 rounded-lg text-xs font-semibold flex items-center justify-center transition-all cursor-pointer ${
-                      currentPage === item
+                      safeCurrentPage === item
                         ? "bg-[#4B5F9B] text-white shadow-xs font-bold"
                         : "border border-gray-200 hover:bg-gray-50 text-gray-700"
                     }`}
@@ -710,7 +714,7 @@ export function AdminHotelsView({
 
             <button
               onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-              disabled={currentPage >= totalPages}
+              disabled={safeCurrentPage >= totalPages}
               aria-label="Next Page"
               className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center text-gray-600 cursor-pointer transition-colors"
             >

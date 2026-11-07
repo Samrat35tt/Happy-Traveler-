@@ -370,8 +370,9 @@ export function classifyInfantFacilities(hotel: HotelRecord): Record<InfantFacil
     /no\s+(?:supervised\s*infant\s*care|infant\s*care|nursery|daycare|cr[eè]che)/i.test(combined);
 
   const hasSupervisedMention = !hasNegativeSupervised && (
-    /\b(supervised\s*infant\s*care|infant\s*care\s*center|daycare\s*for\s*infants|licensed\s*daycare|cr[eè]che)\b/i.test(combined) ||
-    (/\b(nursery|infant\s*care|infant|available|yes|provided)\b/i.test(rawInfantCare) && !isInfantCareUnverified)
+    /\b(supervised\s*infant\s*care|infant\s*care\s*center|daycare\s*for\s*infants|licensed\s*daycare|cr[eè]che|nursery)\b/i.test(combined) ||
+    (/\b(nursery|infant\s*care)\b/i.test(rawInfantCare) && !isInfantCareUnverified) ||
+    (/\b(infant|available|yes|provided)\b/i.test(rawInfantCare) && !isInfantCareUnverified && !/babysitt/i.test(combined))
   );
 
   if (hasNegativeSupervised) {
@@ -629,19 +630,29 @@ export function classifyAccessibilityFeatures(hotel: HotelRecord): Record<Access
     };
   }
 
-  // 3. Accessible room availability
+  // 3. Accessible room availability vs Confirmed room-level accessibility
+  // CRITICAL (QA 5 Requirement 6): Distinguish accessible room availability from confirmed room-level accessibility
   let accessibleRoomResult: AttributeEvaluationResult<string>;
   const hasAccRoomMention = /\b(accessible\s*rooms?|ada\s*(?:rooms?|suites?|house)|accessible\s*accommodations?|mobility[- ]accessible\s*(?:rooms?|suites?))\b/i.test(lowerAcc) ||
     (Array.isArray(hotel.amenities) && hotel.amenities.some(a => /accessible rooms/i.test(a)));
 
+  const hasConfirmedRoomLevel = /\b(roll[- ]in\s*shower|grab\s*bars|lowered\s*(?:switches|sink|vanity)|wheelchair\s*accessible\s*bathroom|turning\s*radius)\b/i.test(lowerAcc) ||
+    /\b(roll[- ]in\s*shower|grab\s*bars)\b/i.test(hotel.room_setup || '');
+
   if (hasAccRoomMention && !lowerAcc.includes('accessible room details not yet captured')) {
     const reqOnly = isRequestOnly(rawAcc);
+    const value = hasConfirmedRoomLevel
+      ? (reqOnly ? 'Confirmed room-level accessibility (request-only)' : 'Confirmed room-level accessibility (verified roll-in shower / mobility features)')
+      : (reqOnly ? 'Accessible room availability (request-only in inventory)' : 'Accessible room availability (listed in property inventory; specific in-room features unconfirmed)');
+
     accessibleRoomResult = {
-      value: reqOnly ? 'Accessible room availability (request-only)' : 'Accessible room availability',
+      value,
       status: 'PASS',
       isRequestOnly: reqOnly,
       isUnverified: false,
-      notes: `${reqOnly ? 'Accessible room availability (request-only)' : 'Accessible room availability'} verified in database.`,
+      notes: hasConfirmedRoomLevel
+        ? `${reqOnly ? 'Confirmed room-level accessibility (request-only)' : 'Confirmed room-level accessibility'} verified in database (roll-in shower / grab bars confirmed).`
+        : `Accessible room availability in property inventory verified in database; specific in-room accessibility features (such as roll-in shower) require direct property confirmation.`,
       source,
       lastVerifiedAt,
     };
@@ -1441,6 +1452,25 @@ export function evaluateMandatoryRequirements(
   let stepFreeNotes: string = stepFreeEval.notes;
   let accessibleRoomStatus: RequirementStatus = accessibleRoomEval.status;
   let accessibleRoomNotes: string = accessibleRoomEval.notes;
+
+  // QA 5 Requirement 6: Distinguish accessible room availability from confirmed room-level accessibility
+  const hasConfirmedRoomLevel = /\b(roll[- ]in\s*shower|grab\s*bars|lowered\s*(?:switches|sink|vanity)|wheelchair\s*accessible\s*bathroom|turning\s*radius)\b/i.test((hotel.accessibility || '').toLowerCase()) ||
+    /\b(roll[- ]in\s*shower|grab\s*bars)\b/i.test((hotel.room_setup || '').toLowerCase());
+
+  let confirmedRoomLevelAccessibilityStatus: RequirementStatus;
+  let confirmedRoomLevelAccessibilityNotes: string;
+
+  if (hasConfirmedRoomLevel) {
+    confirmedRoomLevelAccessibilityStatus = 'PASS';
+    confirmedRoomLevelAccessibilityNotes = 'Confirmed room-level accessibility verified in database (roll-in shower / grab bars).';
+  } else if (accessibleRoomStatus === 'PASS') {
+    confirmedRoomLevelAccessibilityStatus = 'UNKNOWN';
+    confirmedRoomLevelAccessibilityNotes = 'Accessible room availability is listed in property inventory, but specific room-level accessibility features (e.g. roll-in shower) are unconfirmed in database.';
+  } else {
+    confirmedRoomLevelAccessibilityStatus = accessibleRoomStatus;
+    confirmedRoomLevelAccessibilityNotes = accessibleRoomNotes;
+  }
+
   let accessibleBathroomStatus: RequirementStatus = accessibleBathEval.status;
   let accessibleBathroomNotes: string = accessibleBathEval.notes;
   let wheelchairRoutesStatus: RequirementStatus = wheelchairRoutesEval.status;
@@ -1559,56 +1589,165 @@ export function evaluateMandatoryRequirements(
     }
   }
 
+  // 15. Pool Requirement Check
+  let poolStatus: RequirementStatus = 'PASS';
+  let poolNotes = 'Pool requirement met or not constrained.';
+  const hasMandatoryPool = Boolean(
+    intent.requiresPool ||
+    (Array.isArray(intent.mandatoryRequirements) && intent.mandatoryRequirements.includes('pool'))
+  );
+
+  if (hasMandatoryPool) {
+    const rawPool = (hotel.pool_features || '').trim();
+    const isPoolConflict = detectFieldConflict(rawPool, [], hotel.must_confirm_checklist || []);
+
+    if (isPoolConflict) {
+      poolStatus = 'CONFLICT';
+      poolNotes = `Database sources disagree regarding pool facilities at ${hotel.name}.`;
+      requirementsConflict.push('Pool (Database sources disagree)');
+    } else {
+      const pLower = rawPool.toLowerCase();
+      const hasNegative = /no\s+pool|none\b|not\s+available|not\s+offered|without\s+a\s+pool/i.test(pLower);
+      const isUnverified = /not\s+yet|unverified|unknown/i.test(pLower) || (!rawPool && !hotel.amenities?.includes('Pool'));
+      const hasPositive = /pool|splash|water-play|water\s*park|zero-entry/i.test(pLower) || (hotel.amenities?.includes('Pool') && !hasNegative && !isUnverified);
+
+      if (hasNegative) {
+        poolStatus = 'FAIL';
+        poolNotes = 'Database confirms no pool facilities available at this property.';
+        requirementsNotMet.push('Pool (No pool on property)');
+      } else if (hasPositive && !isUnverified) {
+        poolStatus = 'PASS';
+        poolNotes = `Pool explicitly verified in database: ${rawPool || 'Pool available'}.`;
+        requirementsMet.push(`Pool (${rawPool || 'Verified on-site'})`);
+      } else {
+        poolStatus = 'UNKNOWN';
+        poolNotes = 'Pool availability is unverified or unknown in database records.';
+        requirementsUnknown.push('Pool (Status is unknown/unverified)');
+      }
+    }
+  }
+
+  // 16. Children's Activities / Family Activity Program Check
+  let activitiesStatus: RequirementStatus = 'PASS';
+  let activitiesNotes = 'Activities requirement met or not constrained.';
+  let activitySupervisionUnknown = false;
+  const hasMandatoryActivities = Boolean(
+    intent.requiresActivities ||
+    intent.requiresChildrenActivities ||
+    intent.requiresFamilyActivities ||
+    (Array.isArray(intent.mandatoryRequirements) && intent.mandatoryRequirements.includes('activities'))
+  );
+
+  if (hasMandatoryActivities) {
+    const rawKidsClub = (hotel.kids_club_age_range || '').trim();
+    const rawTeen = (hotel.teen_activities || '').trim();
+    const combined = `${rawKidsClub} ${rawTeen}`.trim();
+    const isActivitiesConflict = detectFieldConflict(combined, [], hotel.must_confirm_checklist || []);
+
+    if (isActivitiesConflict) {
+      activitiesStatus = 'CONFLICT';
+      activitiesNotes = `Database sources disagree regarding activities program at ${hotel.name}.`;
+      requirementsConflict.push("Children's Activities (Database sources disagree)");
+    } else {
+      const kidsNone = !rawKidsClub || /not\s+yet|unverified|unknown/i.test(rawKidsClub)
+        ? 'UNVERIFIED'
+        : (/no\s+supervised|no\s+dedicated|none\b|not\s+available|no\s+kids/i.test(rawKidsClub) ? 'NONE' : 'HAVE');
+
+      const teenNone = !rawTeen || /not\s+yet|unverified|unknown/i.test(rawTeen)
+        ? 'UNVERIFIED'
+        : (/no\s+dedicated|none\b|not\s+available|no\s+teen/i.test(rawTeen) ? 'NONE' : 'HAVE');
+
+      if (kidsNone === 'HAVE' || teenNone === 'HAVE') {
+        activitiesStatus = 'PASS';
+        const supervisionUnverified = /supervision.*not\s+verified|unverified|unknown|minimum age.*not\s+verified/i.test(combined);
+        if (supervisionUnverified) {
+          activitySupervisionUnknown = true;
+          activitiesNotes = 'Recorded family activity program; note: age limits and supervision are unknown/unverified.';
+          requirementsMet.push(`Family Activity Program (${rawKidsClub || rawTeen}) [Age limits and supervision unknown]`);
+        } else {
+          activitiesNotes = `Activities program documented: ${rawKidsClub || rawTeen}`;
+          requirementsMet.push(`Activities Program (${rawKidsClub || rawTeen})`);
+        }
+      } else if (kidsNone === 'NONE' && (teenNone === 'NONE' || teenNone === 'UNVERIFIED')) {
+        activitiesStatus = 'FAIL';
+        activitiesNotes = 'Database confirms no children activities or dedicated program on-site.';
+        requirementsNotMet.push("Children's Activities (No dedicated activities on property)");
+      } else {
+        activitiesStatus = 'UNKNOWN';
+        activitiesNotes = "Children's activities are undocumented or unverified in database records.";
+        requirementsUnknown.push("Children's Activities (Undocumented/unverified in database)");
+      }
+    }
+  }
+
   // =========================================================================
-  // CRITICAL HARD RULES (Fix 1: Deterministic Hotel Eligibility Validation):
+  // CRITICAL HARD RULES (Fix 1 & QA 5: Deterministic Eligibility & Preference Distinction):
   // 1. Evaluate every mandatory requirement separately for each hotel.
   // 2. Assign one of four statuses: PASS, FAIL, UNKNOWN, CONFLICT.
   // 3. Only PASS qualifies as satisfying a mandatory requirement.
   // 4. A hotel is eligible ONLY when EVERY mandatory requirement has PASS.
   // 5. Never convert UNKNOWN or CONFLICT into PASS.
+  // 6. QA 5: Do NOT reject a hotel solely because a preferred facility is unknown.
+  //    Preserve the distinction between mandatory eligibility and preference-based ranking.
   // =========================================================================
+  const mand = intent.mandatoryRequirements;
+  const isMandatory = (reqKey: string): boolean => {
+    if (!mand || mand.length === 0) return true; // If no explicit list provided, enforce all requested
+    return mand.includes(reqKey);
+  };
+
   const activeChecks: { name: string; status: RequirementStatus }[] = [];
-  if (hasMandatoryCapacity) activeChecks.push({ name: 'Room Capacity', status: capacityStatus });
+  if (hasMandatoryCapacity && isMandatory('occupancy')) activeChecks.push({ name: 'Room Capacity', status: capacityStatus });
 
-  // Kitchen Checks
-  if (intent.requiresFullKitchenOnly || intent.requiresFullKitchen) activeChecks.push({ name: 'Full Kitchen', status: kitchenStatus });
-  else if (intent.requiresKitchenette) activeChecks.push({ name: 'Kitchenette', status: kitchenStatus });
-  else if (intent.requiresMiniFridgeOnly) activeChecks.push({ name: 'Mini-fridge Only', status: kitchenStatus });
-  else if (intent.requiresMicrowaveOnly) activeChecks.push({ name: 'Microwave Only', status: kitchenStatus });
-  else if (intent.requiresKitchen || intent.requiresKitchenetteOrFull) activeChecks.push({ name: 'Kitchen/Kitchenette', status: kitchenStatus });
-
-  // Laundry Checks
-  if (intent.requiresInSuiteLaundry || intent.requiresInSuiteWasherDryer) activeChecks.push({ name: 'In-Suite Laundry', status: laundryStatus });
-  else if (intent.requiresSharedGuestLaundry) activeChecks.push({ name: 'Shared Guest Laundry', status: laundryStatus });
-  else if (intent.requiresLaundryService) activeChecks.push({ name: 'Laundry Service', status: laundryStatus });
-  else if (intent.requiresLaundry) activeChecks.push({ name: 'Laundry Facilities', status: laundryStatus });
-
-  // Infant Facilities Checks
-  if (intent.requiresCrib) activeChecks.push({ name: 'Crib', status: cribStatus });
-  if (intent.requiresPackAndPlay) activeChecks.push({ name: 'Pack-and-play', status: packAndPlayStatus });
-  if (intent.requiresBottleWarming) activeChecks.push({ name: 'Bottle Warming', status: bottleWarmingStatus });
-  if (intent.requiresBabyFoodPrep) activeChecks.push({ name: 'Baby Food Preparation', status: babyFoodPrepStatus });
-
-  if (intent.requiresInfantCareOrBabysitting) activeChecks.push({ name: 'Infant Care or Babysitting', status: infantCareStatus });
-  else {
-    if (intent.requiresSupervisedInfantCare || intent.requiresInfantCare) activeChecks.push({ name: 'Supervised Infant Care', status: infantCareStatus });
-    if (intent.requiresBabysitting) activeChecks.push({ name: 'Babysitting', status: babysittingStatus });
+  // Kitchen Checks (Only enforced as hard gate if mandatory)
+  const isKitchenMand = isMandatory('kitchen') || isMandatory('full_kitchen') || isMandatory('kitchenette') || isMandatory('mini_fridge') || isMandatory('microwave');
+  if (isKitchenMand) {
+    if (intent.requiresFullKitchenOnly || intent.requiresFullKitchen) activeChecks.push({ name: 'Full Kitchen', status: kitchenStatus });
+    else if (intent.requiresKitchenette) activeChecks.push({ name: 'Kitchenette', status: kitchenStatus });
+    else if (intent.requiresMiniFridgeOnly) activeChecks.push({ name: 'Mini-fridge Only', status: kitchenStatus });
+    else if (intent.requiresMicrowaveOnly) activeChecks.push({ name: 'Microwave Only', status: kitchenStatus });
+    else if (intent.requiresKitchen || intent.requiresKitchenetteOrFull) activeChecks.push({ name: 'Kitchen/Kitchenette', status: kitchenStatus });
   }
 
-  // Accessibility Checks
-  if (intent.requiresElevatorAccess || intent.requiresElevator) activeChecks.push({ name: 'Elevator Access', status: elevatorStatus });
-  if (intent.requiresStepFreeAreas || intent.requiresStepFreeAccess) activeChecks.push({ name: 'Step-Free Public Areas', status: stepFreeStatus });
-  if (intent.requiresAccessibleRoom) activeChecks.push({ name: 'Accessible Room', status: accessibleRoomStatus });
-  if (intent.requiresAccessibleBathroom) activeChecks.push({ name: 'Accessible Bathroom Features', status: accessibleBathroomStatus });
-  if (intent.requiresWheelchairRoutes) activeChecks.push({ name: 'Wheelchair-Accessible Routes', status: wheelchairRoutesStatus });
+  // Laundry Checks (Only enforced as hard gate if mandatory)
+  const isLaundryMand = isMandatory('laundry') || isMandatory('in_suite_laundry') || isMandatory('shared_laundry') || isMandatory('laundry_service');
+  if (isLaundryMand) {
+    if (intent.requiresInSuiteLaundry || intent.requiresInSuiteWasherDryer) activeChecks.push({ name: 'In-Suite Laundry', status: laundryStatus });
+    else if (intent.requiresSharedGuestLaundry) activeChecks.push({ name: 'Shared Guest Laundry', status: laundryStatus });
+    else if (intent.requiresLaundryService) activeChecks.push({ name: 'Laundry Service', status: laundryStatus });
+    else if (intent.requiresLaundry) activeChecks.push({ name: 'Laundry Facilities', status: laundryStatus });
+  }
+
+  // Infant Facilities Checks (Only enforced as hard gate if mandatory)
+  if (intent.requiresCrib && isMandatory('crib')) activeChecks.push({ name: 'Crib', status: cribStatus });
+  if (intent.requiresPackAndPlay && isMandatory('pack_and_play')) activeChecks.push({ name: 'Pack-and-play', status: packAndPlayStatus });
+  if (intent.requiresBottleWarming && isMandatory('bottle_warming')) activeChecks.push({ name: 'Bottle Warming', status: bottleWarmingStatus });
+  if (intent.requiresBabyFoodPrep && isMandatory('baby_food_prep')) activeChecks.push({ name: 'Baby Food Preparation', status: babyFoodPrepStatus });
+
+  if (intent.requiresInfantCareOrBabysitting && isMandatory('infant_care_or_babysitting')) activeChecks.push({ name: 'Infant Care or Babysitting', status: infantCareStatus });
+  else {
+    if ((intent.requiresSupervisedInfantCare || intent.requiresInfantCare) && isMandatory('infant_care')) activeChecks.push({ name: 'Supervised Infant Care', status: infantCareStatus });
+    if (intent.requiresBabysitting && isMandatory('babysitting')) activeChecks.push({ name: 'Babysitting', status: babysittingStatus });
+  }
+
+  // Accessibility Checks (Only enforced as hard gate if mandatory)
+  if ((intent.requiresElevatorAccess || intent.requiresElevator) && isMandatory('elevator')) activeChecks.push({ name: 'Elevator Access', status: elevatorStatus });
+  if ((intent.requiresStepFreeAreas || intent.requiresStepFreeAccess) && isMandatory('step_free')) activeChecks.push({ name: 'Step-Free Public Areas', status: stepFreeStatus });
+  if (intent.requiresAccessibleRoom && isMandatory('accessible_room')) activeChecks.push({ name: 'Accessible Room', status: accessibleRoomStatus });
+  if (intent.requiresAccessibleBathroom && isMandatory('accessible_bathroom')) activeChecks.push({ name: 'Accessible Bathroom Features', status: accessibleBathroomStatus });
+  if (intent.requiresWheelchairRoutes && isMandatory('wheelchair_routes')) activeChecks.push({ name: 'Wheelchair-Accessible Routes', status: wheelchairRoutesStatus });
 
   // Other Policy Checks
-  if (intent.requiresConnectingRooms) activeChecks.push({ name: 'Connecting Rooms', status: connectingRoomsStatus });
-  if (hasMandatoryKidsClub) activeChecks.push({ name: 'Kids Club', status: kidsClubStatus });
-  if (hasMandatoryBudget) activeChecks.push({ name: 'Budget Cap', status: budgetStatus });
-  if (intent.requiresShuttle) activeChecks.push({ name: 'Theme Park Shuttle', status: shuttleStatus });
-  if (intent.requiresCarSeat) activeChecks.push({ name: 'Airport Car Seats', status: airportCarSeatStatus });
-  if (intent.requiresAllergyDining) activeChecks.push({ name: 'Dietary & Allergy Support', status: dietaryAllergyStatus });
+  if (intent.requiresGuaranteedConnectingRooms && isMandatory('guaranteed_connecting_rooms')) activeChecks.push({ name: 'Guaranteed Connecting Rooms', status: connectingRoomsStatus });
+  else if (intent.requiresConnectingRooms && isMandatory('connecting_rooms')) activeChecks.push({ name: 'Connecting Rooms', status: connectingRoomsStatus });
+
+  if (hasMandatoryKidsClub && isMandatory('kids_club')) activeChecks.push({ name: 'Kids Club', status: kidsClubStatus });
+  if (hasMandatoryPool && isMandatory('pool')) activeChecks.push({ name: 'Pool', status: poolStatus });
+  if (hasMandatoryActivities && isMandatory('activities')) activeChecks.push({ name: "Children's Activities / Family Activity Program", status: activitiesStatus });
+  if (hasMandatoryBudget && isMandatory('budget')) activeChecks.push({ name: 'Budget Cap', status: budgetStatus });
+  if (intent.requiresShuttle && isMandatory('shuttle')) activeChecks.push({ name: 'Theme Park Shuttle', status: shuttleStatus });
+  if (intent.requiresCarSeat && isMandatory('car_seat')) activeChecks.push({ name: 'Airport Car Seats', status: airportCarSeatStatus });
+  if (intent.requiresAllergyDining && isMandatory('allergy_dining')) activeChecks.push({ name: 'Dietary & Allergy Support', status: dietaryAllergyStatus });
 
   let overallQualified = true;
   for (const check of activeChecks) {
@@ -1653,6 +1792,8 @@ export function evaluateMandatoryRequirements(
     stepFreeNotes,
     accessibleRoomStatus,
     accessibleRoomNotes,
+    confirmedRoomLevelAccessibilityStatus,
+    confirmedRoomLevelAccessibilityNotes,
     accessibleBathroomStatus,
     accessibleBathroomNotes,
     wheelchairRoutesStatus,
@@ -1661,6 +1802,11 @@ export function evaluateMandatoryRequirements(
     connectingRoomsNotes,
     kidsClubStatus,
     kidsClubNotes,
+    poolStatus,
+    poolNotes,
+    activitiesStatus,
+    activitiesNotes,
+    activitySupervisionUnknown,
     budgetStatus,
     budgetNotes,
     shuttleStatus,
