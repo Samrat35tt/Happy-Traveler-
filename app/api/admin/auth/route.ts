@@ -44,12 +44,24 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 4. Server-Side Hardcoded / Env Validation
-    const serverAdminEmail = (process.env.ADMIN_EMAIL || 'admin@happytraveler.com').trim().toLowerCase();
-    const serverAdminPassword = process.env.ADMIN_PASSWORD || 'SuperAdmin2026!Happy';
+    // 4. Server-Side Administrative Credential Validation
+    const serverAdminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    const serverAdminPassword = process.env.ADMIN_PASSWORD || '';
+
+    // Enforce configured credentials in production (prevent default password vulnerability)
+    if (!serverAdminPassword || serverAdminPassword === 'SuperAdmin2026!Happy') {
+      if (process.env.NODE_ENV === 'production') {
+        console.error('[SECURITY ERROR] ADMIN_PASSWORD must be configured in production with a strong secret.');
+        return NextResponse.json(
+          { success: false, error: 'Administrative authentication is temporarily unavailable due to configuration.' },
+          { status: 503 }
+        );
+      }
+    }
 
     const inputEmail = email.trim().toLowerCase();
-    const isRootSuperAdmin = inputEmail === serverAdminEmail && password === serverAdminPassword;
+    const isRootSuperAdmin = serverAdminEmail && serverAdminPassword &&
+      inputEmail === serverAdminEmail && password === serverAdminPassword;
 
     if (!isRootSuperAdmin) {
       // Record failure for this IP
