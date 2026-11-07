@@ -148,6 +148,14 @@ export function AdminHotelsView({
 
   useEffect(() => {
     fetchHotels();
+
+    const handleRefresh = () => {
+      fetchHotels();
+    };
+    window.addEventListener("happytraveler:refresh_hotels", handleRefresh);
+    return () => {
+      window.removeEventListener("happytraveler:refresh_hotels", handleRefresh);
+    };
   }, []);
 
   const totalCount = hotelsList.length;
@@ -179,6 +187,23 @@ export function AdminHotelsView({
       hotel.destination.toLowerCase().includes(selectedDestination.toLowerCase());
     return matchesName && matchesCategory && matchesStatus && matchesDest;
   });
+
+  const PAGE_SIZE = 10;
+  const totalPages = Math.max(1, Math.ceil(filteredHotels.length / PAGE_SIZE));
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchName, selectedDestination, selectedCategory, selectedStatus]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(totalPages);
+    }
+  }, [totalPages, currentPage]);
+
+  const startIndex = (currentPage - 1) * PAGE_SIZE;
+  const endIndex = Math.min(startIndex + PAGE_SIZE, filteredHotels.length);
+  const paginatedHotels = filteredHotels.slice(startIndex, startIndex + PAGE_SIZE);
 
   // 1. Toggle Active / Inactive Status directly
   const handleToggleStatus = async (hotel: AdminHotelListing) => {
@@ -490,14 +515,14 @@ export function AdminHotelsView({
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 font-medium text-gray-700">
-              {filteredHotels.length === 0 ? (
+              {paginatedHotels.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-gray-400">
                     No hotels match the selected criteria.
                   </td>
                 </tr>
               ) : (
-                filteredHotels.map((hotel) => {
+                paginatedHotels.map((hotel) => {
                   const isChecked = selectedRows.includes(hotel.id);
                   return (
                     <tr
@@ -633,24 +658,59 @@ export function AdminHotelsView({
         {/* 5. PAGINATION BAR */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-3.5 border-t border-gray-100 bg-white text-xs text-gray-500">
           <div>
-            Showing {filteredHotels.length > 0 ? (currentPage - 1) * 10 + 1 : 0}–{Math.min(currentPage * 10, filteredHotels.length)} of {filteredHotels.length.toLocaleString()} hotels
+            Showing {filteredHotels.length > 0 ? startIndex + 1 : 0}–{endIndex} of {filteredHotels.length.toLocaleString()} hotels
           </div>
 
           <div className="flex items-center gap-1">
             <button
               onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600 cursor-pointer"
+              disabled={currentPage <= 1}
+              aria-label="Previous Page"
+              className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center text-gray-600 cursor-pointer transition-colors"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
 
-            <button className="w-7 h-7 rounded-lg bg-[#4B5F9B] text-white font-bold flex items-center justify-center shadow-xs">
-              1
-            </button>
+            {Array.from({ length: totalPages }, (_, i) => i + 1)
+              .filter((p) => {
+                if (totalPages <= 7) return true;
+                if (p === 1 || p === totalPages) return true;
+                return Math.abs(p - currentPage) <= 1;
+              })
+              .reduce<(number | string)[]>((acc, p, idx, arr) => {
+                if (idx > 0 && typeof p === "number" && typeof arr[idx - 1] === "number") {
+                  if ((p as number) - (arr[idx - 1] as number) > 1) {
+                    acc.push("...");
+                  }
+                }
+                acc.push(p);
+                return acc;
+              }, [])
+              .map((item, idx) =>
+                item === "..." ? (
+                  <span key={`ellipsis-${idx}`} className="w-7 h-7 flex items-center justify-center text-gray-400 text-xs">
+                    ...
+                  </span>
+                ) : (
+                  <button
+                    key={`page-${item}`}
+                    onClick={() => setCurrentPage(Number(item))}
+                    className={`w-7 h-7 rounded-lg text-xs font-semibold flex items-center justify-center transition-all cursor-pointer ${
+                      currentPage === item
+                        ? "bg-[#4B5F9B] text-white shadow-xs font-bold"
+                        : "border border-gray-200 hover:bg-gray-50 text-gray-700"
+                    }`}
+                  >
+                    {item}
+                  </button>
+                )
+              )}
 
             <button
-              onClick={() => setCurrentPage((p) => p + 1)}
-              className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600 cursor-pointer"
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              disabled={currentPage >= totalPages}
+              aria-label="Next Page"
+              className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center text-gray-600 cursor-pointer transition-colors"
             >
               <ChevronRight className="w-3.5 h-3.5" />
             </button>

@@ -283,6 +283,10 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
       setIsProcessing(false);
 
       if (json.success) {
+        try {
+          sessionStorage.removeItem("happytraveler_admin_hotels_cache");
+          window.dispatchEvent(new CustomEvent("happytraveler:refresh_hotels"));
+        } catch (e) {}
         onShowToast(
           `File ${pendingFile.name} imported! (${json.count || 0} hotels synchronized with Supabase & RAG engine)`
         );

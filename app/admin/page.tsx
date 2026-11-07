@@ -359,6 +359,10 @@ export default function AdminPortalPage() {
                       setIsCsvModalOpen(false);
                       setCsvFile(null);
                       if (json.success) {
+                        try {
+                          sessionStorage.removeItem("happytraveler_admin_hotels_cache");
+                          window.dispatchEvent(new CustomEvent("happytraveler:refresh_hotels"));
+                        } catch (e) {}
                         showToast(`Bulk import completed: ${json.count || 0} hotels synchronized with the RAG engine!`);
                       } else {
                         showToast(json.error || "Failed to process CSV import.");

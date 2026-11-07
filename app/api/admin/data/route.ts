@@ -172,15 +172,29 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: false, error: "CSV content required" }, { status: 400 });
       }
 
-      const parsedRows = parseFullCsv(csvContent);
+      const cleanCsv = csvContent.replace(/^\uFEFF/, "");
+      const parsedRows = parseFullCsv(cleanCsv);
       if (parsedRows.length < 2) {
         return NextResponse.json({ success: false, error: "CSV file is empty or missing headers" }, { status: 400 });
       }
 
       const rawHeaders = parsedRows[0];
-      // Normalize header keys: remove quotes, spaces, underscores, slashes, dashes
-      const headers = rawHeaders.map((h: string) => h.toLowerCase().replace(/["'\s_\/-]/g, ""));
+      // Normalize header keys: strip BOM, quotes, spaces, underscores, slashes, dashes
+      const headers = rawHeaders.map((h: string) => h.replace(/^\uFEFF/, "").toLowerCase().replace(/["'\s_\/-]/g, ""));
       const records = [];
+
+      // Query existing hotel IDs from Supabase to prevent collisions with seeded hotels
+      const existingIdSet = new Set<string>();
+      if (!isPlaceholder) {
+        try {
+          const { data: existingHotels } = await supabase.from("hotels").select("id");
+          if (existingHotels) {
+            existingHotels.forEach((h: any) => existingIdSet.add(String(h.id)));
+          }
+        } catch (e) {
+          // ignore
+        }
+      }
 
       for (let i = 1; i < parsedRows.length; i++) {
         const cols = parsedRows[i];
@@ -228,25 +242,50 @@ export async function POST(req: NextRequest) {
           return "";
         };
 
-        // Flexible column mapping
-        const id: string = String(
-          getValue("id", ["id", "hotelid", "code"]) || `HT-${(1000 + records.length + 1).toString()}`
-        );
         const name =
           getValue("name", ["name", "hotel", "hotelname", "title", "property"]) || cols[0];
-        
-        let destination = getValue("destination", ["destination", "city"]) || "Orlando, FL";
-        if (destination.toLowerCase() === "orlando" || destination.toLowerCase().includes("orlando")) {
+
+        // Flexible and unique ID generation that never collides with seeded hotels
+        let id: string = String(getValue("id", ["id", "hotelid", "code"]) || "").trim();
+        if (!id || existingIdSet.has(id)) {
+          let candidateNum = 2000 + records.length + 1;
+          while (existingIdSet.has(`HT-${candidateNum}`)) {
+            candidateNum++;
+          }
+          id = `HT-${candidateNum}`;
+          existingIdSet.add(id);
+        } else {
+          existingIdSet.add(id);
+        }
+
+        // Intelligent destination detection based on property title or location
+        let destination = getValue("destination", ["destination", "city"]);
+        if (!destination) {
+          const nLower = name.toLowerCase();
+          if (nLower.includes("anaheim")) destination = "Anaheim, CA";
+          else if (nLower.includes("san diego")) destination = "San Diego, CA";
+          else if (nLower.includes("miami")) destination = "Miami, FL";
+          else if (nLower.includes("new york")) destination = "New York, NY";
+          else if (nLower.includes("washington")) destination = "Washington, DC";
+          else if (nLower.includes("chicago")) destination = "Chicago, IL";
+          else if (nLower.includes("denver")) destination = "Denver, CO";
+          else if (nLower.includes("austin")) destination = "Austin, TX";
+          else if (nLower.includes("honolulu")) destination = "Honolulu, HI";
+          else if (nLower.includes("hawaii") || nLower.includes("maui")) destination = "Maui, HI";
+          else destination = "Orlando, FL";
+        } else if (destination.toLowerCase() === "orlando" || destination.toLowerCase().includes("orlando")) {
           destination = "Orlando, FL";
         }
         const location = getValue("location", ["location", "address"]) || destination;
 
-        // Category mapping
+        // Category mapping strictly adheres to DB CHECK (category IN ('Resort', 'Hotel', 'Villa', 'Boutique', 'Apartment'))
         const rawCategory = getValue("category", ["category", "happytravelercategory", "type"]) || "Resort";
         let category = "Resort";
         if (/villa|house|residence/i.test(rawCategory)) category = "Villa";
+        else if (/apartment|condo|flat/i.test(rawCategory)) category = "Apartment";
         else if (/boutique/i.test(rawCategory)) category = "Boutique";
         else if (/hotel/i.test(rawCategory) && !/resort/i.test(rawCategory)) category = "Hotel";
+        else category = "Resort";
 
         // Curated HappyTraveler Family Fields
         const bestFor = getValue("best_for", ["happysbestfor", "bestfor"]);
@@ -275,16 +314,20 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        // Official sources & Last verified
+        // Official sources & Last verified (guaranteeing valid Postgres DATE)
         const officialSourceUrl = getValue("official_source_url", ["primaryofficialsource", "source"]);
         const additionalSourceUrl = getValue("additional_source_url", ["additionalofficialsource"]);
-        const lastVerifiedAt = getValue("last_verified_at", ["lastverified", "lastverifiedat"]) || new Date().toISOString().split("T")[0];
+        const rawDate = getValue("last_verified_at", ["lastverified", "lastverifiedat"]);
+        let lastVerifiedAt = new Date().toISOString().split("T")[0];
+        if (rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate.trim())) {
+          lastVerifiedAt = rawDate.trim();
+        } else if (rawDate && !isNaN(Date.parse(rawDate)) && !/synthetic|not verified/i.test(rawDate)) {
+          lastVerifiedAt = new Date(rawDate).toISOString().split("T")[0];
+        }
 
         // Dynamic Benchmark Pricing
         let startingPrice = parseFloat(getValue("starting_price", ["price", "startingprice", "rate"])) || 0;
-        let priceIsDynamic = false;
         if (!startingPrice || startingPrice <= 0) {
-          priceIsDynamic = true;
           if (/luxury|multigenerational/i.test(rawCategory)) startingPrice = 580;
           else if (/villa|reunion|large families/i.test(rawCategory)) startingPrice = 360;
           else if (/waterpark|upscale/i.test(rawCategory)) startingPrice = 320;
@@ -384,19 +427,22 @@ export async function POST(req: NextRequest) {
           official_source_url: officialSourceUrl || undefined,
           additional_source_url: additionalSourceUrl || undefined,
           last_verified_at: lastVerifiedAt || undefined,
-          price_is_dynamic: priceIsDynamic,
         });
       }
 
       // 1. Immediately synchronize into the engine's active registry
       syncUploadedHotels(records);
 
-      // 2. Persist to Supabase if reachable
+      // 2. Persist to Supabase in chunks of 25 to guarantee schema compliance
       if (!isPlaceholder) {
         try {
-          const { error: upsertErr } = await supabase.from("hotels").upsert(records);
-          if (upsertErr) {
-            console.warn("[Supabase hotels upsert warning]:", upsertErr.message);
+          for (let i = 0; i < records.length; i += 25) {
+            const chunk = records.slice(i, i + 25);
+            const { error: upsertErr } = await supabase.from("hotels").upsert(chunk);
+            if (upsertErr) {
+              console.error("[Supabase hotels upsert chunk error]:", upsertErr.message);
+              throw upsertErr;
+            }
           }
 
           await supabase.from("upload_batches").insert({
@@ -407,8 +453,12 @@ export async function POST(req: NextRequest) {
             error_count: 0,
             status: "Completed",
           });
-        } catch (dbErr) {
-          console.warn("[Supabase upload batch log error]:", dbErr);
+        } catch (dbErr: any) {
+          console.error("[Supabase upload error]:", dbErr);
+          return NextResponse.json({
+            success: false,
+            error: `Failed to insert hotels into database: ${dbErr.message || String(dbErr)}`,
+          }, { status: 500 });
         }
       }
 
