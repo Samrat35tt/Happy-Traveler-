@@ -97,7 +97,7 @@ async function evaluateAll50() {
       }
 
       // 2. Reviews must strictly equal 0 (or real number, never 1250 / 2400)
-      if (res.recommendedHotels.some(h => h.review_count > 1000)) {
+      if (res.recommendedHotels.some(h => typeof h.review_count === 'number' && h.review_count > 1000)) {
         isPass = false;
         reason = 'Review count discrepancy detected';
       }

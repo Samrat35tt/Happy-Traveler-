@@ -101,7 +101,7 @@ export function AdminHotelsView({
     destination: "Orlando, FL",
     category: "Resort",
     startingPrice: 350,
-    rating: 4.7,
+    rating: 0,
     status: "Active",
     kidsClub: "Ages 4–12",
     infantCare: "Not yet verified",
@@ -125,7 +125,7 @@ export function AdminHotelsView({
             name: h.name || "Untitled Hotel",
             destination: h.destination || "Orlando, FL",
             category: (h.category === "Hotel" ? "Hotel" : "Resort") as "Resort" | "Hotel",
-            rating: Number(h.rating) || 4.5,
+            rating: Number(h.rating) || 0,
             reviews: (h.review_count ?? h.reviews ?? 0).toLocaleString(),
             queries: (h.queries_count ?? h.queries ?? 0).toLocaleString(),
             saves: (h.saves_count ?? h.saves ?? 0).toLocaleString(),
@@ -242,7 +242,7 @@ export function AdminHotelsView({
       destination: raw.destination || "Orlando, FL",
       category: raw.category || "Resort",
       startingPrice: Number(raw.starting_price || raw.startingPrice) || 350,
-      rating: Number(raw.rating) || 4.7,
+      rating: Number(raw.rating) || 0,
       status: raw.status || "Active",
       kidsClub: raw.kids_club_age_range || "Ages 4–12",
       infantCare: raw.infant_care_status || "Not yet verified",
@@ -265,7 +265,7 @@ export function AdminHotelsView({
         destination: editFormData.destination,
         category: editFormData.category,
         starting_price: Number(editFormData.startingPrice) || 350,
-        rating: Number(editFormData.rating) || 4.7,
+        rating: Number(editFormData.rating) || 0,
         status: editFormData.status,
         kids_club_age_range: editFormData.kidsClub,
         infant_care_status: editFormData.infantCare,
@@ -741,7 +741,7 @@ export function AdminHotelsView({
                       {selectedHotelForView.status || "Active"}
                     </span>
                     <span className="text-[11px] font-medium text-gray-500">
-                      ★ {selectedHotelForView.rating || 4.7}
+                      ★ {selectedHotelForView.rating ? selectedHotelForView.rating : "Not available in our database"}
                     </span>
                   </div>
                   <h3 className="text-lg font-bold text-gray-900 mt-1">

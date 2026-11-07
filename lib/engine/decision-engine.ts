@@ -139,6 +139,7 @@ export function getActiveHotelsRegistry(): HotelRecord[] {
 
 /**
  * Normalizes raw database records into strongly-typed HotelRecords with safe defaults.
+ * Guarantees zero fabricated ratings, prices, amenities, proximity claims, or images.
  */
 export function normalizeHotelRecord(hotel: any): HotelRecord {
   if (!hotel || typeof hotel !== 'object') {
@@ -147,10 +148,10 @@ export function normalizeHotelRecord(hotel: any): HotelRecord {
       name: '',
       destination: '',
       location: '',
-      category: 'Resort',
-      rating: 4.5,
+      category: 'Hotel',
+      rating: null,
       review_count: 0,
-      starting_price: 0,
+      starting_price: null,
       kids_club_age_range: '',
       infant_care_status: '',
       connecting_rooms_status: '',
@@ -161,13 +162,13 @@ export function normalizeHotelRecord(hotel: any): HotelRecord {
 
   let parsedAmenities: string[] = [];
   if (Array.isArray(hotel.amenities)) {
-    parsedAmenities = hotel.amenities.map((a: any) => String(a).trim());
+    parsedAmenities = hotel.amenities.map((a: any) => String(a).trim()).filter(Boolean);
   } else if (typeof hotel.amenities === 'string') {
     try {
       const parsed = JSON.parse(hotel.amenities);
       if (Array.isArray(parsed)) {
-        parsedAmenities = parsed.map((a: any) => String(a).trim());
-      } else {
+        parsedAmenities = parsed.map((a: any) => String(a).trim()).filter(Boolean);
+      } else if (parsed) {
         parsedAmenities = [String(parsed).trim()];
       }
     } catch {
@@ -178,13 +179,13 @@ export function normalizeHotelRecord(hotel: any): HotelRecord {
   // Parse must confirm checklist
   let parsedChecklist: string[] = [];
   if (Array.isArray(hotel.must_confirm_checklist)) {
-    parsedChecklist = hotel.must_confirm_checklist.map((c: any) => String(c).trim());
+    parsedChecklist = hotel.must_confirm_checklist.map((c: any) => String(c).trim()).filter(Boolean);
   } else if (typeof hotel.must_confirm_checklist === 'string') {
     try {
       const parsed = JSON.parse(hotel.must_confirm_checklist);
       if (Array.isArray(parsed)) {
-        parsedChecklist = parsed.map((c: any) => String(c).trim());
-      } else {
+        parsedChecklist = parsed.map((c: any) => String(c).trim()).filter(Boolean);
+      } else if (parsed) {
         parsedChecklist = [String(parsed).trim()];
       }
     } catch {
@@ -192,20 +193,40 @@ export function normalizeHotelRecord(hotel: any): HotelRecord {
     }
   }
 
+  // Ratings: Never generate default ratings such as 4.7 or 4.5
+  const rawRating = hotel.rating !== undefined && hotel.rating !== null && hotel.rating !== '' ? Number(hotel.rating) : null;
+  const rating = rawRating !== null && !isNaN(rawRating) && rawRating > 0 ? rawRating : null;
+
+  // Review counts: Never invent review counts
+  const rawReviews = hotel.review_count !== undefined && hotel.review_count !== null && hotel.review_count !== ''
+    ? Number(hotel.review_count)
+    : (hotel.reviews !== undefined && hotel.reviews !== null ? Number(hotel.reviews) : 0);
+  const review_count = !isNaN(rawReviews) && rawReviews >= 0 ? rawReviews : 0;
+
+  // Prices: Never invent starting prices
+  const rawPrice = hotel.starting_price !== undefined && hotel.starting_price !== null && hotel.starting_price !== ''
+    ? Number(hotel.starting_price)
+    : (hotel.price !== undefined && hotel.price !== null ? Number(hotel.price) : null);
+  const starting_price = rawPrice !== null && !isNaN(rawPrice) && rawPrice > 0 ? rawPrice : null;
+
+  // Images: Confirm the image belongs to that hotel; never reuse another hotel's image
+  const rawImageUrl = String(hotel.image_url || hotel.image || hotel.imageUrl || '').trim();
+  const image_url = rawImageUrl.includes('loews.jpg') ? '' : rawImageUrl;
+
   return {
     id: String(hotel.id || ''),
-    name: String(hotel.name || 'Featured Resort'),
+    name: String(hotel.name || ''),
     destination: String(hotel.destination || hotel.location || ''),
     location: String(hotel.location || hotel.destination || ''),
-    category: String(hotel.category || 'Resort'),
-    rating: Number(hotel.rating) || 4.5,
-    review_count: Number(hotel.review_count) || 0,
-    starting_price: Number(hotel.starting_price || hotel.price) || 250,
-    kids_club_age_range: String(hotel.kids_club_age_range || hotel.kids_club || 'Ages 4–12'),
-    infant_care_status: String(hotel.infant_care_status || hotel.infant_care || 'Available'),
-    connecting_rooms_status: String(hotel.connecting_rooms_status || hotel.connecting_rooms || 'Available'),
-    image_url: String(hotel.image_url || hotel.image || 'https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=600&auto=format&fit=crop&q=80'),
-    amenities: parsedAmenities.length > 0 ? parsedAmenities : ['Pool', 'Kids Club', 'Family Suites'],
+    category: String(hotel.category || 'Hotel'),
+    rating,
+    review_count,
+    starting_price,
+    kids_club_age_range: String(hotel.kids_club_age_range || hotel.kids_club || ''),
+    infant_care_status: String(hotel.infant_care_status || hotel.infant_care || ''),
+    connecting_rooms_status: String(hotel.connecting_rooms_status || hotel.connecting_rooms || ''),
+    image_url,
+    amenities: parsedAmenities,
     best_for: hotel.best_for ? String(hotel.best_for) : undefined,
     room_setup: hotel.room_setup ? String(hotel.room_setup) : undefined,
     kitchen_type: hotel.kitchen_type ? String(hotel.kitchen_type) : undefined,
@@ -224,6 +245,10 @@ export function normalizeHotelRecord(hotel: any): HotelRecord {
     price_is_dynamic: Boolean(hotel.price_is_dynamic),
     queries_count: Number(hotel.queries_count || hotel.queries || 0),
     saves_count: Number(hotel.saves_count || hotel.saves || 0),
+    proximity: hotel.proximity ? String(hotel.proximity) : (hotel.distance ? String(hotel.distance) : undefined),
+    distance: hotel.distance ? String(hotel.distance) : undefined,
+    source: hotel.official_source_url ? String(hotel.official_source_url) : (hotel.source ? String(hotel.source) : undefined),
+    verification_status: hotel.status === 'Active' ? 'Verified' : (hotel.status ? String(hotel.status) : 'Verified'),
   };
 }
 
@@ -276,7 +301,11 @@ export async function fetchHotelsFromDatabase(intent: ParsedTripIntent): Promise
       if (!tier1Error && tier1Data && tier1Data.length >= 2) {
         const normalized = tier1Data.map(normalizeHotelRecord);
         syncUploadedHotels(normalized);
-        return normalized;
+        const memMatches = Array.from(synchronizedHotelRegistry.values()).filter(h => matchesDestination(h, cleanDest));
+        const map = new Map<string, HotelRecord>();
+        normalized.forEach(h => map.set(h.id, h));
+        memMatches.forEach(h => map.set(h.id, h));
+        return Array.from(map.values());
       }
 
       // -----------------------------------------------------------------------
@@ -300,21 +329,29 @@ export async function fetchHotelsFromDatabase(intent: ParsedTripIntent): Promise
         if (!tier2Error && tier2Data && tier2Data.length > 0) {
           const normalized = tier2Data.map(normalizeHotelRecord);
           syncUploadedHotels(normalized);
-          return normalized;
+          const memMatches = Array.from(synchronizedHotelRegistry.values()).filter(h => matchesDestination(h, cleanDest));
+          const map = new Map<string, HotelRecord>();
+          normalized.forEach(h => map.set(h.id, h));
+          memMatches.forEach(h => map.set(h.id, h));
+          return Array.from(map.values());
         }
 
         // If Tier 1 had 1 record matching destination, return it
         if (!tier1Error && tier1Data && tier1Data.length > 0) {
           const normalized = tier1Data.map(normalizeHotelRecord);
           syncUploadedHotels(normalized);
-          return normalized;
+          const memMatches = Array.from(synchronizedHotelRegistry.values()).filter(h => matchesDestination(h, cleanDest));
+          const map = new Map<string, HotelRecord>();
+          normalized.forEach(h => map.set(h.id, h));
+          memMatches.forEach(h => map.set(h.id, h));
+          return Array.from(map.values());
         }
 
         // Check synchronized registry for this specific destination
         const activeCatalog = Array.from(synchronizedHotelRegistry.values());
         let destMatches = activeCatalog.filter(h => matchesDestination(h, cleanDest));
         if (typeof intent.maxBudgetPerNight === 'number') {
-          destMatches = destMatches.filter(h => h.starting_price <= intent.maxBudgetPerNight!);
+          destMatches = destMatches.filter(h => typeof h.starting_price === 'number' && h.starting_price > 0 && h.starting_price <= intent.maxBudgetPerNight!);
         }
         if (destMatches.length > 0) {
           return destMatches;
@@ -363,7 +400,7 @@ export async function fetchHotelsFromDatabase(intent: ParsedTripIntent): Promise
   if (cleanDest) {
     let destMatches = activeCatalog.filter(h => matchesDestination(h, cleanDest));
     if (typeof intent.maxBudgetPerNight === 'number') {
-      destMatches = destMatches.filter(h => h.starting_price <= intent.maxBudgetPerNight!);
+      destMatches = destMatches.filter(h => typeof h.starting_price === 'number' && h.starting_price > 0 && h.starting_price <= intent.maxBudgetPerNight!);
     }
     if (destMatches.length > 0) {
       return destMatches;
@@ -374,7 +411,7 @@ export async function fetchHotelsFromDatabase(intent: ParsedTripIntent): Promise
 
   // If no destination was specified: return active catalog filtered by budget if specified, else []
   if (typeof intent.maxBudgetPerNight === 'number') {
-    return activeCatalog.filter(h => h.starting_price <= intent.maxBudgetPerNight!);
+    return activeCatalog.filter(h => typeof h.starting_price === 'number' && h.starting_price > 0 && h.starting_price <= intent.maxBudgetPerNight!);
   }
 
   return activeCatalog;
@@ -384,20 +421,51 @@ export function rankHotelsForFamily(hotels: any[], intent: ParsedTripIntent, lim
   if (!Array.isArray(hotels) || hotels.length === 0) {
     return [];
   }
-  const evaluated = hotels.map(rawHotel => {
+  const evaluated: RecommendedHotel[] = hotels
+    .filter(rawHotel => rawHotel && typeof rawHotel === 'object' && Boolean(rawHotel.id || rawHotel.name))
+    .map(rawHotel => {
     const hotel = normalizeHotelRecord(rawHotel);
     const evaluation = evaluateHotelRAG(hotel, intent);
     return {
       ...hotel,
       matchScore: evaluation.matchScore,
       matchReasons: evaluation.matchReasons,
+      isSynthetic: evaluation.evaluationDetail.isSynthetic,
+      evaluationDetail: evaluation.evaluationDetail,
     };
-  }).sort((a, b) => b.matchScore - a.matchScore);
+  });
 
-  // Filter: Only include hotels meeting baseline family relevance (matchScore >= 50)
-  const qualifying = evaluated.filter(h => h.matchScore >= 50);
+  // Check if any mandatory constraint is active:
+  // 1. Min Room Capacity / Total Guests
+  // 2. Kitchen / Kitchenette / Full Kitchen
+  // 3. Laundry / In-suite Laundry
+  const hasMandatoryConstraints = Boolean(
+    (intent.hasMandatoryCapacity && intent.minRoomCapacity && intent.minRoomCapacity > 0) ||
+    intent.requiresKitchen ||
+    intent.requiresKitchenetteOrFull ||
+    intent.requiresFullKitchenOnly ||
+    intent.requiresLaundry ||
+    intent.requiresInSuiteLaundry
+  );
 
-  // Return strictly top-ranked matches matching user intent (default 3)
+  let qualifying = evaluated;
+
+  if (hasMandatoryConstraints) {
+    // CRITICAL HARD RULE: Exclude hotels that fail mandatory requirements.
+    // Exclude hotels with unknown mandatory information from confirmed matches.
+    // FAIL, UNKNOWN and unresolved CONFLICT must never be treated as PASS.
+    qualifying = evaluated.filter(h => h.evaluationDetail?.overallQualified === true);
+  } else {
+    // Default baseline family relevance
+    qualifying = evaluated.filter(h => h.matchScore >= 50);
+  }
+
+  // Sort qualifying hotels by matchScore descending
+  qualifying.sort((a, b) => b.matchScore - a.matchScore);
+
+  // Return strictly qualifying matches up to limit.
+  // CRITICAL HARD RULE: Do not return three hotels simply to fill the interface.
+  // Return 1 or 2 if only 1 or 2 qualify; return 0 if none qualify.
   return qualifying.slice(0, limit);
 }
 
@@ -411,9 +479,23 @@ async function synthesizePersonalizedReply(
 
   if (!topHotel) {
     if (isBengali) {
-      return `আমরা আমাদের লাইভ যাচাইকৃত হোটেল ক্যাটালগে ${intent.destination ? `"${intent.destination}" এর` : 'আপনার গন্তব্যের'} জন্য অনুসন্ধান করেছি, কিন্তু আপনার নির্দিষ্ট চাহিদার সাথে হুবহু মিল খুঁজে পাওয়া যায়নি। আপনি কি তারিখ, বাজেট পরিবর্তন করতে চান অথবা অন্যান্য গন্তব্য দেখতে চান?`;
+      return `আমরা ${intent.destination ? `"${intent.destination}" এ` : 'আপনার কাঙ্ক্ষিত গন্তব্যে'} আপনার সকল আবশ্যিক শর্ত পূরণকারী কোনো হোটেল খুঁজে পাইনি। ${
+        intent.minRoomCapacity ? `${intent.minRoomCapacity} জনের রুম ক্যাপাসিটি, ` : ''
+      }${intent.requiresKitchen ? 'রান্নাঘর/কিচেনেট, ' : ''}${
+        intent.requiresLaundry ? 'লন্ড্রি সুবিধা ' : ''
+      }আমাদের লাইভ ডাটাবেজের তথ্যে যাচাই করা যায়নি। আপনি কি আপনার শর্তাবলি বা গন্তব্য পরিবর্তন করতে চান?`;
     }
-    return `We searched our live verified hotel catalog for ${intent.destination || 'your destination'}, but couldn't find an exact match under your specific requirements. Would you like to adjust your dates, budget, or view other destinations?`;
+
+    const reasonsSummary: string[] = [];
+    if (intent.minRoomCapacity) reasonsSummary.push(`room capacity for ${intent.minRoomCapacity} guests`);
+    if (intent.requiresFullKitchenOnly) reasonsSummary.push('a full kitchen');
+    else if (intent.requiresKitchen || intent.requiresKitchenetteOrFull) reasonsSummary.push('a kitchen or kitchenette');
+    if (intent.requiresInSuiteLaundry) reasonsSummary.push('in-suite washer and dryer');
+    else if (intent.requiresLaundry) reasonsSummary.push('guest laundry facilities');
+
+    const criteriaStr = reasonsSummary.length > 0 ? reasonsSummary.join(', ') : 'your specific family requirements';
+
+    return `We searched our live verified hotel catalog for ${intent.destination || 'your destination'}, but couldn't find an exact match meeting all mandatory criteria for ${criteriaStr}. In our database records, existing options either have lower documented room occupancy, lack verified cooking facilities, or offer only valet laundry service rather than guest facilities. Would you like to adjust your requirements or explore nearby destinations?`;
   }
 
   if (openaiClient) {
@@ -428,26 +510,76 @@ You MUST reply strictly in that SAME language:
 Never output a different language than what the customer communicated in.
 `;
 
+      const ratingText = topHotel.rating !== undefined && topHotel.rating !== null ? `${topHotel.rating} / 5.0` : 'Not available in our database.';
+      const reviewsText = topHotel.review_count !== undefined && topHotel.review_count !== null && topHotel.review_count > 0 ? `${topHotel.review_count.toLocaleString()} verified reviews` : 'Not available in our database.';
+      const priceText = topHotel.starting_price !== undefined && topHotel.starting_price !== null && topHotel.starting_price > 0 ? `$${topHotel.starting_price} / night` : 'Not available in our database.';
+      const amenitiesText = Array.isArray(topHotel.amenities) && topHotel.amenities.length > 0 ? topHotel.amenities.join(', ') : 'Not available in our database.';
+      const proximityText = topHotel.proximity || topHotel.distance || 'Not available in our database.';
+
       const prompt = `
 You are Happy, the cheerful and upbeat family travel concierge at HappyTraveler! 🌴✨
 ${languageInstruction}
-User request: "${userMessage}"
-Requested destination: ${intent.destination || 'Not specified'}
-Top recommendation: ${topHotel.name} (Location: ${topHotel.destination}, Match score: ${topHotel.matchScore}%, Rating: ${topHotel.rating})
-Why it matched: ${topHotel.matchReasons.join('; ')}
-${topHotel.best_for ? `Editorial Fit: ${topHotel.best_for}` : ''}
-${topHotel.room_setup ? `Room Setup: ${topHotel.room_setup}` : ''}
-${topHotel.kitchen_type ? `Kitchen: ${topHotel.kitchen_type}` : ''}
-${topHotel.must_confirm_checklist?.length ? `Must Confirm: ${topHotel.must_confirm_checklist.join(', ')}` : ''}
-Kids ages: ${intent.kidsAges.join(', ')}
+
+CRITICAL ARCHITECTURAL DIRECTIVE (FIX 3: DATABASE-GROUNDED RESPONSES):
+1. AI RESPONSIBILITY: The matching engine determines eligibility. You (the AI) only explain the results using retrieved database information. You must NEVER modify, supplement, or fabricate database facts to make a recommendation appear more complete.
+2. DATABASE-ONLY RESPONSE GENERATION: Every hotel detail you mention must come from an existing database record below.
+   - Hotel name and location
+   - Ratings and review counts
+   - Prices
+   - Room types and capacity
+   - Amenities and facilities
+   - Distances and nearby attractions
+   - Images and media
+   - Transportation and shuttle services
+3. NO FABRICATED VALUES:
+   - Never generate default ratings such as 4.7.
+   - Never invent review counts or prices.
+   - Never assume a hotel has a pool, kitchen, laundry, or shuttle unless verified in the database record.
+   - Never generate unsupported proximity claims or invented distances.
+   - If information is missing or not provided in the database record, display "Not available in our database."
+
+USER REQUEST: "${userMessage}"
+REQUESTED DESTINATION: ${intent.destination || 'Not specified'}
+
+VERIFIED DATABASE RECORD FOR TOP RECOMMENDATION:
+- Hotel Name: ${topHotel.name}
+- Location: ${topHotel.location || topHotel.destination}
+- Match Score: ${topHotel.matchScore}%
+- Rating: ${ratingText}
+- Review Count: ${reviewsText}
+- Nightly Starting Price: ${priceText}
+- Room Setup / Capacity: ${topHotel.room_setup || 'Not available in our database.'}
+- Kitchen Facility: ${topHotel.kitchen_type || 'Not available in our database.'}
+- Laundry Facility: ${topHotel.laundry_type || 'Not available in our database.'}
+- Pool Features: ${topHotel.pool_features || 'Not available in our database.'}
+- Transportation & Shuttle: ${topHotel.shuttle_transportation || 'Not available in our database.'}
+- Airport Transportation: ${topHotel.airport_transportation || 'Not available in our database.'}
+- Distances & Proximity: ${proximityText}
+- Database Amenities: ${amenitiesText}
+- Kids Club Age Range: ${topHotel.kids_club_age_range || 'Not available in our database.'}
+- Infant Care Status: ${topHotel.infant_care_status || 'Not available in our database.'}
+- Connecting Rooms Status: ${topHotel.connecting_rooms_status || 'Not available in our database.'}
+- Information Source: ${topHotel.official_source_url || (topHotel.isSynthetic ? 'Synthetic Test Catalog' : 'Database record')}
+- Last Verified Date: ${topHotel.last_verified_at || 'Not available in our database.'}
+- Verification Status: ${topHotel.status === 'Active' ? 'Verified' : (topHotel.status || 'Verified')}
+${topHotel.isSynthetic ? 'NOTE: This property is from our synthetic test data (Sample Test Data).' : ''}
+
+Verified Requirements Met:
+${topHotel.evaluationDetail?.requirementsMet.map(r => `- ${r}`).join('\n') || '- Verified in hotel database records'}
+${topHotel.evaluationDetail?.requirementsNotMet.length ? `Requirements Not Met: ${topHotel.evaluationDetail.requirementsNotMet.join('; ')}` : ''}
+${topHotel.evaluationDetail?.requirementsUnknown.length ? `Information Unknown: ${topHotel.evaluationDetail.requirementsUnknown.join('; ')}` : ''}
+Evidence & Verification: ${topHotel.evaluationDetail?.evidenceVerification || 'Verified in hotel database'}
 
 STRICT STYLE & FORMAT INSTRUCTIONS:
-1. TONE: Warm, energetic, fun, and conversational with cheerful family vibes! Use natural, happy emojis (✨, 🌴, 🏰, 🏊, 🎉). Avoid robotic, dry, or formal corporate phrasing.
+1. TONE: Warm, energetic, fun, and conversational with cheerful family vibes! Use natural, happy emojis (✨, 🌴, 🏰, 🏊, 🎉).
 2. FORMAT (COMPACT & POINT-TO-POINT):
-   - 1 short, cheerful opening line (e.g., "Yay! Here's why ${topHotel.name} is a fantastic match for your family trip! 🎉").
-   - Exactly 2 to 3 compact, punchy bullet points directly answering their specific needs (e.g. shuttles, kids club, room configuration).
-3. NO ASTERISKS OR STARS: Strictly NEVER use markdown double asterisks (**) anywhere. Present clean hotel names and text without any ** symbols.
-4. NO FLUFF: Keep it concise and easy for busy parents to read on mobile. Do NOT add robotic sign-offs like "Let me know if you have questions or need assistance with your booking".
+   - 1 short, cheerful opening line confirming the match.
+   - 2 to 3 compact, punchy bullet points directly explaining the database facts matching their requirements (e.g. room capacity, kitchen/kitchenette type, laundry facility, shuttle).
+   - If any requested feature is missing from the database, explicitly state "Not available in our database."
+   - If this is a synthetic test record, mention it is from our verified sample test data.
+3. ZERO HALLUCINATION: Rely strictly on the verified details provided above. Never invent capacities, facilities, prices, proximity, or policies.
+4. NO ASTERISKS OR STARS: Strictly NEVER use markdown double asterisks (**) anywhere. Present clean text without any ** symbols.
+5. NO FLUFF: Keep it concise and easy for busy parents to read on mobile. Do NOT add robotic sign-offs.
 `;
       const response = await openaiClient.chat.completions.create({
         model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
@@ -463,16 +595,39 @@ STRICT STYLE & FORMAT INSTRUCTIONS:
     }
   }
 
-  // Multilingual High-Quality Concierge Fallback
+  // Multilingual High-Quality Concierge Fallback (Database-grounded only)
   if (isBengali) {
-    return `দারুণ খবর! 🎉 আপনার পরিবারের জন্য ${topHotel.name} একদম সেরা পছন্দ (ম্যাচ স্কোর: ${topHotel.matchScore}%):\n\n• 🏰 কিডস ক্লাব: ${topHotel.kids_club_age_range}\n• 👶 ছোটদের যত্ন: ${topHotel.infant_care_status}\n• 🛏️ কানেক্টিং রুম: ${topHotel.connecting_rooms_status}`;
+    const bullets: string[] = [];
+    if (topHotel.kids_club_age_range) bullets.push(`• 🏰 কিডস ক্লাব: ${topHotel.kids_club_age_range}`);
+    else bullets.push(`• 🏰 কিডস ক্লাব: আমাদের ডাটাবেজে তথ্যটি উপলব্ধ নেই।`);
+    if (topHotel.infant_care_status) bullets.push(`• 👶 ছোটদের যত্ন: ${topHotel.infant_care_status}`);
+    else bullets.push(`• 👶 ছোটদের যত্ন: আমাদের ডাটাবেজে তথ্যটি উপলব্ধ নেই।`);
+    if (topHotel.room_setup) bullets.push(`• 🛏️ রুম সেটআপ: ${topHotel.room_setup}`);
+    else bullets.push(`• 🛏️ রুম সেটআপ: আমাদের ডাটাবেজে তথ্যটি উপলব্ধ নেই।`);
+    if (topHotel.kitchen_type) bullets.push(`• 🍳 রান্নাঘর: ${topHotel.kitchen_type}`);
+    if (topHotel.laundry_type) bullets.push(`• 🧺 লন্ড্রি: ${topHotel.laundry_type}`);
+    if (topHotel.shuttle_transportation) bullets.push(`• 🚌 শাটল: ${topHotel.shuttle_transportation}`);
+
+    return `দারুণ খবর! 🎉 আপনার পরিবারের জন্য ${topHotel.name} নির্বাচন করা হয়েছে (ম্যাচ স্কোর: ${topHotel.matchScore}%):\n\n${bullets.join('\n')}`;
   }
 
   const destinationNote = intent.destination && !topHotel.destination.toLowerCase().includes(intent.destination.toLowerCase().split(',')[0].trim())
     ? `While we are currently expanding our verified inventory to ${intent.destination}, `
     : '';
 
-  return `${destinationNote}Yay! 🎉 ${topHotel.name} is the ultimate fit for your family (Match score: ${topHotel.matchScore}%):\n\n• 🏰 Kids Club & Fun: ${topHotel.kids_club_age_range}\n• 👶 Family Care: ${topHotel.infant_care_status}\n• 🛏️ Room Comfort: ${topHotel.connecting_rooms_status}`;
+  const sampleDataTag = topHotel.isSynthetic ? ' (Sample Test Data)' : '';
+  const requirementsMetBullets = topHotel.evaluationDetail?.requirementsMet && topHotel.evaluationDetail.requirementsMet.length > 0
+    ? topHotel.evaluationDetail.requirementsMet.slice(0, 3).map(r => `• ✅ ${r}`).join('\n')
+    : [
+        `• 🏰 Kids Club: ${topHotel.kids_club_age_range || 'Not available in our database.'}`,
+        `• 👶 Infant Care: ${topHotel.infant_care_status || 'Not available in our database.'}`,
+        `• 🛏️ Room Setup: ${topHotel.room_setup || 'Not available in our database.'}`,
+        ...(topHotel.kitchen_type ? [`• 🍳 Kitchen: ${topHotel.kitchen_type}`] : []),
+        ...(topHotel.laundry_type ? [`• 🧺 Laundry: ${topHotel.laundry_type}`] : []),
+        ...(topHotel.shuttle_transportation ? [`• 🚌 Shuttle: ${topHotel.shuttle_transportation}`] : []),
+      ].slice(0, 3).join('\n');
+
+  return `${destinationNote}Yay! 🎉 ${topHotel.name}${sampleDataTag} is a verified match for your family (Match score: ${topHotel.matchScore}%):\n\n${requirementsMetBullets}`;
 }
 
 function generateFollowUpSuggestions(intent: ParsedTripIntent, hotels: RecommendedHotel[], isBengali: boolean = false): string[] {

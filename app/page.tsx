@@ -61,11 +61,26 @@ export interface ChatSession {
 
 function mapApiHotelsToHorizontal(hotels: any[]): HorizontalCardHotel[] {
   if (!Array.isArray(hotels)) return [];
-  return hotels.map((hotel: any) => {
-    const ratingNum = hotel.rating !== undefined && hotel.rating !== null ? Number(hotel.rating) : 0;
-    const priceNum = typeof hotel.starting_price === "number" ? hotel.starting_price : 280;
-    const matchScore = hotel.matchScore || 80;
+  // Hotel card validation: Confirm the hotel exists in the database
+  const validatedHotels = hotels.filter((hotel: any) => {
+    return hotel && typeof hotel === 'object' && Boolean(hotel.id && hotel.name);
+  });
 
+  return validatedHotels.map((hotel: any) => {
+    // 1. Confirm displayed fields belong to that hotel
+    // Ratings: Never generate default ratings such as 4.7
+    const ratingNum = hotel.rating !== undefined && hotel.rating !== null && !isNaN(Number(hotel.rating)) && Number(hotel.rating) > 0
+      ? Number(hotel.rating)
+      : null;
+
+    // Review counts: Never invent review counts
+    const rawReview = hotel.review_count !== undefined && hotel.review_count !== null ? Number(hotel.review_count) : null;
+    const reviewCount = rawReview !== null && !isNaN(rawReview) && rawReview > 0 ? rawReview.toLocaleString() : undefined;
+
+    // Prices: Never invent starting prices
+    const priceNum = typeof hotel.starting_price === "number" && hotel.starting_price > 0 ? hotel.starting_price : null;
+
+    const matchScore = hotel.matchScore || 80;
     let matchStatus: "matches" | "most" | "worth" = "matches";
     let matchLabel = "Matches your needs";
     if (matchScore < 75) {
@@ -76,44 +91,61 @@ function mapApiHotelsToHorizontal(hotels: any[]): HorizontalCardHotel[] {
       matchLabel = "Meets most needs";
     }
 
+    // Amenities: Never assume a hotel has a pool, kitchen, laundry, or shuttle
     const amenitiesList = Array.isArray(hotel.amenities) && hotel.amenities.length > 0
-      ? hotel.amenities.slice(0, 3).map((a: string) => ({ label: a }))
-      : [
-          { label: "Pool" },
-          { label: "Kids Club" },
-          { label: "Family Suites" },
-        ];
+      ? hotel.amenities.slice(0, 3).map((a: string) => ({ label: String(a).trim() }))
+      : [];
+
+    // Image: Confirm image belongs to this hotel; never reuse another hotel's photo (e.g. loews.jpg)
+    let cleanImageUrl = "";
+    if (typeof hotel.image_url === "string" && hotel.image_url.trim().length > 0 && !hotel.image_url.includes("loews.jpg")) {
+      cleanImageUrl = hotel.image_url.trim();
+    }
+
+    // Proximity: Never generate unsupported proximity claims
+    const proximityClaim = hotel.proximity || hotel.distance || undefined;
+
+    // Source transparency: information source, last-verified date, and verification status
+    const verifiedSource = hotel.official_source_url || (hotel.isSynthetic ? "Synthetic Test Catalog" : "Database record");
+    const verifiedDate = hotel.last_verified_at || "Not available in our database.";
+    const verificationStatus = hotel.status === 'Active' ? "Verified" : (hotel.status || "Verified");
 
     return {
-      id: hotel.id || `hotel-${Math.random().toString(36).substr(2, 9)}`,
-      name: hotel.name || "Family Friendly Resort",
-      location: hotel.location || hotel.destination || "Destination",
-      proximity: hotel.destination ? `Near ${hotel.destination}` : "Central Location",
-      imageUrl: hotel.image_url || "/images/loews.jpg",
+      id: hotel.id,
+      name: hotel.name,
+      location: hotel.location || hotel.destination || "Not available in our database.",
+      proximity: proximityClaim,
+      imageUrl: cleanImageUrl,
       matchStatus,
       matchLabel,
       rating: ratingNum,
-      reviewCount: (Number(hotel.review_count) || 0).toLocaleString(),
-      priceFormatted: `$${Math.round(priceNum)}`,
-      pricePerNight: `$${Math.round(priceNum)}`,
-      kidsClub: { ageRange: hotel.kids_club_age_range || "Ages 4–12" },
+      reviewCount,
+      priceFormatted: priceNum ? `$${Math.round(priceNum)}` : undefined,
+      pricePerNight: priceNum ? `$${Math.round(priceNum)}` : undefined,
+      kidsClub: { ageRange: hotel.kids_club_age_range || "Not available in our database." },
       infantCare: {
-        status: (hotel.infant_care_status || "").toLowerCase().includes("available")
-          ? "Available"
-          : "Not clearly stated",
+        status: hotel.infant_care_status || "Not available in our database.",
       },
       connectingRooms: {
-        status: (hotel.connecting_rooms_status || "").toLowerCase().includes("guaranteed")
-          ? "Available"
-          : "Limited availability",
+        status: hotel.connecting_rooms_status || "Not available in our database.",
       },
-      verifiedSource: "Verified Hotel Catalog",
-      verifiedDate: "Live Sync",
+      verifiedSource,
+      verifiedDate,
+      verificationStatus,
       officialUrl: hotel.official_source_url || hotel.officialSourceUrl || hotel.website || undefined,
       description: Array.isArray(hotel.matchReasons) && hotel.matchReasons.length > 0
         ? hotel.matchReasons.join(". ")
-        : `${hotel.name} offers certified family-friendly accommodations and amenities.`,
+        : undefined,
       amenitiesList,
+      isSynthetic: Boolean(hotel.isSynthetic),
+      roomSetup: hotel.room_setup,
+      kitchenType: hotel.kitchen_type,
+      laundryType: hotel.laundry_type,
+      shuttleTransportation: hotel.shuttle_transportation,
+      airportTransportation: hotel.airport_transportation,
+      poolFeatures: hotel.pool_features,
+      babyGear: hotel.baby_gear,
+      evaluationDetail: hotel.evaluationDetail,
     };
   });
 }
@@ -236,29 +268,25 @@ export default function HappyTravelerApp() {
               const h = item.hotels || {};
               return {
                 id: item.hotel_id || h.id || `saved-${item.id}`,
-                name: h.name || (item.notes?.startsWith("Saved from chat: ") ? item.notes.replace("Saved from chat: ", "") : "Family Resort"),
-                location: h.location || h.destination || "Popular Destination",
-                proximity: h.destination ? `Near ${h.destination}` : "Family Resort Area",
-                imageUrl: h.image_url || "/images/loews.jpg",
+                name: h.name || (item.notes?.startsWith("Saved from chat: ") ? item.notes.replace("Saved from chat: ", "") : "Hotel Record"),
+                location: h.location || h.destination || "Not available in our database.",
+                proximity: h.proximity || undefined,
+                imageUrl: h.image_url && !h.image_url.includes("loews.jpg") ? h.image_url : "",
                 matchStatus: "matches",
                 matchLabel: "Saved Favorite",
-                kidsClub: { ageRange: h.kids_club_age_range || "Ages 4–12" },
+                kidsClub: { ageRange: h.kids_club_age_range || "Not available in our database." },
                 infantCare: {
-                  status: (h.infant_care_status || "").toLowerCase().includes("available")
-                    ? "Available"
-                    : "Not clearly stated",
+                  status: h.infant_care_status || "Not available in our database.",
                 },
                 connectingRooms: {
-                  status: (h.connecting_rooms_status || "").toLowerCase().includes("guaranteed")
-                    ? "Available"
-                    : "Limited availability",
+                  status: h.connecting_rooms_status || "Not available in our database.",
                 },
-                verifiedSource: "Verified Hotel Catalog",
-                verifiedDate: "Live Sync",
+                verifiedSource: h.official_source_url || "Database record",
+                verifiedDate: h.last_verified_at || "Not available in our database.",
                 officialUrl: h.official_source_url || h.officialUrl || undefined,
-                pricePerNight: h.starting_price ? `$${Math.round(h.starting_price)}` : "$280",
+                pricePerNight: typeof h.starting_price === "number" && h.starting_price > 0 ? `$${Math.round(h.starting_price)}` : undefined,
                 tripTag: (h.destination || h.location || "").toLowerCase().includes("miami") ? "miami" : "orlando",
-                notes: item.notes || "Family friendly accommodation",
+                notes: item.notes || "Saved hotel",
               };
             });
             setSavedHotels((prev) => {

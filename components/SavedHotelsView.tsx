@@ -78,29 +78,25 @@ export function SavedHotelsView({
               const h = item.hotels || {};
               return {
                 id: item.hotel_id || h.id || `saved-${item.id}`,
-                name: h.name || (item.notes?.startsWith("Saved from chat: ") ? item.notes.replace("Saved from chat: ", "") : "Family Resort"),
-                location: h.location || h.destination || "Popular Destination",
-                proximity: h.destination ? `Near ${h.destination}` : "Family Resort Area",
-                imageUrl: h.image_url || "/images/loews.jpg",
+                name: h.name || (item.notes?.startsWith("Saved from chat: ") ? item.notes.replace("Saved from chat: ", "") : "Hotel Record"),
+                location: h.location || h.destination || "Not available in our database.",
+                proximity: h.proximity || undefined,
+                imageUrl: h.image_url && !h.image_url.includes("loews.jpg") ? h.image_url : "",
                 matchStatus: "matches",
                 matchLabel: "Saved Favorite",
-                kidsClub: { ageRange: h.kids_club_age_range || "Ages 4–12" },
+                kidsClub: { ageRange: h.kids_club_age_range || "Not available in our database." },
                 infantCare: {
-                  status: (h.infant_care_status || "").toLowerCase().includes("available")
-                    ? "Available"
-                    : "Not clearly stated",
+                  status: h.infant_care_status || "Not available in our database.",
                 },
                 connectingRooms: {
-                  status: (h.connecting_rooms_status || "").toLowerCase().includes("guaranteed")
-                    ? "Available"
-                    : "Limited availability",
+                  status: h.connecting_rooms_status || "Not available in our database.",
                 },
-                verifiedSource: "Verified Hotel Catalog",
-                verifiedDate: "Live Sync",
+                verifiedSource: h.official_source_url || "Database record",
+                verifiedDate: h.last_verified_at || "Not available in our database.",
                 officialUrl: h.official_source_url || h.officialUrl || undefined,
-                pricePerNight: h.starting_price ? `$${Math.round(h.starting_price)}` : "$280",
+                pricePerNight: typeof h.starting_price === "number" && h.starting_price > 0 ? `$${Math.round(h.starting_price)}` : undefined,
                 tripTag: (h.destination || h.location || "").toLowerCase().includes("miami") ? "miami" : "orlando",
-                notes: item.notes || "Family friendly accommodation",
+                notes: item.notes || "Saved hotel",
               };
             });
           }
@@ -267,17 +263,13 @@ export function SavedHotelsView({
             onClick={() =>
               onAskAssistant({
                 id: "discover",
-                name: "Family Friendly Resorts",
-                location: "Top Destinations",
-                proximity: "Near Parks and Beaches",
-                imageUrl: "/images/loews.jpg",
+                name: "verified family-friendly hotels",
+                location: "our database",
+                imageUrl: "",
                 matchStatus: "matches",
-                matchLabel: "Recommended",
-                kidsClub: { ageRange: "All Ages" },
-                infantCare: { status: "Available" },
-                connectingRooms: { status: "Available" },
-                verifiedSource: "HappyTraveler",
-                verifiedDate: "Live",
+                matchLabel: "Verified",
+                verifiedSource: "Database catalog",
+                verifiedDate: "Live Sync",
               })
             }
             className="mt-6 inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-[#4B5F9B] text-white font-semibold text-sm hover:bg-[#3d4e80] transition-all shadow-sm"

@@ -18,17 +18,163 @@ export interface UserFamilyContext {
   destination?: string;
 }
 
+export type RequirementStatus = 'PASS' | 'FAIL' | 'UNKNOWN' | 'CONFLICT';
+
+export type KitchenClassification =
+  | 'Full kitchen'
+  | 'Kitchenette'
+  | 'Mini-fridge only'
+  | 'Microwave only'
+  | 'No kitchen'
+  | 'Unknown'
+  | 'Full Kitchen'
+  | 'Mini-fridge Only'
+  | 'Microwave Only'
+  | 'No Kitchen';
+
+export type LaundryClassification =
+  | 'In-suite washer and dryer'
+  | 'Shared guest laundry'
+  | 'Laundry service'
+  | 'Not available'
+  | 'Unknown'
+  | 'In-Suite Washer and Dryer'
+  | 'Shared Guest Laundry'
+  | 'Laundry Service'
+  | 'No Laundry Facilities';
+
+export type InfantFacilityType =
+  | 'Crib'
+  | 'Pack-and-play'
+  | 'Babysitting'
+  | 'Supervised infant care'
+  | 'Bottle warming'
+  | 'Baby food preparation'
+  | 'Unknown';
+
+export type AccessibilityFeatureType =
+  | 'Elevator access'
+  | 'Step-free public areas'
+  | 'Accessible room availability'
+  | 'Accessible bathroom features'
+  | 'Wheelchair-accessible routes'
+  | 'Unknown';
+
+export interface AttributeEvaluationResult<T = string> {
+  value: T;
+  status: RequirementStatus;
+  isRequestOnly: boolean;
+  isUnverified: boolean;
+  notes: string;
+  source?: string;
+  lastVerifiedAt?: string;
+}
+
+export interface RoomCapacityEvaluation {
+  status: RequirementStatus;
+  documentedCapacity: number | null;
+  maxOccupancy?: number | null;
+  roomType?: string;
+  notes: string;
+  source?: string;
+  lastVerifiedAt?: string;
+}
+
+export interface HotelEvaluationDetail {
+  capacityStatus: RequirementStatus;
+  documentedCapacity: number | null;
+  capacityNotes: string;
+  roomCapacityEvaluation?: RoomCapacityEvaluation;
+  kitchenStatus: RequirementStatus;
+  classifiedKitchen: KitchenClassification;
+  kitchenNotes: string;
+  kitchenEvaluation?: AttributeEvaluationResult<KitchenClassification>;
+  laundryStatus: RequirementStatus;
+  classifiedLaundry: LaundryClassification;
+  laundryNotes: string;
+  laundryEvaluation?: AttributeEvaluationResult<LaundryClassification>;
+  cribStatus?: RequirementStatus;
+  cribNotes?: string;
+  infantCareStatus?: RequirementStatus;
+  infantCareNotes?: string;
+  babysittingStatus?: RequirementStatus;
+  babysittingNotes?: string;
+  elevatorStatus?: RequirementStatus;
+  elevatorNotes?: string;
+  stepFreeStatus?: RequirementStatus;
+  stepFreeNotes?: string;
+  accessibleRoomStatus?: RequirementStatus;
+  accessibleRoomNotes?: string;
+  accessibleBathroomStatus?: RequirementStatus;
+  accessibleBathroomNotes?: string;
+  wheelchairRoutesStatus?: RequirementStatus;
+  wheelchairRoutesNotes?: string;
+  connectingRoomsStatus?: RequirementStatus;
+  connectingRoomsNotes?: string;
+  kidsClubStatus?: RequirementStatus;
+  kidsClubNotes?: string;
+  budgetStatus?: RequirementStatus;
+  budgetNotes?: string;
+  shuttleStatus?: RequirementStatus;
+  shuttleNotes?: string;
+  infantFacilities?: Record<string, AttributeEvaluationResult<string>>;
+  accessibilityFeatures?: Record<string, AttributeEvaluationResult<string>>;
+  attributeSourceAndVerification?: {
+    source?: string;
+    lastVerifiedAt?: string;
+    fields?: Record<string, { source?: string; lastVerifiedAt?: string }>;
+  };
+  overallQualified: boolean;
+  requirementsMet: string[];
+  requirementsNotMet: string[];
+  requirementsUnknown: string[];
+  requirementsConflict?: string[];
+  evidenceVerification: string;
+  isSynthetic: boolean;
+}
+
 export interface ParsedTripIntent {
   destination: string | null;
   maxBudgetPerNight: number | null;
   minRating: number | null;
   kidsAges: number[];
+  adultsCount?: number | null;
+  childrenCount?: number | null;
+  infantsCount?: number | null;
+  totalGuests?: number | null;
+  minRoomCapacity?: number | null;
+  hasMandatoryCapacity?: boolean;
   requiresInfantCare: boolean;
+  requiresBabysitting?: boolean;
+  requiresInfantCareOrBabysitting?: boolean;
+  requiresCrib?: boolean;
+  requiresPackAndPlay?: boolean;
+  requiresSupervisedInfantCare?: boolean;
+  requiresBottleWarming?: boolean;
+  requiresBabyFoodPrep?: boolean;
   requiresConnectingRooms: boolean;
   requiresKitchen?: boolean;
+  requiresKitchenetteOrFull?: boolean;
+  requiresFullKitchenOnly?: boolean;
+  requiresFullKitchen?: boolean;
+  requiresKitchenette?: boolean;
+  requiresMiniFridgeOnly?: boolean;
+  requiresMicrowaveOnly?: boolean;
   requiresLaundry?: boolean;
+  requiresInSuiteLaundry?: boolean;
+  requiresInSuiteWasherDryer?: boolean;
+  requiresSharedGuestLaundry?: boolean;
+  requiresLaundryService?: boolean;
   hasTeens?: boolean;
   requiresShuttle?: boolean;
+  requiresElevator?: boolean;
+  requiresElevatorAccess?: boolean;
+  requiresStepFreeAccess?: boolean;
+  requiresStepFreeAreas?: boolean;
+  requiresAccessibleRoom?: boolean;
+  requiresAccessibleBathroom?: boolean;
+  requiresWheelchairRoutes?: boolean;
+  mandatoryRequirements?: string[];
   preferredCategory: 'Resort' | 'Hotel' | 'Villa' | 'Boutique' | 'All' | null;
   keyAmenities: string[];
   summaryOfIntent: string;
@@ -41,13 +187,13 @@ export interface HotelRecord {
   location: string;
   category: string;
   status?: 'Active' | 'Inactive' | 'Archived' | string;
-  rating: number;
-  review_count: number;
-  starting_price: number;
-  kids_club_age_range: string;
-  infant_care_status: string;
-  connecting_rooms_status: string;
-  image_url: string;
+  rating?: number | null;
+  review_count?: number | null;
+  starting_price?: number | null;
+  kids_club_age_range?: string;
+  infant_care_status?: string;
+  connecting_rooms_status?: string;
+  image_url?: string;
   amenities?: string[];
   best_for?: string;
   room_setup?: string;
@@ -67,11 +213,17 @@ export interface HotelRecord {
   price_is_dynamic?: boolean;
   queries_count?: number;
   saves_count?: number;
+  proximity?: string;
+  distance?: string;
+  source?: string;
+  verification_status?: string;
 }
 
 export interface RecommendedHotel extends HotelRecord {
   matchScore: number;
   matchReasons: string[];
+  isSynthetic?: boolean;
+  evaluationDetail?: HotelEvaluationDetail;
 }
 
 export interface EngineDecisionResult {

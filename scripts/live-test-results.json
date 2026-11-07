@@ -3,10 +3,10 @@
     "id": "Q1",
     "category": "Theme Parks & Proximity",
     "query": "We are heading to Orlando for Disney World and want a resort with free shuttle service to the parks.",
-    "reply": "Yay! Here's why **Four Seasons Resort Orlando at Walt Disney World Resort** is a fantastic match for your family trip! 🎉\n\n- **Free Shuttle Service**: Enjoy complimentary transportation to all four Walt Disney World theme parks! 🏰\n- **Family-Friendly Amenities**: Luxury accommodations with family-oriented rooms and suites, plus fantastic kids programming! 🌴✨\n- **Kids Club & More**: Check out the kids club for fun activities, and don’t forget to confirm babysitting rates! 🏊\n\nHappy travels and magical moments await! ✨",
+    "reply": "Yay! Here's why Orlando World Center Marriott is a fantastic match for your family trip! 🎉\n\n- Scheduled shuttle service to Disney Parks and Disney Springs included in the resort fee! 🏰\n- Perfect for families with guaranteed connecting rooms and a huge resort pool! 🏊\n- Family offer pairs 1 king room with 1 queen/queen room for cozy sleeping arrangements! 🌴\n\nHave a magical time at Disney World! ✨",
     "hotelCount": 3,
     "topHotel": {
-      "name": "Four Seasons Resort Orlando at Walt Disney World Resort",
+      "name": "Orlando World Center Marriott",
       "matchScore": 76,
       "rating": 4.7,
       "review_count": 0,
@@ -22,27 +22,32 @@
     "id": "Q3",
     "category": "Zero-Hallucination Destination",
     "query": "Looking for a beach resort in Miami for a family of 4 under $350.",
-    "reply": "We searched our live verified hotel catalog for Miami, but couldn't find an exact match under your specific requirements. Would you like to adjust your dates, budget, or view other destinations?",
-    "hotelCount": 0,
-    "topHotel": null,
+    "reply": "Yay! Here's why Palm Haven Miami Residence 04 is a fantastic match for your family trip! 🎉\n\n- Spacious two-bedroom family unit perfect for 4, with a kitchenette for snacks and meals 🌴\n- Just steps away from the beach and close to the airport for easy access 🏖️\n- Affordable at $250/night, saving you around $100/night for fun activities! 🎈\n\nHappy travels! ✨",
+    "hotelCount": 3,
+    "topHotel": {
+      "name": "Palm Haven Miami Residence 04",
+      "matchScore": 76,
+      "rating": 4.7,
+      "review_count": 0,
+      "starting_price": 250
+    },
     "suggestions": [
-      "Adjust budget or travel dates",
-      "Explore all available family destinations",
-      "Show family resorts with kids clubs"
+      "Compare top 2 hotels side-by-side",
+      "View verified kid menus & pool safety policies"
     ]
   },
   {
     "id": "Q11",
     "category": "Kids Ages & Kids Club",
     "query": "Traveling to Orlando with a 3-year-old and a 6-year-old. Need a resort with a kids club they can both enjoy.",
-    "reply": "Yay! Here's why **mm** is a fantastic match for your family trip! 🎉\n\n- 🌟 Kids Club for ages 4-12: Your 6-year-old will have a blast, and the little one is covered by infant care! \n- 🏰 Fun amenities: Plenty of activities for both kids to enjoy while you relax.\n- 🏊 Family-friendly pools and play areas to make every day a new adventure!\n\nHave the best time in Orlando! ✨🌴",
+    "reply": "Yay! Here's why Four Seasons Resort Orlando at Walt Disney World Resort is a fantastic match for your family trip! 🎉\n\n- Kids Club available for ages 4–12, perfect for your 6-year-old while your 3-year-old is covered by infant care! 🌈\n- Family-oriented rooms and suites to make your stay comfy and enjoyable for everyone! 🏰\n- Close access to Disney parks for magical family adventures! 🌟\n\nHappy travels! 🌴✨",
     "hotelCount": 3,
     "topHotel": {
-      "name": "mm",
-      "matchScore": 85,
-      "rating": 4.8,
+      "name": "Four Seasons Resort Orlando at Walt Disney World Resort",
+      "matchScore": 83,
+      "rating": 4.7,
       "review_count": 0,
-      "starting_price": 320
+      "starting_price": 350
     },
     "suggestions": [
       "Show options under $350 / night",
@@ -54,14 +59,14 @@
     "id": "Q28",
     "category": "Room Configurations",
     "query": "We must have guaranteed connecting rooms for our family of 5 in Orlando.",
-    "reply": "Yay! Here's why **mm** is a fantastic match for your family trip! 🎉\n\n- ✨ **Guaranteed connecting rooms** confirmed at booking for your family of 5! \n- 🏰 Located in the heart of Orlando, close to all the magical attractions! \n- 🌴 Family-friendly amenities to keep everyone happy and entertained! \n\nGet ready for an amazing adventure! 🌟",
+    "reply": "Yay! Here's why Orlando World Center Marriott is a fantastic match for your family trip! 🎉\n\n- Guaranteed connecting rooms confirmed at booking, perfect for your family of 5! 🏰\n- Enjoy a huge resort pool experience, ideal for family fun and relaxation! 🏊\n- Family offer pairs 1 king room with 1 queen/queen room, ensuring everyone has their space! 🌴\n\nLet me know if you'd like to explore more options or need help with your booking!",
     "hotelCount": 3,
     "topHotel": {
-      "name": "mm",
-      "matchScore": 81,
-      "rating": 4.8,
+      "name": "Orlando World Center Marriott",
+      "matchScore": 79,
+      "rating": 4.7,
       "review_count": 0,
-      "starting_price": 320
+      "starting_price": 350
     },
     "suggestions": [
       "Show options under $350 / night",
@@ -73,27 +78,32 @@
     "id": "Q36",
     "category": "Strict Budget Cap",
     "query": "Looking for family resorts in Orlando with pools under $300 a night.",
-    "reply": "We searched our live verified hotel catalog for Orlando, but couldn't find an exact match under your specific requirements. Would you like to adjust your dates, budget, or view other destinations?",
-    "hotelCount": 0,
-    "topHotel": null,
+    "reply": "Yay! Here's why Cedar Harbor Orlando Family Resort 01 is a fantastic match for your family trip! 🎉\n\n- 🌊 Enjoy a refreshing pool perfect for family fun and relaxation!\n- 🛌 Spacious family suites with a king bed and sofa bed, accommodating up to 4 guests.\n- 🍽️ Full kitchen in select suites, making it easy to whip up simple meals together!\n\nGet ready for an amazing family adventure in Orlando! 🏰✨",
+    "hotelCount": 3,
+    "topHotel": {
+      "name": "Cedar Harbor Orlando Family Resort 01",
+      "matchScore": 81,
+      "rating": 4.7,
+      "review_count": 0,
+      "starting_price": 250
+    },
     "suggestions": [
-      "Adjust budget or travel dates",
-      "Explore all available family destinations",
-      "Show family resorts with kids clubs"
+      "Compare top 2 hotels side-by-side",
+      "View verified kid menus & pool safety policies"
     ]
   },
   {
     "id": "Q41",
     "category": "Water Parks & Amenities",
     "query": "Orlando family resort with a lazy river and tube rentals.",
-    "reply": "Yay! Here's why **mm** is a fantastic match for your family trip! 🎉\n\n- 🌊 Enjoy a thrilling lazy river that winds through the resort, perfect for relaxing family fun!\n- 🛟 Tube rentals are available for endless splashing adventures—great for all ages!\n- 🏰 Top-rated family resort with loads of amenities to keep everyone entertained!\n\nHave a blast planning your Orlando getaway! 🌴✨",
+    "reply": "Yay! Here's why Orlando World Center Marriott is a fantastic match for your family trip! 🎉\n\n- Enjoy a fabulous lazy river and get ready for tube rentals right at the resort! 🏊\n- Perfect family setup with connecting rooms: 1 king room paired with 1 queen/queen room! 🌴\n- Top-rated amenities and activities for kids, making it fun for the whole family! 🏰",
     "hotelCount": 3,
     "topHotel": {
-      "name": "mm",
-      "matchScore": 66,
-      "rating": 4.8,
+      "name": "Orlando World Center Marriott",
+      "matchScore": 64,
+      "rating": 4.7,
       "review_count": 0,
-      "starting_price": 320
+      "starting_price": 350
     },
     "suggestions": [
       "Show options under $350 / night",
@@ -105,14 +115,14 @@
     "id": "Q48",
     "category": "Multilingual (Bengali)",
     "query": "আমাদের ২ বছর ও ৭ বছরের বাচ্চা নিয়ে অরল্যান্ডো যেতে চাই, বাজেট ৪০০ ডলার",
-    "reply": "Yay! আপনার পরিবারের ট্রিপের জন্য **mm** একটি দারুণ ম্যাচ! 🎉\n\n- ২ থেকে ৭ বছরের বাচ্চাদের জন্য Kids Club নিশ্চিত, আপনার ৭ বছর বয়সী সন্তান উপযোগী! ✨\n- ইনফ্যান্ট কেয়ার উপলব্ধ (সার্টিফাইড ন্যানি), আপনার ২ বছর বয়সী সন্তানও নিরাপদে থাকবে! 🌴\n- বাজেটের মধ্যে ($320/রাত), দৈনিক প্রায় $80 সঞ্চয় হবে! 🏰 \n\nঅরল্যান্ডোতে আপনার পরিবারকে স্বাগতম! 🏊",
-    "hotelCount": 2,
+    "reply": "ইয়াহু! আপনার পরিবারের ভ্রমণের জন্য Floridays Resort Orlando কতটা দারুণ হবে, দেখে নিন! 🎉\n\n- ৩-বেডরুমের সুইট মাত্র $350/রাত, যা আপনার বাজেটের মধ্যে পড়ে এবং জায়গা সঠিকভাবে পূরণ করে (৮ জন পর্যন্ত ঘুমানোর ব্যবস্থা)।\n- সম্পূর্ণ রান্নাঘর এবংLaundry সুবিধা রয়েছে, যাতে আপনার বাচ্চাদের যত্ন নেওয়া সহজ হয়। \n- শিশুদের জন্য বিনামূল্যে ক্রিবের ব্যবস্থা এবং থিম পার্কে যাওয়ার জন্য শাটল সেবা রয়েছে!\n\nআশা করি আপনার পরিবার অরল্যান্ডোতে দারুণ সময় কাটাবে! 🌴✨",
+    "hotelCount": 3,
     "topHotel": {
-      "name": "mm",
+      "name": "Floridays Resort Orlando",
       "matchScore": 99,
-      "rating": 4.8,
+      "rating": 4.7,
       "review_count": 0,
-      "starting_price": 320
+      "starting_price": 350
     },
     "suggestions": [
       "নার্সারি সময়সূচী ও বেবিসিটিং রেট দেখুন",

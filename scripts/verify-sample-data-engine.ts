@@ -153,22 +153,22 @@ async function runVerification() {
 
   // 3. Verification of Ingestion
   assert(records.length === 10, `Exactly 10 hotels ingested (Guide footer cleanly halted ingestion at row 11)`);
-  assert(records[0].name.includes('Four Seasons'), 'First hotel is Four Seasons Resort Orlando');
-  assert(records[0].kids_club_age_range.includes('4–12'), 'Four Seasons has Kids Club for ages 4–12 verified');
-  assert(Boolean(records[0].official_source_url?.includes('fourseasons.com')), 'Four Seasons official source URL captured');
-  assert(Boolean(records[0].must_confirm_checklist && records[0].must_confirm_checklist.length > 0), 'Four Seasons must confirm checklist parsed');
+  assert(Boolean(records[0]?.name?.includes('Four Seasons')), 'First hotel is Four Seasons Resort Orlando');
+  assert(Boolean(records[0]?.kids_club_age_range?.includes('4–12')), 'Four Seasons has Kids Club for ages 4–12 verified');
+  assert(Boolean(records[0]?.official_source_url?.includes('fourseasons.com')), 'Four Seasons official source URL captured');
+  assert(Boolean(records[0]?.must_confirm_checklist && records[0].must_confirm_checklist.length > 0), 'Four Seasons must confirm checklist parsed');
 
-  assert(records[1].name.includes('Evermore'), 'Second hotel is Evermore Orlando Resort');
-  assert(Boolean(records[1].kitchen_type?.includes('Fully equipped')), 'Evermore has verified full kitchens');
-  assert(Boolean(records[1].laundry_type?.includes('Full washer and dryer')), 'Evermore has verified in-suite laundry');
-  assert(Boolean(records[1].room_setup?.includes('sleeps up to 32')), 'Evermore room setup sleeps up to 32');
+  assert(Boolean(records[1]?.name?.includes('Evermore')), 'Second hotel is Evermore Orlando Resort');
+  assert(Boolean(records[1]?.kitchen_type?.includes('Fully equipped')), 'Evermore has verified full kitchens');
+  assert(Boolean(records[1]?.laundry_type?.includes('Full washer and dryer')), 'Evermore has verified in-suite laundry');
+  assert(Boolean(records[1]?.room_setup?.includes('sleeps up to 32')), 'Evermore room setup sleeps up to 32');
 
   assert(records[2].name.includes('Art of Animation'), "Third hotel is Disney's Art of Animation Resort");
   assert(Boolean(records[2].kitchen_type?.includes('Kitchenette')), 'Art of Animation has kitchenette verified');
   assert(Boolean(records[2].shuttle_transportation?.includes('Skyliner')), 'Art of Animation has Disney Skyliner verified');
 
   assert(records[3].name.includes('Orlando World Center Marriott'), 'Fourth hotel is Orlando World Center Marriott');
-  assert(records[3].connecting_rooms_status.includes('Guaranteed 2 connecting rooms'), 'World Center Marriott has guaranteed connecting rooms');
+  assert(Boolean(records[3]?.connecting_rooms_status?.includes('Guaranteed 2 connecting rooms')), 'World Center Marriott has guaranteed connecting rooms');
 
   // 4. Synchronize into Decision Engine
   syncUploadedHotels(records);

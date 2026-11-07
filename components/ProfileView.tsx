@@ -388,7 +388,7 @@ export function ProfileView({
             >
               <div className="flex items-center gap-3.5 min-w-0">
                 <img
-                  src={latestSavedHotel.hotels?.image_url || latestSavedHotel.imageUrl || latestSavedHotel.image_url || "/images/loews.jpg"}
+                  src={latestSavedHotel.hotels?.image_url || latestSavedHotel.imageUrl || latestSavedHotel.image_url || "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='75' fill='%23f1f5f9'%3E%3Crect width='100' height='75'/%3E%3C/svg%3E"}
                   alt={latestSavedHotel.hotels?.name || latestSavedHotel.name || "Saved Hotel"}
                   className="w-24 h-18 sm:w-26 sm:h-20 rounded-xl object-cover shrink-0 shadow-2xs group-hover:scale-102 transition-transform"
                 />
@@ -401,7 +401,14 @@ export function ProfileView({
                     <span>{latestSavedHotel.hotels?.location || latestSavedHotel.hotels?.destination || latestSavedHotel.location || latestSavedHotel.destination || "Destination"}</span>
                   </div>
                   <div className="flex items-center gap-1.5 text-[11.5px] text-[#4B5F9B] font-semibold mt-0.5 truncate">
-                    <span>${Math.round(latestSavedHotel.hotels?.starting_price || latestSavedHotel.starting_price || (latestSavedHotel.priceFormatted || latestSavedHotel.pricePerNight ? Number(String(latestSavedHotel.priceFormatted || latestSavedHotel.pricePerNight).replace(/[^0-9]/g, "")) : 0) || latestSavedHotel.price || 280)} / night</span>
+                    {(() => {
+                      const p = latestSavedHotel.hotels?.starting_price || latestSavedHotel.starting_price || (latestSavedHotel.priceFormatted || latestSavedHotel.pricePerNight ? Number(String(latestSavedHotel.priceFormatted || latestSavedHotel.pricePerNight).replace(/[^0-9]/g, "")) : 0) || latestSavedHotel.price;
+                      return p && Number(p) > 0 ? (
+                        <span>${Math.round(Number(p))} / night</span>
+                      ) : (
+                        <span className="text-gray-400 italic font-normal">Price: Not available in our database.</span>
+                      );
+                    })()}
                   </div>
                 </div>
               </div>

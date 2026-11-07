@@ -109,10 +109,23 @@ JSON schema required:
   "maxBudgetPerNight": number | null,
   "minRating": number | null,
   "kidsAges": number[],
+  "adultsCount": number | null,
+  "childrenCount": number | null,
+  "totalGuests": number | null,
+  "minRoomCapacity": number | null,
   "requiresInfantCare": boolean,
+  "requiresBabysitting": boolean,
+  "requiresInfantCareOrBabysitting": boolean,
+  "requiresCrib": boolean,
+  "requiresElevator": boolean,
+  "requiresStepFreeAccess": boolean,
+  "requiresAccessibleRoom": boolean,
   "requiresConnectingRooms": boolean,
   "requiresKitchen": boolean,
+  "requiresKitchenetteOrFull": boolean,
+  "requiresFullKitchenOnly": boolean,
   "requiresLaundry": boolean,
+  "requiresInSuiteLaundry": boolean,
   "hasTeens": boolean,
   "requiresShuttle": boolean,
   "preferredCategory": "Resort" | "Hotel" | "Villa" | "Boutique" | "All" | null,
@@ -121,11 +134,24 @@ JSON schema required:
 }
 
 Extraction Rules:
-- Destination: Detect any mentioned city or region (e.g. Orlando, Miami, Hawaii, New York, অরল্যান্ডো, মায়ামি). If not in message, check Explicit Context Destination.
-- Kids Ages: Look for ages mentioned in digits or words (e.g., "4 and 8 years old", "toddler", "6 months", "৪ বছর ও ৭ বছর"). Convert month-old infants to age 0 or 1. If child ages <= 2 are present, set requiresInfantCare to true. If ages 13-17 are present or teenager mentioned, set hasTeens to true.
-- Infant Care: If they ask for baby care, nanny, babysitter, crib, nursery, or have children <= 2, set requiresInfantCare to true.
+- Destination: Detect any mentioned city or region (e.g. Orlando, Miami, Hawaii, New York, San Diego, অরল্যান্ডো, মায়ামি). If not in message, check Explicit Context Destination.
+- Guests & Room Capacity: Look for "family of X", "X guests", "X adults and Y children", etc. Calculate totalGuests and minRoomCapacity accurately (e.g. 2 adults + 1 infant + 1 child = totalGuests 4, minRoomCapacity 4).
+- Kids Ages: Look for ages mentioned in digits or words (e.g., "4 and 8 years old", "toddler", "1 infant under 2", "1 child aged 6", "6 months"). Convert month-old infants to age 0 or 1.
+- Crib or Pack 'n Play: If they mention crib, pack 'n play, pack and play, set requiresCrib to true. CRITICAL: A crib or Pack 'n Play must NOT be interpreted as infant care!
+- Infant Care vs Babysitting:
+  * Babysitting: If they ask for babysitter or babysitting, set requiresBabysitting to true.
+  * Supervised Infant Care: If they ask for infant care, nursery, or daycare, set requiresInfantCare to true.
+  * If they mention "infant care or babysitting", set requiresInfantCareOrBabysitting to true, requiresInfantCare to true, and requiresBabysitting to true.
+- Accessibility:
+  * Elevator Access: If they ask for elevator or elevator access, set requiresElevator to true. (Elevator access must NOT imply step-free public access!)
+  * Step-free public areas: If they ask for step-free public areas or wheelchair access to public spaces, set requiresStepFreeAccess to true. (Step-free public access must NOT imply an accessible family room!)
+  * Accessible family room: If they ask for an accessible room, accessible suite, or roll-in shower, set requiresAccessibleRoom to true.
 - Connecting Rooms: If they mention connecting doors, adjoining rooms, family suites, 2 bedrooms, or large family, set requiresConnectingRooms to true.
-- Kitchen / Laundry: If they mention kitchen, kitchenette, in-room cooking, set requiresKitchen to true. If washer, dryer, or laundry mentioned, set requiresLaundry to true.
+- Kitchen / Laundry:
+  * If they mention "full kitchen only" or "strictly full kitchen", set requiresFullKitchenOnly to true.
+  * If they mention kitchen, kitchenette, in-room cooking, set requiresKitchen and requiresKitchenetteOrFull to true.
+  * If they mention in-suite washer/dryer specifically, set requiresInSuiteLaundry to true.
+  * If washer, dryer, or laundry facilities mentioned, set requiresLaundry to true.
 - Shuttle / Theme Parks: If they ask for theme park shuttles, park transportation, Disney or Universal shuttles, set requiresShuttle to true.
 - Budget: Extract any max price mentioned per night (e.g. "under $500", "budget 300", "৪০০ ডলারের মধ্যে") into maxBudgetPerNight (numeric integer).
 - Amenities: Extract any amenities like Pool, Kids Club, Water Park, Beach, Breakfast, Spa, Kitchen, Laundry, Shuttle.
@@ -146,15 +172,72 @@ Extraction Rules:
     const parsed = JSON.parse(response.choices[0]?.message?.content || '{}');
     const finalKidsAges = Array.isArray(parsed.kidsAges) && parsed.kidsAges.length > 0 ? parsed.kidsAges : contextAges;
 
+    const rawTotalGuests = typeof parsed.totalGuests === 'number' ? parsed.totalGuests : null;
+    const rawAdults = typeof parsed.adultsCount === 'number' ? parsed.adultsCount : null;
+    const rawChildren = typeof parsed.childrenCount === 'number' ? parsed.childrenCount : (finalKidsAges.length > 0 ? finalKidsAges.length : null);
+    
+    let totalGuests = rawTotalGuests;
+    if (totalGuests === null && (rawAdults !== null || rawChildren !== null)) {
+      totalGuests = (rawAdults || 0) + (rawChildren || 0);
+    }
+    const minRoomCapacity = typeof parsed.minRoomCapacity === 'number' ? parsed.minRoomCapacity : totalGuests;
+    const reqKitchen = Boolean(parsed.requiresKitchen || parsed.requiresKitchenetteOrFull || parsed.requiresFullKitchenOnly);
+    const reqLaundry = Boolean(parsed.requiresLaundry || parsed.requiresInSuiteLaundry);
+    const requiresCrib = Boolean(parsed.requiresCrib);
+    const requiresBabysitting = Boolean(parsed.requiresBabysitting);
+    const requiresInfantCareOrBabysitting = Boolean(parsed.requiresInfantCareOrBabysitting || (parsed.requiresInfantCare && parsed.requiresBabysitting));
+    const requiresInfantCare = Boolean(parsed.requiresInfantCare);
+    const requiresElevator = Boolean(parsed.requiresElevator);
+    const requiresStepFreeAccess = Boolean(parsed.requiresStepFreeAccess);
+    const requiresAccessibleRoom = Boolean(parsed.requiresAccessibleRoom);
+
+    const mandatoryRequirements: string[] = [];
+    if (minRoomCapacity && minRoomCapacity > 0) mandatoryRequirements.push('occupancy');
+    if (requiresCrib) mandatoryRequirements.push('crib');
+    if (requiresInfantCareOrBabysitting) mandatoryRequirements.push('infant_care_or_babysitting');
+    else {
+      if (requiresInfantCare) mandatoryRequirements.push('infant_care');
+      if (requiresBabysitting) mandatoryRequirements.push('babysitting');
+    }
+    if (requiresElevator) mandatoryRequirements.push('elevator');
+    if (requiresStepFreeAccess) mandatoryRequirements.push('step_free');
+    if (requiresAccessibleRoom) mandatoryRequirements.push('accessible_room');
+    if (parsed.requiresFullKitchenOnly) mandatoryRequirements.push('full_kitchen');
+    else if (reqKitchen) mandatoryRequirements.push('kitchen');
+    if (parsed.requiresInSuiteLaundry) mandatoryRequirements.push('in_suite_laundry');
+    else if (reqLaundry) mandatoryRequirements.push('laundry');
+
+    const hasMandatoryCapacity = Boolean(
+      parsed.hasMandatoryCapacity ||
+      /\b(?:family of|party of|accommodate(?: a family of)?|accommodating|sleeps?|capacity\s*of)\s*[0-9]+/i.test(userMessage) ||
+      /\b(?:room\s*capacity|minimum\s*capacity|capacity\s*for)\b/i.test(userMessage) ||
+      /\b[0-9]+\s*adults?\b/i.test(userMessage)
+    );
+
     return {
       destination: parsed.destination || familyContext?.destination || null,
       maxBudgetPerNight: typeof parsed.maxBudgetPerNight === 'number' ? parsed.maxBudgetPerNight : null,
       minRating: typeof parsed.minRating === 'number' ? parsed.minRating : null,
       kidsAges: finalKidsAges,
-      requiresInfantCare: Boolean(parsed.requiresInfantCare) || finalKidsAges.some((a: number) => a <= 2),
+      adultsCount: rawAdults,
+      childrenCount: rawChildren,
+      totalGuests,
+      minRoomCapacity: hasMandatoryCapacity ? (typeof parsed.minRoomCapacity === 'number' ? parsed.minRoomCapacity : totalGuests) : null,
+      hasMandatoryCapacity,
+      requiresInfantCare,
+      requiresBabysitting,
+      requiresInfantCareOrBabysitting,
+      requiresCrib,
+      requiresElevator,
+      requiresStepFreeAccess,
+      requiresAccessibleRoom,
+      mandatoryRequirements,
       requiresConnectingRooms: Boolean(parsed.requiresConnectingRooms),
-      requiresKitchen: Boolean(parsed.requiresKitchen),
-      requiresLaundry: Boolean(parsed.requiresLaundry),
+      requiresKitchen: reqKitchen,
+      requiresKitchenetteOrFull: Boolean(parsed.requiresKitchenetteOrFull || reqKitchen),
+      requiresFullKitchenOnly: Boolean(parsed.requiresFullKitchenOnly),
+      requiresLaundry: reqLaundry,
+      requiresInSuiteLaundry: Boolean(parsed.requiresInSuiteLaundry),
       hasTeens: Boolean(parsed.hasTeens) || finalKidsAges.some((a: number) => a >= 13 && a <= 17),
       requiresShuttle: Boolean(parsed.requiresShuttle),
       preferredCategory: parsed.preferredCategory || null,
@@ -294,19 +377,115 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     detectedAges.push(1);
   }
 
-  // 3. Infant Care Requirement (Strictly based on baby keywords or infant age <= 2)
-  const hasInfantKeyword = /infant|baby|nanny|babysit|nursery|daycare|crib|stroller|নবজাতক|শিশু|বেবিসিটিং|ন্যানি|কোলের\s*বাচ্চা/i.test(lower);
-  const hasInfantAge = detectedAges.some(a => a <= 2);
-  const requiresInfantCare = hasInfantKeyword || hasInfantAge;
+  // 3. Infant Care vs Crib vs Babysitting Requirements
+  // CRITICAL RULE 2: A crib or Pack 'n Play must not be interpreted as infant care!
+  // CRITICAL RULE 3: Babysitting and supervised infant care must be separately represented!
+  const requiresCrib = /crib|pack\s*['’n\s-]*play|pack-and-play|pack\s*and\s*play|portable\s*crib|bassinet/i.test(lower);
+  const requiresBabysitting = /babysitt|babysit|বেবিসিটিং/i.test(lower);
+  const requiresInfantCare = /infant\s*care|supervised\s*infant|nursery|daycare|creche|crèche|শিশু\s*যত্ন/i.test(lower) ||
+    (!requiresCrib && !requiresBabysitting && (
+      detectedAges.some(a => a <= 2) ||
+      /baby|infant|নবজাতক|কোলের\s*বাচ্চা/i.test(lower)
+    ));
+  const requiresInfantCareOrBabysitting = /infant\s*care\s*or\s*babysitt|babysitt\s*or\s*infant\s*care/i.test(lower) || (requiresInfantCare && requiresBabysitting);
 
-  // 4. Connecting Rooms Requirement
+  // 3b. Accessibility Requirements
+  // CRITICAL RULE 4: Elevator access must not imply step-free public access!
+  // CRITICAL RULE 5: Step-free public access must not imply an accessible family room!
+  const requiresElevator = /elevator|lift\s*access|lift\b/i.test(lower);
+  const requiresStepFreeAccess = /step-free|step\s*free|wheelchair\s*accessible\s*public|no\s*steps|ramp\s*access/i.test(lower);
+  const requiresAccessibleRoom = /accessible\s*(?:family\s*)?room|accessible\s*suite|roll-in\s*shower|wheelchair\s*accessible\s*room|ada\s*room/i.test(lower);
+
+  // 4a. Guest Count & Room Capacity Detection
+  const WORD_TO_NUM: Record<string, number> = {
+    one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+    eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, twenty: 20
+  };
+
+  let totalGuests: number | null = null;
+  let adultsCount: number | null = null;
+  let childrenCount: number | null = null;
+  let infantsCount: number | null = null;
+
+  // Match "family of 6", "party of 6", "accommodate a family of 6", "accommodate 6", "sleeps 6", "capacity of 6"
+  const familyOfMatch = lower.match(/\b(?:family of|party of|accommodate(?: a family of)?|accommodating(?: a family of)?|sleeps?|capacity\s*of|for\s*(?:a\s*family\s*of|party\s*of))\s*([0-9]{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|twenty)\b/i);
+  if (familyOfMatch && familyOfMatch[1]) {
+    const rawVal = familyOfMatch[1].toLowerCase();
+    totalGuests = WORD_TO_NUM[rawVal] || parseInt(rawVal, 10);
+  }
+
+  // Match "X people", "X guests", "X persons" (e.g. "12 people", "party of 10 people", "room for 4 guests")
+  const peopleGuestsMatch = lower.match(/\b([0-9]{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|twenty)\s*(?:people|guests|persons|জন)\b/i);
+  if (peopleGuestsMatch && peopleGuestsMatch[1]) {
+    const rawP = peopleGuestsMatch[1].toLowerCase();
+    totalGuests = WORD_TO_NUM[rawP] || parseInt(rawP, 10);
+  }
+
+  // Adults count
+  const adultsMatch = lower.match(/\b([0-9]{1,2}|one|two|three|four|five|six)\s*adults?\b/i);
+  if (adultsMatch && adultsMatch[1]) {
+    const rawA = adultsMatch[1].toLowerCase();
+    adultsCount = WORD_TO_NUM[rawA] || parseInt(rawA, 10);
+  }
+
+  // Children count
+  const kidsCountMatch = lower.match(/\b([0-9]{1,2}|one|two|three|four|five|six|seven|eight)\s*(?:kids?|children|বাচ্চা)\b/i);
+  if (kidsCountMatch && kidsCountMatch[1]) {
+    const rawK = kidsCountMatch[1].toLowerCase();
+    childrenCount = WORD_TO_NUM[rawK] || parseInt(rawK, 10);
+  } else if (detectedAges.length > 0) {
+    childrenCount = detectedAges.length;
+  }
+
+  // Infant count
+  const infantsMatch = lower.match(/\b([0-9]{1,2}|one|two|three)\s*(?:infants?|bab(?:y|ies)|নবজাতক)\b/i);
+  if (infantsMatch && infantsMatch[1]) {
+    const rawI = infantsMatch[1].toLowerCase();
+    infantsCount = WORD_TO_NUM[rawI] || parseInt(rawI, 10);
+  } else {
+    const infantAgesCount = detectedAges.filter(a => a <= 2).length;
+    if (infantAgesCount > 0) infantsCount = infantAgesCount;
+  }
+
+  const hasExplicitCapacityMention = Boolean(
+    familyOfMatch ||
+    peopleGuestsMatch ||
+    (adultsMatch && (kidsCountMatch || infantsMatch)) ||
+    lower.match(/\b(?:room\s*capacity|minimum\s*capacity|capacity\s*for|accommodate\b|accommodating\b)/i)
+  );
+
+  const hasMandatoryCapacity = Boolean(
+    hasExplicitCapacityMention ||
+    (Array.isArray(profileAges) && profileAges.length > 0 && familyOfMatch)
+  );
+
+  if (totalGuests === null) {
+    if (adultsCount !== null || childrenCount !== null || infantsCount !== null) {
+      if (hasExplicitCapacityMention) {
+        totalGuests = (adultsCount || 0) + (childrenCount || 0) + (infantsCount || 0);
+      }
+    }
+  } else {
+    if (adultsCount === null && childrenCount !== null) {
+      adultsCount = Math.max(1, totalGuests - childrenCount - (infantsCount || 0));
+    }
+  }
+
+  const minRoomCapacity = hasMandatoryCapacity && totalGuests ? totalGuests : null;
+
+  // 4b. Connecting Rooms Requirement
   const requiresConnectingRooms = /connecting|adjoining|2\s*bedroom|two\s*bedroom|interconnected|family\s*suite|side-by-side|কানেক্টিং/i.test(lower);
 
-  // 4b. Kitchen & Laundry Requirements
-  const requiresKitchen = /kitchen|kitchenette|cook|microwave|stove|রান্নাঘর/i.test(lower);
-  const requiresLaundry = /laundry|washer|dryer|washing\s*machine|লন্ড্রি/i.test(lower);
+  // 4c. Kitchen Classification Requirements
+  const requiresFullKitchenOnly = /full\s*kitchen\s*only|strictly\s*full\s*kitchen/i.test(lower);
+  const requiresKitchenetteOrFull = /kitchenette|kitchen\s*or\s*kitchenette|full\s*kitchen|kitchen|cook|microwave|stove|রান্নাঘর/i.test(lower);
+  const requiresKitchen = requiresKitchenetteOrFull || requiresFullKitchenOnly;
 
-  // 4c. Teens & Theme Park Shuttles
+  // 4d. Laundry Classification Requirements
+  const requiresInSuiteLaundry = /in-suite\s*(?:laundry|washer|dryer)|in-room\s*(?:laundry|washer|dryer)|private\s*washer/i.test(lower);
+  const requiresLaundry = requiresInSuiteLaundry || /laundry(?:\s*facilities)?|washer|dryer|washing\s*machine|লন্ড্রি/i.test(lower);
+
+  // 4e. Teens & Theme Park Shuttles
   const hasTeens = detectedAges.some(a => a >= 13 && a <= 17) || /teen|teenager|older\s*kids|কিশোর/i.test(lower);
   const requiresShuttle = /shuttle|transportation|disney\s*transport|universal\s*transport|park\s*access|skyliner|শাটল/i.test(lower);
 
@@ -349,15 +528,47 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     keyAmenities.push('Pool', 'Kids Club');
   }
 
+  const mandatoryRequirements: string[] = [];
+  if (minRoomCapacity && minRoomCapacity > 0) mandatoryRequirements.push('occupancy');
+  if (requiresCrib) mandatoryRequirements.push('crib');
+  if (requiresInfantCareOrBabysitting) mandatoryRequirements.push('infant_care_or_babysitting');
+  else {
+    if (requiresInfantCare) mandatoryRequirements.push('infant_care');
+    if (requiresBabysitting) mandatoryRequirements.push('babysitting');
+  }
+  if (requiresElevator) mandatoryRequirements.push('elevator');
+  if (requiresStepFreeAccess) mandatoryRequirements.push('step_free');
+  if (requiresAccessibleRoom) mandatoryRequirements.push('accessible_room');
+  if (requiresFullKitchenOnly) mandatoryRequirements.push('full_kitchen');
+  else if (requiresKitchen) mandatoryRequirements.push('kitchen');
+  if (requiresInSuiteLaundry) mandatoryRequirements.push('in_suite_laundry');
+  else if (requiresLaundry) mandatoryRequirements.push('laundry');
+
   return {
     destination,
     maxBudgetPerNight: typeof maxBudget === 'number' ? maxBudget : null,
     minRating: lower.includes('luxury') || lower.includes('5 star') || lower.includes('সেরা') ? 4.6 : null,
     kidsAges: detectedAges,
+    adultsCount,
+    childrenCount,
+    infantsCount,
+    totalGuests,
+    minRoomCapacity,
+    hasMandatoryCapacity,
     requiresInfantCare,
+    requiresBabysitting,
+    requiresInfantCareOrBabysitting,
+    requiresCrib,
+    requiresElevator,
+    requiresStepFreeAccess,
+    requiresAccessibleRoom,
+    mandatoryRequirements,
     requiresConnectingRooms,
     requiresKitchen,
+    requiresKitchenetteOrFull,
+    requiresFullKitchenOnly,
     requiresLaundry,
+    requiresInSuiteLaundry,
     hasTeens,
     requiresShuttle,
     preferredCategory,

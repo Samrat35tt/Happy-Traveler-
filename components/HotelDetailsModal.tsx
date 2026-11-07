@@ -2,7 +2,8 @@
 
 import React from "react";
 import { HotelData } from "./HotelCard";
-import { X, Check, MapPin, Users, Baby, DoorOpen, Calendar, ShieldCheck, ExternalLink, Navigation } from "lucide-react";
+import { X, Check, MapPin, Users, Baby, DoorOpen, ShieldCheck, ExternalLink, Bus, Waves, Building2 } from "lucide-react";
+import { validateHotelCardData, NOT_AVAILABLE_TEXT } from "@/lib/engine/hotel-validator";
 
 interface HotelDetailsModalProps {
   hotel: HotelData | null;
@@ -12,19 +13,34 @@ interface HotelDetailsModalProps {
 export function HotelDetailsModal({ hotel, onClose }: HotelDetailsModalProps) {
   if (!hotel) return null;
 
+  const validated = validateHotelCardData(hotel);
+  const evalDetail = hotel.evaluationDetail;
+
+  const neutralPlaceholder = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='350' viewBox='0 0 600 350' fill='none'%3E%3Crect width='600' height='350' fill='%23f1f5f9'/%3E%3Cpath d='M250 140h100v60h-100z' fill='%23cbd5e1'/%3E%3Ctext x='300' y='220' font-family='sans-serif' font-size='14' fill='%2364748b' text-anchor='middle'%3EImage: Not available in our database%3C/text%3E%3C/svg%3E";
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
       <div
         className="bg-white rounded-3xl max-w-xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-gray-100 flex flex-col animate-in fade-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Modal Header Image */}
+        {/* Modal Header Image: Never reuse another hotel's photo */}
         <div className="relative h-56 w-full overflow-hidden bg-gray-100">
-          <img
-            src={hotel.imageUrl}
-            alt={hotel.name}
-            className="w-full h-full object-cover"
-          />
+          {validated.hasOwnImage && validated.imageUrl ? (
+            <img
+              src={validated.imageUrl}
+              alt={validated.name}
+              className="w-full h-full object-cover"
+              onError={(e) => {
+                (e.target as HTMLImageElement).src = neutralPlaceholder;
+              }}
+            />
+          ) : (
+            <div className="w-full h-full flex flex-col items-center justify-center bg-gray-50 text-gray-400 p-4 text-center select-none">
+              <Building2 className="w-10 h-10 text-gray-300 mb-2" />
+              <span className="text-xs italic text-gray-500">Image: Not available in our database.</span>
+            </div>
+          )}
           <button
             onClick={onClose}
             className="absolute top-4 right-4 w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center transition-colors shadow-md"
@@ -32,22 +48,30 @@ export function HotelDetailsModal({ hotel, onClose }: HotelDetailsModalProps) {
           >
             <X className="w-5 h-5" />
           </button>
-          <div className="absolute bottom-4 left-4">
+          <div className="absolute bottom-4 left-4 flex items-center gap-2">
             <span className="bg-[#e7f5eb] text-[#0a7042] font-semibold text-xs px-3 py-1 rounded-full shadow-sm">
               {hotel.matchLabel}
             </span>
+            {hotel.isSynthetic && (
+              <span className="bg-amber-500 text-white font-semibold text-xs px-3 py-1 rounded-full shadow-sm tracking-wide">
+                Sample Test Data
+              </span>
+            )}
           </div>
         </div>
 
         {/* Content */}
         <div className="p-6">
           <h2 className="text-xl font-bold text-gray-900 tracking-tight">
-            {hotel.name}
+            {validated.name}
           </h2>
           <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500 mt-1">
             <div className="flex items-center gap-1">
               <MapPin className="w-3.5 h-3.5 text-emerald-600" />
-              <span>{hotel.location} • {hotel.proximity}</span>
+              <span>
+                {validated.location}
+                {validated.proximity ? ` • ${validated.proximity}` : ""}
+              </span>
             </div>
             {hotel.officialUrl && (
               <a
@@ -62,13 +86,106 @@ export function HotelDetailsModal({ hotel, onClose }: HotelDetailsModalProps) {
             )}
           </div>
 
-          {/* Verification Badge */}
-          <div className="mt-4 flex items-center gap-2 bg-[#edf7f0] border border-emerald-100 text-[#0c8756] px-3.5 py-2 rounded-xl text-xs font-medium">
-            <ShieldCheck className="w-4 h-4 shrink-0" />
-            <span>Verified by HappyTraveler via {hotel.verifiedSource} ({hotel.verifiedDate})</span>
+          {/* Source Transparency Badge */}
+          <div className="mt-4 flex flex-col gap-1.5 bg-[#edf7f0] border border-emerald-100 text-[#0c8756] px-3.5 py-2.5 rounded-xl text-xs font-medium">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span className="font-semibold">
+                Status: {validated.verificationStatus}
+              </span>
+            </div>
+            <div className="text-[11.5px] text-[#0c8756]/90 pl-6 space-y-0.5">
+              <div>Source: {validated.source}</div>
+              <div>Last Verified Date: {validated.lastVerifiedAt}</div>
+            </div>
           </div>
 
-          {/* Breakdown Section */}
+          {/* Mandatory Requirement Evaluation Status (Engine Output) */}
+          {evalDetail && (
+            <div className="mt-5 p-4 rounded-2xl bg-gray-50 border border-gray-100 space-y-3">
+              <h4 className="text-xs font-bold text-gray-900 uppercase tracking-wider">
+                Matching & Requirement Verification
+              </h4>
+
+              {/* Requirements Met */}
+              {evalDetail.requirementsMet && evalDetail.requirementsMet.length > 0 && (
+                <div>
+                  <div className="text-[11.5px] font-semibold text-emerald-700 flex items-center gap-1.5 mb-1">
+                    <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                    <span>Requirements Met ({evalDetail.requirementsMet.length})</span>
+                  </div>
+                  <ul className="text-xs text-gray-700 space-y-1 pl-5 list-disc">
+                    {evalDetail.requirementsMet.map((req, i) => (
+                      <li key={i}>{req}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Requirements Not Met */}
+              {evalDetail.requirementsNotMet && evalDetail.requirementsNotMet.length > 0 && (
+                <div>
+                  <div className="text-[11.5px] font-semibold text-rose-700 flex items-center gap-1.5 mb-1">
+                    <span className="w-3.5 h-3.5 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center text-[10px] font-bold">✕</span>
+                    <span>Requirements Not Met ({evalDetail.requirementsNotMet.length})</span>
+                  </div>
+                  <ul className="text-xs text-gray-700 space-y-1 pl-5 list-disc">
+                    {evalDetail.requirementsNotMet.map((req, i) => (
+                      <li key={i}>{req}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Information Unknown */}
+              {evalDetail.requirementsUnknown && evalDetail.requirementsUnknown.length > 0 && (
+                <div>
+                  <div className="text-[11.5px] font-semibold text-amber-700 flex items-center gap-1.5 mb-1">
+                    <span className="w-3.5 h-3.5 rounded-full bg-amber-100 text-amber-700 flex items-center justify-center text-[10px] font-bold">?</span>
+                    <span>Information Unknown / Unverified ({evalDetail.requirementsUnknown.length})</span>
+                  </div>
+                  <ul className="text-xs text-gray-700 space-y-1 pl-5 list-disc">
+                    {evalDetail.requirementsUnknown.map((req, i) => (
+                      <li key={i}>{req}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Database Documented Features */}
+          <div className="mt-4 p-4 rounded-2xl bg-[#ECF1F9]/50 border border-[#d4deec]/80 space-y-2 text-xs">
+            <h4 className="font-bold text-[#4B5F9B] uppercase tracking-wider text-[11px]">
+              Database-Verified Property Specifications
+            </h4>
+            <div className="text-gray-700">
+              <span className="font-semibold text-gray-900">Room Setup / Capacity: </span>
+              {hotel.roomSetup || NOT_AVAILABLE_TEXT}
+            </div>
+            <div className="text-gray-700">
+              <span className="font-semibold text-gray-900">Kitchen Facility: </span>
+              {hotel.kitchenType || NOT_AVAILABLE_TEXT}
+            </div>
+            <div className="text-gray-700">
+              <span className="font-semibold text-gray-900">Laundry Facility: </span>
+              {hotel.laundryType || NOT_AVAILABLE_TEXT}
+            </div>
+            <div className="text-gray-700">
+              <span className="font-semibold text-gray-900">Transportation / Shuttle: </span>
+              {hotel.shuttleTransportation || NOT_AVAILABLE_TEXT}
+            </div>
+            <div className="text-gray-700">
+              <span className="font-semibold text-gray-900">Pool Features: </span>
+              {hotel.poolFeatures || NOT_AVAILABLE_TEXT}
+            </div>
+            <div className="text-gray-700">
+              <span className="font-semibold text-gray-900">Proximity / Distance: </span>
+              {validated.proximity || NOT_AVAILABLE_TEXT}
+            </div>
+          </div>
+
+          {/* Breakdown Section: Grounded in database fields; zero assumed marketing text */}
           <div className="mt-6 space-y-4">
             <h4 className="text-xs font-bold text-gray-900 uppercase tracking-wider">
               Family Amenities Breakdown
@@ -81,10 +198,10 @@ export function HotelDetailsModal({ hotel, onClose }: HotelDetailsModalProps) {
               </div>
               <div>
                 <div className="text-sm font-semibold text-gray-900">
-                  Kids Club ({hotel.kidsClub.ageRange})
+                  Kids Club ({hotel.kidsClub?.ageRange || NOT_AVAILABLE_TEXT})
                 </div>
                 <div className="text-xs text-gray-600 mt-0.5">
-                  Supervised creative activities, arts & crafts, scavenger hunts, and evening movie nights led by CPR-certified counselors.
+                  {hotel.kidsClub?.details || hotel.kidsClub?.ageRange || NOT_AVAILABLE_TEXT}
                 </div>
               </div>
             </div>
@@ -96,10 +213,10 @@ export function HotelDetailsModal({ hotel, onClose }: HotelDetailsModalProps) {
               </div>
               <div>
                 <div className="text-sm font-semibold text-gray-900">
-                  Infant Care & Baby Equipment: {hotel.infantCare.status}
+                  Infant Care & Baby Equipment: {hotel.infantCare?.status || NOT_AVAILABLE_TEXT}
                 </div>
                 <div className="text-xs text-gray-600 mt-0.5">
-                  Pack 'n plays, bottle warmers, and high chairs available on request. In-room babysitting service partner available with 24h advance notice.
+                  {hotel.infantCare?.details || hotel.babyGear || (hotel.infantCare?.status ? `Status in database: ${hotel.infantCare.status}` : NOT_AVAILABLE_TEXT)}
                 </div>
               </div>
             </div>
@@ -111,10 +228,10 @@ export function HotelDetailsModal({ hotel, onClose }: HotelDetailsModalProps) {
               </div>
               <div>
                 <div className="text-sm font-semibold text-gray-900">
-                  Connecting Rooms: {hotel.connectingRooms.status}
+                  Connecting Rooms: {hotel.connectingRooms?.status || NOT_AVAILABLE_TEXT}
                 </div>
                 <div className="text-xs text-gray-600 mt-0.5">
-                  Can be guaranteed upon booking confirmation for families traveling with minors. Recommended to confirm reservation with front desk directly.
+                  {hotel.connectingRooms?.details || (hotel.connectingRooms?.status ? `Policy documented in database: ${hotel.connectingRooms.status}` : NOT_AVAILABLE_TEXT)}
                 </div>
               </div>
             </div>
@@ -154,7 +271,9 @@ export function HotelDetailsModal({ hotel, onClose }: HotelDetailsModalProps) {
             </div>
             <div className="flex items-center justify-between text-[11.5px] text-gray-500 px-1">
               <span className="truncate">📍 {hotel.location}</span>
-              <span className="shrink-0 text-emerald-700 font-medium">{hotel.proximity}</span>
+              <span className="shrink-0 text-emerald-700 font-medium">
+                {validated.proximity || NOT_AVAILABLE_TEXT}
+              </span>
             </div>
           </div>
 

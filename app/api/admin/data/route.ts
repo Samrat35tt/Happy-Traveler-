@@ -325,19 +325,12 @@ export async function POST(req: NextRequest) {
           lastVerifiedAt = new Date(rawDate).toISOString().split("T")[0];
         }
 
-        // Dynamic Benchmark Pricing
+        // Pricing strictly from source record (no invented benchmark values)
         let startingPrice = parseFloat(getValue("starting_price", ["price", "startingprice", "rate"])) || 0;
-        if (!startingPrice || startingPrice <= 0) {
-          if (/luxury|multigenerational/i.test(rawCategory)) startingPrice = 580;
-          else if (/villa|reunion|large families/i.test(rawCategory)) startingPrice = 360;
-          else if (/waterpark|upscale/i.test(rawCategory)) startingPrice = 320;
-          else if (/disney/i.test(rawCategory)) startingPrice = 280;
-          else if (/universal/i.test(rawCategory)) startingPrice = 240;
-          else if (/value/i.test(rawCategory)) startingPrice = 175;
-          else startingPrice = 250;
-        }
 
-        const rating = parseFloat(record["rating"] || record["stars"]) || 4.7;
+        // Rating strictly from source record (never default to 4.7)
+        const rawRating = getValue("rating", ["stars", "review_rating"]);
+        const rating = rawRating ? parseFloat(rawRating) : 0;
 
         // Infant Care Status derived from baby gear or childcare
         let infantCareStatus = record["infantcarestatus"] || record["infantcare"] || "";
@@ -347,7 +340,7 @@ export async function POST(req: NextRequest) {
           } else if (/no|none|not verified/i.test(babyGear)) {
             infantCareStatus = "Not yet verified";
           } else {
-            infantCareStatus = "Available";
+            infantCareStatus = "";
           }
         }
 
@@ -374,26 +367,11 @@ export async function POST(req: NextRequest) {
         if (accessibility && !/not yet/i.test(accessibility)) amenities.push("Accessible Rooms");
         if (connectingRooms && !/not yet|none/i.test(connectingRooms)) amenities.push("Connecting Rooms");
 
-        // Deduplicate amenities
+        // Deduplicate amenities (never assume default pool or kids club)
         amenities = Array.from(new Set(amenities));
-        if (amenities.length === 0) amenities = ["Pool", "Kids Club", "Family Suites"];
 
-        // Curated resort image selection if none in CSV
-        let imageUrl = record["imageurl"] || record["image"] || record["photo"];
-        if (!imageUrl) {
-          const nLower = name.toLowerCase();
-          if (nLower.includes("four seasons")) imageUrl = "https://images.unsplash.com/photo-1571896349842-33c89424de2d?w=800&auto=format&fit=crop&q=80";
-          else if (nLower.includes("evermore")) imageUrl = "https://images.unsplash.com/photo-1613977257363-707ba9348227?w=800&auto=format&fit=crop&q=80";
-          else if (nLower.includes("art of animation")) imageUrl = "https://images.unsplash.com/photo-1566073771259-6a8506099945?w=800&auto=format&fit=crop&q=80";
-          else if (nLower.includes("world center marriott")) imageUrl = "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=800&auto=format&fit=crop&q=80";
-          else if (nLower.includes("caribe royale")) imageUrl = "https://images.unsplash.com/photo-1540541338287-41700207dee6?w=800&auto=format&fit=crop&q=80";
-          else if (nLower.includes("floridays")) imageUrl = "https://images.unsplash.com/photo-1584132967334-10e028bd69f7?w=800&auto=format&fit=crop&q=80";
-          else if (nLower.includes("jw marriott")) imageUrl = "https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?w=800&auto=format&fit=crop&q=80";
-          else if (nLower.includes("signia")) imageUrl = "https://images.unsplash.com/photo-1561501900-3701fa6a0864?w=800&auto=format&fit=crop&q=80";
-          else if (nLower.includes("cabana bay")) imageUrl = "https://images.unsplash.com/photo-1571003123894-1f0594d2b5d9?w=800&auto=format&fit=crop&q=80";
-          else if (nLower.includes("gaylord palms")) imageUrl = "https://images.unsplash.com/photo-1564501049412-61c2a3083791?w=800&auto=format&fit=crop&q=80";
-          else imageUrl = "https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?w=800&auto=format&fit=crop&q=80";
-        }
+        // Genuine resort image from CSV record only (never reuse other hotels' photos or default unsplash)
+        let imageUrl = record["imageurl"] || record["image"] || record["photo"] || "";
 
         records.push({
           id,
@@ -493,17 +471,17 @@ export async function POST(req: NextRequest) {
         destination: hotel.destination || "Orlando, FL",
         location: hotel.location || hotel.destination || "Orlando, FL",
         category: hotel.category || "Resort",
-        rating: Number(hotel.rating) || 4.5,
-        starting_price: Number(hotel.startingPrice || hotel.starting_price) || 250,
-        kids_club_age_range: hotel.kidsClubAgeRange || hotel.kids_club_age_range || "Ages 4–12",
-        infant_care_status: hotel.infantCareStatus || hotel.infant_care_status || "Available",
-        connecting_rooms_status: hotel.connectingRoomsStatus || hotel.connecting_rooms_status || "Available",
+        rating: hotel.rating !== undefined && hotel.rating !== null ? Number(hotel.rating) : 0,
+        starting_price: Number(hotel.startingPrice || hotel.starting_price) || 0,
+        kids_club_age_range: hotel.kidsClubAgeRange || hotel.kids_club_age_range || null,
+        infant_care_status: hotel.infantCareStatus || hotel.infant_care_status || null,
+        connecting_rooms_status: hotel.connectingRoomsStatus || hotel.connecting_rooms_status || null,
         status: hotel.status || "Active",
         review_count: Number(hotel.review_count) || 0,
         queries_count: 0,
         saves_count: 0,
-        image_url: hotel.imageUrl || hotel.image_url || "/images/loews.jpg",
-        amenities: Array.isArray(hotel.amenities) ? hotel.amenities : ["Pool", "Kids Club", "Family Suites"],
+        image_url: hotel.imageUrl || hotel.image_url || "",
+        amenities: Array.isArray(hotel.amenities) ? hotel.amenities : [],
       };
 
       // 1. Immediately synchronize to AI Decision Engine
@@ -537,8 +515,8 @@ export async function POST(req: NextRequest) {
         destination: hotel.destination || "Orlando, FL",
         location: hotel.location || hotel.destination || "Orlando, FL",
         category: hotel.category || "Resort",
-        rating: Number(hotel.rating) || 4.7,
-        starting_price: Number(hotel.starting_price ?? hotel.startingPrice) || 300,
+        rating: hotel.rating !== undefined && hotel.rating !== null ? Number(hotel.rating) : 0,
+        starting_price: Number(hotel.starting_price ?? hotel.startingPrice) || 0,
         kids_club_age_range: hotel.kids_club_age_range ?? hotel.kidsClubAgeRange ?? null,
         infant_care_status: hotel.infant_care_status ?? hotel.infantCareStatus ?? null,
         connecting_rooms_status: hotel.connecting_rooms_status ?? hotel.connectingRoomsStatus ?? null,
