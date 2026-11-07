@@ -43,23 +43,37 @@ export function SavedHotelsView({
   const [activeFilter, setActiveFilter] = useState<string>("all");
   const [comparedHotels, setComparedHotels] = useState<string[]>([]);
   const [isCompareModalOpen, setIsCompareModalOpen] = useState(false);
-  const [savedList, setSavedList] = useState<SavedHotelItem[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [savedList, setSavedList] = useState<SavedHotelItem[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const local = localStorage.getItem(LOCAL_SAVED_KEY);
+        if (local) {
+          const parsed = JSON.parse(local);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            return parsed;
+          }
+        }
+      } catch (e) {}
+    }
+    return [];
+  });
+  const [isLoading, setIsLoading] = useState(false);
 
-  // Fetch live saved hotels from Supabase / localStorage
+  // Background revalidation without blocking initial 0ms render
   useEffect(() => {
+    let isMounted = true;
     async function fetchSaved() {
-      setIsLoading(true);
       try {
         let dbMapped: SavedHotelItem[] = [];
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user && UUID_REGEX.test(user.id)) {
+        const { data: { session } } = await supabase.auth.getSession();
+        const user = session?.user;
+        if (user && UUID_REGEX.test(user.id) && isMounted) {
           const { data, error } = await supabase
             .from("saved_hotels")
             .select("*, hotels(*)")
             .eq("user_id", user.id);
 
-          if (!error && data && data.length > 0) {
+          if (!error && data && data.length > 0 && isMounted) {
             dbMapped = data.map((item: any) => {
               const h = item.hotels || {};
               return {
@@ -116,14 +130,23 @@ export function SavedHotelsView({
           }
         }
 
-        setSavedList(Array.from(map.values()));
+        if (isMounted) {
+          const merged = Array.from(map.values());
+          setSavedList(merged);
+          try {
+            localStorage.setItem(LOCAL_SAVED_KEY, JSON.stringify(merged));
+          } catch (e) {}
+        }
       } catch (err) {
-        console.warn("Error loading saved hotels:", err);
+        console.warn("Fast saved hotels revalidation note:", err);
       } finally {
-        setIsLoading(false);
+        if (isMounted) setIsLoading(false);
       }
     }
     fetchSaved();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const toggleCompare = (id: string) => {

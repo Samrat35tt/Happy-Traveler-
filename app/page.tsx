@@ -160,149 +160,131 @@ export default function HappyTravelerApp() {
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [profileVersion, setProfileVersion] = useState(0);
-  const [savedHotels, setSavedHotels] = useState<any[]>([]);
+  const [savedHotels, setSavedHotels] = useState<any[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const storedSaved = localStorage.getItem(LOCAL_SAVED_HOTELS_KEY);
+        if (storedSaved) {
+          const parsed = JSON.parse(storedSaved);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch (e) {}
+    }
+    return [];
+  });
 
-  // Authenticated user state
+  // Authenticated user state initialized immediately from cache for 0ms render
   const [currentUser, setCurrentUser] = useState<{
     id?: string;
     email?: string;
     fullName?: string;
     location?: string;
-  } | null>(null);
+  } | null>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const localProf = localStorage.getItem("happytraveler_user_profile_v1");
+        const storedSession = localStorage.getItem("happytraveler_session_user");
+        const parsed = localProf ? JSON.parse(localProf) : null;
+        const sessionUser = storedSession ? JSON.parse(storedSession) : null;
+        if (parsed || sessionUser) {
+          return {
+            id: sessionUser?.id || "local-user",
+            email: parsed?.email || sessionUser?.email || "info@salesoxe.com",
+            fullName: parsed?.fullName || sessionUser?.fullName || "Traveler",
+            location: parsed?.location || sessionUser?.location || "Not set",
+          };
+        }
+      } catch (e) {}
+    }
+    return null;
+  });
 
   const inputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
-  // Load chat sessions from localStorage & Supabase auth
+  // Fast session revalidation in background without blocking initial paint
   useEffect(() => {
-    try {
-      const stored = localStorage.getItem(CHAT_STORAGE_KEY);
-      if (stored) {
-        const parsed: ChatSession[] = JSON.parse(stored);
-        if (Array.isArray(parsed)) {
-          setChatSessions(parsed);
-        }
-      }
-    } catch (e) {
-      console.warn("Failed to load local chat sessions", e);
-    }
-
-    // Initialize savedHotels on mount from localStorage
-    try {
-      const storedSaved = localStorage.getItem(LOCAL_SAVED_HOTELS_KEY);
-      if (storedSaved) {
-        const parsed = JSON.parse(storedSaved);
-        if (Array.isArray(parsed)) {
-          setSavedHotels(parsed);
-        }
-      }
-    } catch (e) {
-      console.warn("Failed to load local saved hotels", e);
-    }
-
-    // Check user auth
+    let isMounted = true;
     async function loadAuth() {
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          const { data: profile } = await supabase
-            .from("profiles")
-            .select("full_name, email")
-            .eq("id", user.id)
-            .single();
-          setCurrentUser({
-            id: user.id,
-            email: user.email || profile?.email || "",
-            fullName: profile?.full_name || user.user_metadata?.full_name || "Traveler",
-          });
+        const { data: { session } } = await supabase.auth.getSession();
+        const user = session?.user;
+        if (user && isMounted) {
+          const [profileRes, savedRes] = await Promise.allSettled([
+            supabase.from("profiles").select("full_name, email, location").eq("id", user.id).single(),
+            UUID_REGEX.test(user.id)
+              ? supabase.from("saved_hotels").select("*, hotels(*)").eq("user_id", user.id)
+              : Promise.resolve({ data: [] }),
+          ]);
 
-          // Fetch saved hotels from Supabase if authenticated with valid UUID
-          if (UUID_REGEX.test(user.id)) {
-            try {
-              const { data: dbSaved } = await supabase
-                .from("saved_hotels")
-                .select("*, hotels(*)")
-                .eq("user_id", user.id);
-              if (dbSaved && dbSaved.length > 0) {
-                const mapped = dbSaved.map((item: any) => {
-                  const h = item.hotels || {};
-                  return {
-                    id: item.hotel_id || h.id || `saved-${item.id}`,
-                    name: h.name || (item.notes?.startsWith("Saved from chat: ") ? item.notes.replace("Saved from chat: ", "") : "Family Resort"),
-                    location: h.location || h.destination || "Popular Destination",
-                    proximity: h.destination ? `Near ${h.destination}` : "Family Resort Area",
-                    imageUrl: h.image_url || "/images/loews.jpg",
-                    matchStatus: "matches",
-                    matchLabel: "Saved Favorite",
-                    kidsClub: { ageRange: h.kids_club_age_range || "Ages 4–12" },
-                    infantCare: {
-                      status: (h.infant_care_status || "").toLowerCase().includes("available")
-                        ? "Available"
-                        : "Not clearly stated",
-                    },
-                    connectingRooms: {
-                      status: (h.connecting_rooms_status || "").toLowerCase().includes("guaranteed")
-                        ? "Available"
-                        : "Limited availability",
-                    },
-                    verifiedSource: "Verified Hotel Catalog",
-                    verifiedDate: "Live Sync",
-                    pricePerNight: h.starting_price ? `$${Math.round(h.starting_price)}` : "$280",
-                    tripTag: (h.destination || h.location || "").toLowerCase().includes("miami") ? "miami" : "orlando",
-                    notes: item.notes || "Family friendly accommodation",
-                  };
-                });
-                setSavedHotels((prev) => {
-                  const map = new Map();
-                  for (const h of mapped) {
-                    if (h && h.id) map.set(h.id, h);
-                  }
-                  for (const h of prev) {
-                    if (h && h.id && !map.has(h.id)) {
-                      map.set(h.id, h);
-                    }
-                  }
-                  return Array.from(map.values());
-                });
-              }
-            } catch (err) {
-              console.warn("Supabase saved hotels fetch:", err);
-            }
-          }
-        } else {
-          // Read authenticated session from local storage
-          const storedSession = localStorage.getItem("happytraveler_session_user");
-          if (storedSession) {
-            try {
-              const sessionUser = JSON.parse(storedSession);
-              if (sessionUser && sessionUser.email) {
-                setCurrentUser({
-                  id: sessionUser.id || `user-${Date.now()}`,
-                  email: sessionUser.email,
-                  fullName: sessionUser.fullName || "Traveler",
-                });
-              }
-            } catch (e) {}
-          }
-        }
+          if (!isMounted) return;
 
-        // Read local profile state so changes appear immediately everywhere
-        const localProf = localStorage.getItem("happytraveler_user_profile_v1");
-        if (localProf) {
-          const parsed = JSON.parse(localProf);
-          if (parsed.fullName) {
-            setCurrentUser((prev) => ({
-              id: prev?.id || `user-${Date.now()}`,
-              email: prev?.email || parsed.email || "",
-              fullName: parsed.fullName,
-            }));
+          if (profileRes.status === "fulfilled" && profileRes.value.data) {
+            const profile = profileRes.value.data;
+            setCurrentUser({
+              id: user.id,
+              email: user.email || profile.email || "",
+              fullName: profile.full_name || user.user_metadata?.full_name || "Traveler",
+              location: profile.location || "Not set",
+            });
+          }
+
+          if (savedRes.status === "fulfilled" && (savedRes.value as any)?.data?.length > 0) {
+            const dbSaved = (savedRes.value as any).data;
+            const mapped = dbSaved.map((item: any) => {
+              const h = item.hotels || {};
+              return {
+                id: item.hotel_id || h.id || `saved-${item.id}`,
+                name: h.name || (item.notes?.startsWith("Saved from chat: ") ? item.notes.replace("Saved from chat: ", "") : "Family Resort"),
+                location: h.location || h.destination || "Popular Destination",
+                proximity: h.destination ? `Near ${h.destination}` : "Family Resort Area",
+                imageUrl: h.image_url || "/images/loews.jpg",
+                matchStatus: "matches",
+                matchLabel: "Saved Favorite",
+                kidsClub: { ageRange: h.kids_club_age_range || "Ages 4–12" },
+                infantCare: {
+                  status: (h.infant_care_status || "").toLowerCase().includes("available")
+                    ? "Available"
+                    : "Not clearly stated",
+                },
+                connectingRooms: {
+                  status: (h.connecting_rooms_status || "").toLowerCase().includes("guaranteed")
+                    ? "Available"
+                    : "Limited availability",
+                },
+                verifiedSource: "Verified Hotel Catalog",
+                verifiedDate: "Live Sync",
+                pricePerNight: h.starting_price ? `$${Math.round(h.starting_price)}` : "$280",
+                tripTag: (h.destination || h.location || "").toLowerCase().includes("miami") ? "miami" : "orlando",
+                notes: item.notes || "Family friendly accommodation",
+              };
+            });
+            setSavedHotels((prev) => {
+              const map = new Map();
+              for (const h of mapped) {
+                if (h && h.id) map.set(h.id, h);
+              }
+              for (const h of prev) {
+                if (h && h.id && !map.has(h.id)) {
+                  map.set(h.id, h);
+                }
+              }
+              const merged = Array.from(map.values());
+              try {
+                localStorage.setItem(LOCAL_SAVED_HOTELS_KEY, JSON.stringify(merged));
+              } catch (e) {}
+              return merged;
+            });
           }
         }
       } catch (err) {
-        console.warn("Supabase auth check:", err);
+        console.warn("Background auth revalidation note:", err);
       }
     }
     loadAuth();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   // Re-sync saved hotels whenever active tab changes
