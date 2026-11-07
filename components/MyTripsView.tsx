@@ -73,8 +73,21 @@ const LOCAL_TRIPS_KEY = "happytraveler_trips_v1";
 export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
   const supabase = createClient();
   const [activeTab, setActiveTab] = useState<"upcoming" | "past">("upcoming");
-  const [trips, setTrips] = useState<Trip[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [trips, setTrips] = useState<Trip[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const local = localStorage.getItem(LOCAL_TRIPS_KEY);
+        if (local) {
+          const parsed = JSON.parse(local);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            return parsed.filter(Boolean);
+          }
+        }
+      } catch (e) {}
+    }
+    return [];
+  });
+  const [isLoading, setIsLoading] = useState(false);
 
   // New Trip Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -85,20 +98,21 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
   const [newTravelers, setNewTravelers] = useState("2 Adults, 2 Kids");
   const [newDescription, setNewDescription] = useState("");
 
-  // Fetch live trips from Supabase / localStorage
+  // Background revalidation without blocking initial 0ms render
   useEffect(() => {
+    let isMounted = true;
     async function loadTrips() {
-      setIsLoading(true);
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
+        const { data: { session } } = await supabase.auth.getSession();
+        const user = session?.user;
+        if (user && isMounted) {
           const { data, error } = await supabase
             .from("trips")
             .select("*")
             .eq("user_id", user.id)
             .order("start_date", { ascending: true });
 
-          if (!error && data && data.length > 0) {
+          if (!error && data && data.length > 0 && isMounted) {
             const mapped: Trip[] = data.map((t: any) => ({
               id: t.id,
               title: t.title,
@@ -117,26 +131,21 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
               ],
             }));
             setTrips(mapped);
-            setIsLoading(false);
-            return;
-          }
-        }
-
-        // Local storage fallback for guest travelers
-        const local = localStorage.getItem(LOCAL_TRIPS_KEY);
-        if (local) {
-          const parsed = JSON.parse(local);
-          if (Array.isArray(parsed)) {
-            setTrips(parsed.filter(Boolean));
+            try {
+              localStorage.setItem(LOCAL_TRIPS_KEY, JSON.stringify(mapped));
+            } catch (e) {}
           }
         }
       } catch (err) {
-        console.warn("Error fetching trips:", err);
+        console.warn("Background trips revalidation note:", err);
       } finally {
-        setIsLoading(false);
+        if (isMounted) setIsLoading(false);
       }
     }
     loadTrips();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   const handleCreateTrip = async (e: React.FormEvent) => {

@@ -62,7 +62,7 @@ export interface ChatSession {
 function mapApiHotelsToHorizontal(hotels: any[]): HorizontalCardHotel[] {
   if (!Array.isArray(hotels)) return [];
   return hotels.map((hotel: any) => {
-    const ratingNum = typeof hotel.rating === "number" ? hotel.rating : 4.6;
+    const ratingNum = hotel.rating !== undefined && hotel.rating !== null ? Number(hotel.rating) : 0;
     const priceNum = typeof hotel.starting_price === "number" ? hotel.starting_price : 280;
     const matchScore = hotel.matchScore || 80;
 
@@ -93,7 +93,7 @@ function mapApiHotelsToHorizontal(hotels: any[]): HorizontalCardHotel[] {
       matchStatus,
       matchLabel,
       rating: ratingNum,
-      reviewCount: (hotel.review_count || 1250).toLocaleString(),
+      reviewCount: (Number(hotel.review_count) || 0).toLocaleString(),
       priceFormatted: `$${Math.round(priceNum)}`,
       pricePerNight: `$${Math.round(priceNum)}`,
       kidsClub: { ageRange: hotel.kids_club_age_range || "Ages 4–12" },

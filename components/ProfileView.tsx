@@ -50,144 +50,132 @@ export function ProfileView({
     location: string;
     travelStyle: string;
     isGuest: boolean;
-  }>({
-    fullName: "Guest Traveler",
-    email: "",
-    location: "Global",
-    travelStyle: "Family Leisure",
-    isGuest: true,
+  }>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const localProf = localStorage.getItem("happytraveler_user_profile_v1");
+        const storedSession = localStorage.getItem("happytraveler_session_user");
+        const parsed = localProf ? JSON.parse(localProf) : null;
+        const sessionUser = storedSession ? JSON.parse(storedSession) : null;
+        if (parsed || sessionUser) {
+          return {
+            id: sessionUser?.id || "local-user",
+            fullName: parsed?.fullName || sessionUser?.fullName || "Traveler",
+            email: parsed?.email || sessionUser?.email || "",
+            location: parsed?.location || sessionUser?.location || "Not set",
+            travelStyle: parsed?.travelStyle || sessionUser?.travelStyle || "Family Leisure",
+            isGuest: false,
+          };
+        }
+      } catch (e) {}
+    }
+    return {
+      fullName: "Traveler",
+      email: "",
+      location: "Global",
+      travelStyle: "Family Leisure",
+      isGuest: false,
+    };
   });
 
   const [familyMembers, setFamilyMembers] = useState<
     { id: string; name: string; relationship: string; age: number }[]
-  >([]);
+  >(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const localFam = localStorage.getItem("happytraveler_family_members_v1");
+        if (localFam) {
+          const parsed = JSON.parse(localFam);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch (e) {}
+    }
+    return [];
+  });
 
-  const [latestTrip, setLatestTrip] = useState<any | null>(null);
-  const [latestSavedHotel, setLatestSavedHotel] = useState<any | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [latestTrip, setLatestTrip] = useState<any | null>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const localTrips = localStorage.getItem("happytraveler_trips_v1");
+        if (localTrips) {
+          const parsed = JSON.parse(localTrips);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed[0];
+        }
+      } catch (e) {}
+    }
+    return null;
+  });
+
+  const [latestSavedHotel, setLatestSavedHotel] = useState<any | null>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const localSaved = localStorage.getItem("happytraveler_saved_hotels_v1");
+        if (localSaved) {
+          const parsed = JSON.parse(localSaved);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed[0];
+        }
+      } catch (e) {}
+    }
+    return null;
+  });
+
+  const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
-    async function loadProfile() {
-      setIsLoading(true);
+    let isMounted = true;
+    async function revalidateProfile() {
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          const { data: profile } = await supabase
-            .from("profiles")
-            .select("*")
-            .eq("id", user.id)
-            .single();
+        const { data: { session } } = await supabase.auth.getSession();
+        const user = session?.user;
 
-          setUserProfile({
-            id: user.id,
-            fullName: profile?.full_name || user.user_metadata?.full_name || "Traveler",
-            email: user.email || profile?.email || "",
-            location: profile?.location || "Not set",
-            travelStyle: profile?.travel_style || "Family Leisure",
-            isGuest: false,
-          });
+        if (user && isMounted) {
+          // Parallel background revalidation without blocking UI
+          const [profileRes, membersRes, tripsRes, savedRes] = await Promise.allSettled([
+            supabase.from("profiles").select("*").eq("id", user.id).single(),
+            supabase.from("family_members").select("*").eq("user_id", user.id),
+            supabase.from("trips").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(1),
+            supabase.from("saved_hotels").select("*, hotels(*)").eq("user_id", user.id).order("created_at", { ascending: false }).limit(1),
+          ]);
 
-          // Fetch family members
-          const { data: members } = await supabase
-            .from("family_members")
-            .select("*")
-            .eq("user_id", user.id);
-          if (members) {
-            setFamilyMembers(members);
+          if (!isMounted) return;
+
+          if (profileRes.status === "fulfilled" && profileRes.value.data) {
+            const profile = profileRes.value.data;
+            setUserProfile((prev) => ({
+              id: user.id,
+              fullName: profile.full_name || prev.fullName || "Traveler",
+              email: user.email || profile.email || prev.email,
+              location: profile.location || prev.location || "Not set",
+              travelStyle: profile.travel_style || prev.travelStyle || "Family Leisure",
+              isGuest: false,
+            }));
           }
 
-          // Fetch latest trip
-          const { data: trips } = await supabase
-            .from("trips")
-            .select("*")
-            .eq("user_id", user.id)
-            .order("created_at", { ascending: false })
-            .limit(1);
-          if (trips && trips.length > 0) {
-            setLatestTrip(trips[0]);
-          }
-
-          // Fetch latest saved hotel
-          let foundSaved = false;
-          if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(user.id)) {
+          if (membersRes.status === "fulfilled" && membersRes.value.data && membersRes.value.data.length > 0) {
+            setFamilyMembers(membersRes.value.data);
             try {
-              const { data: saved } = await supabase
-                .from("saved_hotels")
-                .select("*, hotels(*)")
-                .eq("user_id", user.id)
-                .order("created_at", { ascending: false })
-                .limit(1);
-              if (saved && saved.length > 0) {
-                setLatestSavedHotel(saved[0]);
-                foundSaved = true;
-              }
+              localStorage.setItem("happytraveler_family_members_v1", JSON.stringify(membersRes.value.data));
             } catch (e) {}
           }
 
-          if (!foundSaved) {
-            try {
-              const localSaved = localStorage.getItem("happytraveler_saved_hotels_v1");
-              if (localSaved) {
-                const parsed = JSON.parse(localSaved);
-                if (Array.isArray(parsed) && parsed.length > 0) {
-                  setLatestSavedHotel(parsed[0]);
-                }
-              }
-            } catch (e) {}
-          }
-        } else {
-          // Read persistent profile state from local session / storage only when unauthenticated (!user)
-          const storedSession = localStorage.getItem("happytraveler_session_user");
-          let sessionUser: any = null;
-          if (storedSession) {
-            try {
-              sessionUser = JSON.parse(storedSession);
-            } catch (e) {}
+          if (tripsRes.status === "fulfilled" && tripsRes.value.data && tripsRes.value.data.length > 0) {
+            setLatestTrip(tripsRes.value.data[0]);
           }
 
-          const localProf = localStorage.getItem("happytraveler_user_profile_v1");
-          if (localProf || sessionUser) {
-            try {
-              const parsed = localProf ? JSON.parse(localProf) : {};
-              setUserProfile((prev) => ({
-                ...prev,
-                id: sessionUser?.id || prev.id,
-                fullName: parsed.fullName || sessionUser?.fullName || prev.fullName,
-                email: parsed.email || sessionUser?.email || prev.email,
-                location: parsed.location || prev.location,
-                travelStyle: parsed.travelStyle || prev.travelStyle,
-                isGuest: !sessionUser,
-              }));
-            } catch (e) {}
+          if (savedRes.status === "fulfilled" && savedRes.value.data && savedRes.value.data.length > 0) {
+            setLatestSavedHotel(savedRes.value.data[0]);
           }
-
-          const localFams = localStorage.getItem("happytraveler_family_members_v1");
-          if (localFams) {
-            try {
-              const parsedFams = JSON.parse(localFams);
-              if (Array.isArray(parsedFams) && parsedFams.length > 0) {
-                setFamilyMembers(parsedFams);
-              }
-            } catch (e) {}
-          }
-
-          try {
-            const localSaved = localStorage.getItem("happytraveler_saved_hotels_v1");
-            if (localSaved) {
-              const parsed = JSON.parse(localSaved);
-              if (Array.isArray(parsed) && parsed.length > 0) {
-                setLatestSavedHotel(parsed[0]);
-              }
-            }
-          } catch (e) {}
         }
       } catch (err) {
-        console.warn("Profile fetch error:", err);
+        console.warn("Fast profile revalidation note:", err);
       } finally {
-        setIsLoading(false);
+        if (isMounted) setIsLoading(false);
       }
     }
-    loadProfile();
+    revalidateProfile();
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   return (

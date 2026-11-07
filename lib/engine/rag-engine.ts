@@ -219,7 +219,7 @@ export function evaluateHotelRAG(
   }
 
   // 6. Semantic Rating & Quality Vibe Match
-  const rating = Number(hotel.rating) || 4.5;
+  const rating = hotel.rating !== undefined && hotel.rating !== null ? Number(hotel.rating) : 0;
   const ratingBonus = Math.round((rating - 4.0) * 20); // 4.5 -> +10, 4.8 -> +16
   score += Math.max(0, ratingBonus);
 

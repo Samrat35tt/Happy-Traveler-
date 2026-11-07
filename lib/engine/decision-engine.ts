@@ -371,11 +371,11 @@ export async function fetchHotelsFromDatabase(intent: ParsedTripIntent): Promise
   return activeCatalog;
 }
 
-export function rankHotelsForFamily(hotels: any[], intent: ParsedTripIntent): RecommendedHotel[] {
+export function rankHotelsForFamily(hotels: any[], intent: ParsedTripIntent, limit: number = 3): RecommendedHotel[] {
   if (!Array.isArray(hotels) || hotels.length === 0) {
     return [];
   }
-  return hotels.map(rawHotel => {
+  const evaluated = hotels.map(rawHotel => {
     const hotel = normalizeHotelRecord(rawHotel);
     const evaluation = evaluateHotelRAG(hotel, intent);
     return {
@@ -384,6 +384,12 @@ export function rankHotelsForFamily(hotels: any[], intent: ParsedTripIntent): Re
       matchReasons: evaluation.matchReasons,
     };
   }).sort((a, b) => b.matchScore - a.matchScore);
+
+  // Filter: Only include hotels meeting baseline family relevance (matchScore >= 50)
+  const qualifying = evaluated.filter(h => h.matchScore >= 50);
+
+  // Return strictly top-ranked matches matching user intent (default 3)
+  return qualifying.slice(0, limit);
 }
 
 async function synthesizePersonalizedReply(

@@ -73,8 +73,10 @@ export function HorizontalHotelCard({
     }
   };
 
-  const ratingVal = typeof hotel.rating === "number" ? hotel.rating : 4.5;
-  const reviewCountStr = hotel.reviewCount || "2,400";
+  const ratingVal = typeof hotel.rating === "number" ? hotel.rating : (Number(hotel.rating) || 0);
+  const reviewCountStr = hotel.reviewCount !== undefined && hotel.reviewCount !== null && hotel.reviewCount !== ""
+    ? String(hotel.reviewCount)
+    : "0";
   const displayPrice = hotel.priceFormatted || hotel.pricePerNight || "$280";
 
   return (
