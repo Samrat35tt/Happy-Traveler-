@@ -251,6 +251,74 @@ export interface HotelRecord {
   verification_status?: string;
 }
 
+/**
+ * Validated, structured travel search criteria passed to the SQL retrieval layer.
+ */
+export interface HotelSearchCriteria {
+  destination: string;
+  maxBudgetPerNight?: number | null;
+  hasMandatoryBudget?: boolean;
+  preferredCategory?: 'Resort' | 'Hotel' | 'Villa' | 'Boutique' | 'Apartment' | 'All' | null;
+  keyAmenities?: string[];
+  limit?: number;
+}
+
+/**
+ * Candidate hotel record enriched with explicit pricing classifications and source provenance.
+ * Notice: Zero mandatory qualification or match scores are computed here.
+ */
+export interface RetrievedHotel extends HotelRecord {
+  priceClassification: {
+    amount: number | null;
+    isKnown: boolean;
+    isExceedingBudget: boolean | null; // null if no budget specified or price is unknown
+  };
+  provenance: {
+    officialSourceUrl: string | null;
+    additionalSourceUrl: string | null;
+    lastVerifiedAt: string | null;
+  };
+}
+
+/**
+ * Execution metadata describing SQL queries, applied filters, and timings.
+ */
+export interface RetrievalMetadata {
+  queryTimestamp: string;
+  destinationApplied: string;
+  totalCandidatesRetrieved: number;
+  sqlFiltersApplied: {
+    destination: string;
+    status: string;
+    category?: string;
+    budgetFilterApplied?: string;
+    canonicalAmenitiesFiltered?: string[];
+  };
+  executionTimeMs: number;
+}
+
+/**
+ * Pure candidate retrieval result returned to the decision engine.
+ * Completely decoupled from mandatory eligibility evaluation.
+ */
+export interface HotelRetrievalResult {
+  metadata: RetrievalMetadata;
+  candidates: RetrievedHotel[];
+  missingInformationNotes: string[];
+}
+
+/**
+ * Optional preference ranking breakdown for eligible hotels.
+ * Computed in decision-engine.ts AFTER rag-engine.ts evaluates mandatory eligibility.
+ */
+export interface PreferenceRanking {
+  hotelId: string;
+  preferenceScore: number;
+  matchedPreferences: string[];
+  unmatchedPreferences: string[];
+  unverifiedPreferences: string[];
+}
+
 export interface RecommendedHotel extends HotelRecord {
   matchScore: number;
   matchReasons: string[];

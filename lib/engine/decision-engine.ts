@@ -1,9 +1,10 @@
-import { ParsedTripIntent, RecommendedHotel, EngineDecisionResult, UserFamilyContext, HotelRecord } from './types';
+import { ParsedTripIntent, RecommendedHotel, EngineDecisionResult, UserFamilyContext, HotelRecord, HotelRetrievalResult } from './types';
 import { parseUserIntentWithOpenAI, openaiClient } from './openai';
 import { evaluateHotelRAG, isSyntheticHotel } from './rag-engine';
 import { mergeConversationalContext } from './context-manager';
 import { validateGeneratedResponse, validateHotelCardData } from './hotel-validator';
 import { classifyUserMessage, generateNonSearchResponse } from './input-classifier';
+import { retrieveHotelsFromDatabase } from './hotel-retriever';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 
 function getSupabaseClient() {
@@ -166,7 +167,15 @@ export async function runHappyTravelerEngine(
   }
 
   // 4. FETCH CANDIDATES FROM SUPABASE DB (Only authorized SEARCH or CONTINUE reaches here!)
-  const hotelList = await fetchHotelsFromDatabase(parsedIntent);
+  const retrievalResult = await retrieveHotelsFromDatabase({
+    destination: parsedIntent.destination || '',
+    maxBudgetPerNight: parsedIntent.maxBudgetPerNight,
+    hasMandatoryBudget: parsedIntent.hasMandatoryBudget,
+    preferredCategory: parsedIntent.preferredCategory,
+    keyAmenities: parsedIntent.keyAmenities,
+    limit: 50,
+  });
+  const hotelList = retrievalResult.candidates;
 
   // 3. FIX 1: Deterministic Hotel Eligibility Validation
   // Evaluate every mandatory requirement separately for each hotel BEFORE hotel ranking or AI response generation.
@@ -499,90 +508,29 @@ export function normalizeHotelRecord(hotel: any): HotelRecord {
  * or database is unreachable, returns [] (empty array).
  */
 export async function fetchHotelsFromDatabase(intent: ParsedTripIntent): Promise<HotelRecord[]> {
-  const supabase = getSupabaseClient();
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-  const isPlaceholderUrl = !supabaseUrl || supabaseUrl.includes('placeholder-project');
-  const cleanDest = intent.destination ? extractCleanDestinationTerm(intent.destination) : '';
+  const result = await retrieveHotelsFromDatabase({
+    destination: intent.destination || '',
+    maxBudgetPerNight: intent.maxBudgetPerNight,
+    hasMandatoryBudget: intent.hasMandatoryBudget,
+    preferredCategory: intent.preferredCategory,
+    keyAmenities: intent.keyAmenities,
+    limit: 100,
+  });
 
-  if (!isPlaceholderUrl && supabase) {
-    try {
-      // -----------------------------------------------------------------------
-      // Tier 1: Targeted Query (Full Destination Retrieval from Supabase)
-      // -----------------------------------------------------------------------
-      if (cleanDest) {
-        const { data: destData, error: destError } = await supabase
-          .from('hotels')
-          .select('*')
-          .eq('status', 'Active')
-          .or(`destination.ilike.%${cleanDest}%,location.ilike.%${cleanDest}%,name.ilike.%${cleanDest}%`)
-          .order('rating', { ascending: false, nullsFirst: false })
-          .limit(100);
-
-        if (!destError && destData && destData.length > 0) {
-          const normalized = destData.map(normalizeHotelRecord);
-          syncUploadedHotels(normalized);
-          const memMatches = Array.from(synchronizedHotelRegistry.values()).filter(h => matchesDestination(h, cleanDest));
-          const map = new Map<string, HotelRecord>();
-          normalized.forEach(h => map.set(h.id, h));
-          memMatches.forEach(h => map.set(h.id, h));
-          return Array.from(map.values());
-        }
-
-        // Tier 2: Relaxed Destination Query (Check synchronized registry for destination)
-        const activeCatalog = Array.from(synchronizedHotelRegistry.values());
-        let destMatches = activeCatalog.filter(h => matchesDestination(h, cleanDest));
-        if (destMatches.length > 0) {
-          return destMatches;
-        }
-
-        // Destination requested but zero matches found in live DB or registry -> return []
-        return [];
-      }
-
-      // -----------------------------------------------------------------------
-      // Tier 3: All Active Catalog Query (only if no destination specified)
-      // -----------------------------------------------------------------------
-      let allActiveQuery = supabase
-        .from('hotels')
-        .select('*')
-        .eq('status', 'Active');
-
-      if (typeof intent.maxBudgetPerNight === 'number') {
-        allActiveQuery = allActiveQuery.lte('starting_price', intent.maxBudgetPerNight);
-      }
-
-      const { data: allActiveData, error: allActiveError } = await allActiveQuery
-        .order('rating', { ascending: false })
-        .limit(10);
-
-      if (!allActiveError && allActiveData && allActiveData.length > 0) {
-        const normalized = allActiveData.map(normalizeHotelRecord);
-        syncUploadedHotels(normalized);
-        return normalized;
-      }
-    } catch (err) {
-      console.warn('[Supabase live query failed]:', err);
-    }
+  if (result.candidates.length > 0) {
+    return result.candidates;
   }
 
   // Fallback to in-memory synchronized registry (for admin-uploaded or runtime-added hotels)
+  const cleanDest = intent.destination ? extractCleanDestinationTerm(intent.destination) : '';
   const activeCatalog = Array.from(synchronizedHotelRegistry.values());
 
   if (cleanDest) {
-    let destMatches = activeCatalog.filter(h => matchesDestination(h, cleanDest));
-    if (typeof intent.maxBudgetPerNight === 'number') {
-      destMatches = destMatches.filter(h => typeof h.starting_price === 'number' && h.starting_price > 0 && h.starting_price <= intent.maxBudgetPerNight!);
-    }
+    const destMatches = activeCatalog.filter(h => matchesDestination(h, cleanDest));
     if (destMatches.length > 0) {
       return destMatches;
     }
-    // Destination requested but no matches found -> strictly return []
     return [];
-  }
-
-  // If no destination was specified: return active catalog filtered by budget if specified, else []
-  if (typeof intent.maxBudgetPerNight === 'number') {
-    return activeCatalog.filter(h => typeof h.starting_price === 'number' && h.starting_price > 0 && h.starting_price <= intent.maxBudgetPerNight!);
   }
 
   return activeCatalog;
