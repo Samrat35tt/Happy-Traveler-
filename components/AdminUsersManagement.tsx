@@ -142,6 +142,26 @@ export function AdminUsersManagement() {
     return matchesSearch && matchesType && matchesStatus;
   });
 
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 10;
+  const totalPages = Math.max(1, Math.ceil(filteredUsers.length / PAGE_SIZE));
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, userTypeFilter, statusFilter]);
+
+  useEffect(() => {
+    if (currentPage > totalPages) {
+      setCurrentPage(Math.max(1, totalPages));
+    } else if (currentPage < 1) {
+      setCurrentPage(1);
+    }
+  }, [totalPages, currentPage]);
+
+  const startIndex = (currentPage - 1) * PAGE_SIZE;
+  const endIndex = Math.min(startIndex + PAGE_SIZE, filteredUsers.length);
+  const paginatedUsers = filteredUsers.slice(startIndex, startIndex + PAGE_SIZE);
+
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
       {/* Industry-Grade Animated Toast Notification */}
@@ -324,7 +344,7 @@ export function AdminUsersManagement() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 font-medium text-gray-700">
-              {filteredUsers.length === 0 ? (
+              {paginatedUsers.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="py-12 text-center text-gray-500">
                     <div className="flex flex-col items-center justify-center gap-2">
@@ -341,7 +361,7 @@ export function AdminUsersManagement() {
                   </td>
                 </tr>
               ) : (
-                filteredUsers.map((user) => {
+                paginatedUsers.map((user) => {
                 const isChecked = selectedRows.includes(user.id);
                 return (
                   <tr
@@ -500,20 +520,40 @@ export function AdminUsersManagement() {
         {/* 5. PAGINATION BAR */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-5 py-3.5 border-t border-gray-100 bg-white text-xs text-gray-500">
           <div>
-            Showing {filteredUsers.length > 0 ? 1 : 0}–{filteredUsers.length} of {filteredUsers.length.toLocaleString()} users
+            Showing {filteredUsers.length > 0 ? startIndex + 1 : 0}–{endIndex} of {filteredUsers.length.toLocaleString()} users
           </div>
 
           {filteredUsers.length > 0 && (
             <div className="flex items-center gap-1">
-              <button className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600">
+              <button
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={currentPage <= 1}
+                aria-label="Previous Page"
+                className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center text-gray-600 transition-colors"
+              >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
 
-              <button className="w-7 h-7 rounded-lg bg-[#4B5F9B] text-white font-bold flex items-center justify-center shadow-xs">
-                1
-              </button>
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
+                <button
+                  key={page}
+                  onClick={() => setCurrentPage(page)}
+                  className={`w-7 h-7 rounded-lg text-xs font-semibold flex items-center justify-center transition-all cursor-pointer ${
+                    currentPage === page
+                      ? "bg-[#4B5F9B] text-white font-bold shadow-xs"
+                      : "border border-gray-200 hover:bg-gray-50 text-gray-700"
+                  }`}
+                >
+                  {page}
+                </button>
+              ))}
 
-              <button className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 flex items-center justify-center text-gray-600">
+              <button
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={currentPage >= totalPages}
+                aria-label="Next Page"
+                className="w-7 h-7 rounded-lg border border-gray-200 hover:bg-gray-50 disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center text-gray-600 transition-colors"
+              >
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
