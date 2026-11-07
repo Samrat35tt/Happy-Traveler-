@@ -291,23 +291,28 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
         </div>
       </div>
 
-      {/* 3. ROW 2: Hotel Preference (Top 5) | Queries by Area | Popular Destinations (Inventory) */}
+      {/* 3. ROW 2: Hotel Preference (Top 5) | Queries by Area | Resort Neighborhoods */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Hotel Preference (Top 5) */}
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex flex-col justify-between">
+        <div className="lg:col-span-4 bg-white rounded-2xl border border-[#d4deec] p-5 shadow-xs flex flex-col justify-between min-h-[310px]">
           <div>
-            <div className="flex items-center justify-between mb-3.5">
-              <h2 className="text-xs sm:text-sm font-bold text-gray-900">
-                Hotel Preference (Top 5)
-              </h2>
-              <span className="text-[10.5px] font-semibold text-[#4B5F9B] bg-[#ECF1F9] px-2 py-0.5 rounded-full">
-                By Catalog Rating
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100/80 mb-3.5">
+              <div className="flex items-center gap-2">
+                <h2 className="text-xs sm:text-sm font-bold text-gray-900">
+                  Hotel Preference
+                </h2>
+                <span className="text-[10px] font-semibold text-[#4B5F9B] bg-[#ECF1F9] px-2 py-0.5 rounded-full">
+                  Top 5
+                </span>
+              </div>
+              <span className="text-[10.5px] font-medium text-gray-500">
+                By Rating
               </span>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {topPreferredHotels.map((hotel) => (
-                <div key={hotel.rank} className="flex items-center gap-2.5 text-xs group">
+                <div key={hotel.rank} className="flex items-center gap-2.5 text-xs group py-0.5">
                   {/* Hotel Thumbnail */}
                   <div className="w-7 h-7 rounded-lg overflow-hidden bg-blue-50 border border-blue-100/70 text-[#4B5F9B] flex items-center justify-center shrink-0">
                     {hotel.image ? (
@@ -328,11 +333,11 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
                   </div>
 
                   {/* Rating / Inquiries Badge */}
-                  <div className="shrink-0 flex items-center gap-1.5">
-                    <span className="text-[11px] font-bold text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded-md">
+                  <div className="shrink-0 flex items-center gap-1.5 pl-1">
+                    <span className="text-[10.5px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200/60 px-1.5 py-0.5 rounded-md">
                       ★ {hotel.rating}
                     </span>
-                    <span className="text-[10px] font-medium text-gray-400">
+                    <span className="text-[10px] font-medium text-gray-400 min-w-[34px] text-right">
                       {hotel.count} inq
                     </span>
                   </div>
@@ -341,79 +346,105 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
             </div>
           </div>
 
-          <div className="pt-3 mt-3 border-t border-gray-100 flex items-center justify-between text-[11px] text-gray-500">
+          <div className="pt-3 mt-3 border-t border-gray-100/80 flex items-center justify-between text-[11px] text-gray-500">
             <span>Catalog Status:</span>
             <span className="font-semibold text-[#4B5F9B]">Verified Orlando Resorts</span>
           </div>
         </div>
 
-        {/* Queries by Area (Donut Chart) */}
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex flex-col justify-between">
+        {/* Queries by Area (Donut Chart & Clean Metrics) */}
+        <div className="lg:col-span-4 bg-white rounded-2xl border border-[#d4deec] p-5 shadow-xs flex flex-col justify-between min-h-[310px]">
           <div>
-            <div className="flex items-center justify-between mb-3.5">
-              <h2 className="text-xs sm:text-sm font-bold text-gray-900">
-                Queries by Area (Top 5)
-              </h2>
-              <span className="text-[10.5px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">
-                100% Orlando
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100/80 mb-3.5">
+              <div className="flex items-center gap-2">
+                <h2 className="text-xs sm:text-sm font-bold text-gray-900">
+                  Queries by Area
+                </h2>
+                <span className="text-[10px] font-semibold text-[#4B5F9B] bg-[#ECF1F9] px-2 py-0.5 rounded-full">
+                  Market Share
+                </span>
+              </div>
+              <span className="text-[10.5px] font-medium text-gray-500">
+                Top Destinations
               </span>
             </div>
 
-            <div className="flex items-center justify-between pt-1">
+            <div className="py-2 flex items-center gap-4">
               {/* Donut Chart representation */}
-              <div className="relative w-32 h-32 shrink-0">
+              <div className="relative w-28 h-28 shrink-0">
                 <svg viewBox="0 0 36 36" className="w-full h-full -rotate-90">
                   <circle
                     cx="18"
                     cy="18"
                     r="13"
                     fill="transparent"
+                    stroke="#E5EDF9"
+                    strokeWidth="4.5"
+                  />
+                  <circle
+                    cx="18"
+                    cy="18"
+                    r="13"
+                    fill="transparent"
                     stroke="#4B5F9B"
-                    strokeWidth="5"
+                    strokeWidth="4.5"
                     strokeDasharray="100 0"
                     strokeDashoffset="0"
+                    strokeLinecap="round"
                   />
                 </svg>
 
                 <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                  <span className="text-base font-bold text-gray-900 leading-none">
+                  <span className="text-lg font-bold text-gray-900 leading-none">
                     {reportData.totalQueries}
                   </span>
-                  <span className="text-[9.5px] text-gray-400 mt-1">Total Queries</span>
+                  <span className="text-[9.5px] font-medium text-gray-400 mt-0.5">Queries</span>
                 </div>
               </div>
 
-              {/* Real Legend */}
-              <div className="space-y-2 text-[11.5px] pr-2">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="flex items-center gap-1.5 text-gray-700 font-medium">
-                    <span className="w-2.5 h-2.5 rounded-full bg-[#4B5F9B]" />
-                    <span>Orlando, FL</span>
+              {/* Real Legend & Progress */}
+              <div className="flex-1 min-w-0 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-bold text-gray-800 truncate">
+                    <span className="w-2.5 h-2.5 rounded-full bg-[#4B5F9B] shrink-0" />
+                    <span className="truncate">Orlando, FL</span>
                   </span>
-                  <span className="font-bold text-gray-900">100%</span>
+                  <span className="text-xs font-bold text-[#4B5F9B] bg-[#ECF1F9] px-2 py-0.5 rounded-md shrink-0">
+                    100%
+                  </span>
                 </div>
-                <div className="text-[11px] text-gray-500 leading-tight">
+
+                <div className="w-full h-2 bg-gray-100 rounded-full overflow-hidden">
+                  <div className="h-full bg-[#4B5F9B] rounded-full w-full" />
+                </div>
+
+                <div className="text-[11px] text-gray-500 leading-normal">
                   {reportData.totalHotels} verified resorts indexed in Orlando destination.
                 </div>
               </div>
             </div>
           </div>
 
-          <div className="pt-3 mt-3 border-t border-gray-100 flex items-center justify-between text-[11px] text-gray-500">
+          <div className="pt-3 mt-3 border-t border-gray-100/80 flex items-center justify-between text-[11px] text-gray-500">
             <span>Target Region:</span>
             <span className="font-semibold text-gray-800">Greater Orlando & Parks</span>
           </div>
         </div>
 
         {/* Popular Destinations / Resort Neighborhoods (Multi-Colored Bars) */}
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex flex-col justify-between">
+        <div className="lg:col-span-4 bg-white rounded-2xl border border-[#d4deec] p-5 shadow-xs flex flex-col justify-between min-h-[310px]">
           <div>
-            <div className="flex items-center justify-between mb-2">
-              <h2 className="text-xs sm:text-sm font-bold text-gray-900">
-                Resort Neighborhoods
-              </h2>
-              <span className="text-[11px] font-semibold text-[#4B5F9B] bg-[#ECF1F9] px-2 py-0.5 rounded-full">
-                {reportData.totalHotels} Hotels
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100/80 mb-2">
+              <div className="flex items-center gap-2">
+                <h2 className="text-xs sm:text-sm font-bold text-gray-900">
+                  Resort Neighborhoods
+                </h2>
+                <span className="text-[10px] font-semibold text-[#4B5F9B] bg-[#ECF1F9] px-2 py-0.5 rounded-full">
+                  {reportData.totalHotels} Hotels
+                </span>
+              </div>
+              <span className="text-[10.5px] font-medium text-gray-500">
+                Distribution
               </span>
             </div>
 
@@ -422,7 +453,7 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
             </p>
 
             {/* Vertical Multi-Colored Bars */}
-            <div className="relative h-36 flex items-end justify-between gap-2 pt-2 border-b border-gray-100 pb-2">
+            <div className="relative h-32 flex items-end justify-between gap-2 pt-1 border-b border-gray-100/80 pb-2">
               {neighborhoodGroups.map((group) => {
                 const heightPct = Math.round((group.count / maxNeighborhood) * 100);
                 return (
@@ -444,10 +475,10 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
             </div>
           </div>
 
-          <div className="pt-2 flex items-center justify-between text-[10.5px] text-gray-400">
+          <div className="pt-3 mt-3 border-t border-gray-100/80 flex items-center justify-between text-[11px] text-gray-500">
             <span>Full Catalog Coverage</span>
-            <span className="font-semibold text-emerald-600 flex items-center gap-1">
-              <CheckCircle2 className="w-3 h-3" /> Synchronized
+            <span className="font-semibold text-emerald-600 flex items-center gap-1 text-[10.5px]">
+              <CheckCircle2 className="w-3.5 h-3.5" /> Synchronized
             </span>
           </div>
         </div>
@@ -455,105 +486,114 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
 
       {/* 4. ROW 3: Query Trends (Multi-Colored Distribution Bars) | Top Hotels by Inquiries (Table) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Query Trends (7 cols) - HONEST, MULTI-COLORED DISTRIBUTION BARS */}
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <h2 className="text-xs sm:text-sm font-bold text-gray-900">
-                Query Trends
-              </h2>
-              <span className="text-[10px] text-[#4B5F9B] bg-[#ECF1F9] px-2 py-0.5 rounded-full font-bold">
-                Last 7 Days
-              </span>
+        {/* Query Trends (6 cols) - HONEST, MULTI-COLORED DISTRIBUTION BARS */}
+        <div className="lg:col-span-6 bg-white rounded-2xl border border-[#d4deec] p-5 shadow-xs flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100/80 mb-3">
+              <div className="flex items-center gap-2">
+                <h2 className="text-xs sm:text-sm font-bold text-gray-900">
+                  Query Trends
+                </h2>
+                <span className="text-[10px] text-[#4B5F9B] bg-[#ECF1F9] px-2 py-0.5 rounded-full font-bold">
+                  Last 7 Days
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1 text-xs text-gray-700">
+                <span>{queryMetric}</span>
+                <ChevronDown className="w-3 h-3 text-gray-400" />
+              </div>
             </div>
 
-            <div className="flex items-center gap-1.5 bg-gray-50 border border-gray-200 rounded-lg px-2.5 py-1 text-xs text-gray-700">
-              <span>{queryMetric}</span>
-              <ChevronDown className="w-3 h-3 text-gray-400" />
-            </div>
-          </div>
+            {/* Multi-Colored Bar Chart */}
+            <div className="relative h-40 w-full flex flex-col justify-between pt-1">
+              <div className="flex-1 flex items-end justify-between gap-1.5 sm:gap-2 px-1 sm:px-2 pb-2 border-b border-gray-100">
+                {last7Days.map((item, idx) => {
+                  const hasValue = item.count > 0;
+                  const barHeight = hasValue ? "70%" : "6px";
+                  const color = barColors[idx % barColors.length];
+                  return (
+                    <div key={idx} className="flex-1 flex flex-col items-center gap-1.5 group h-full justify-end relative">
+                      <span className="text-[10px] font-bold text-gray-700 leading-tight">
+                        {item.count}
+                      </span>
+                      <div
+                        className={`w-full max-w-[28px] ${hasValue ? "rounded-t-md" : "rounded-full"} ${color} shadow-xs transition-all duration-300 group-hover:brightness-110 cursor-pointer`}
+                        style={{ height: barHeight }}
+                        title={`${item.label}: ${item.count} inquiries`}
+                      />
+                      <span className="text-[9.5px] text-gray-500 font-medium truncate w-full text-center mt-0.5">
+                        {item.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
 
-          {/* Multi-Colored Bar Chart */}
-          <div className="relative h-44 w-full flex flex-col justify-between pt-1">
-            <div className="flex-1 flex items-end justify-between gap-1.5 sm:gap-2 px-1 sm:px-2 pb-2 border-b border-gray-100">
-              {last7Days.map((item, idx) => {
-                const hasValue = item.count > 0;
-                const barHeight = hasValue ? "70%" : "6px";
-                const color = barColors[idx % barColors.length];
-                return (
-                  <div key={idx} className="flex-1 flex flex-col items-center gap-1.5 group h-full justify-end relative">
-                    <span className="text-[10px] font-bold text-gray-700 leading-tight">
-                      {item.count}
-                    </span>
-                    <div
-                      className={`w-full max-w-[28px] ${hasValue ? "rounded-t-md" : "rounded-full"} ${color} shadow-xs transition-all duration-300 group-hover:brightness-110 cursor-pointer`}
-                      style={{ height: barHeight }}
-                      title={`${item.label}: ${item.count} inquiries`}
-                    />
-                    <span className="text-[9.5px] text-gray-500 font-medium truncate w-full text-center mt-0.5">
-                      {item.label}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="pt-2 flex items-center justify-between text-[10.5px] text-gray-400">
-              <span>Baseline inquiries: 0 (No artificial traffic generated)</span>
-              <span className="font-medium text-[#4B5F9B]">Ready for live family queries</span>
+              <div className="pt-2.5 flex items-center justify-between text-[10.5px] text-gray-400">
+                <span>Baseline inquiries: 0 (No artificial traffic generated)</span>
+                <span className="font-medium text-[#4B5F9B]">Ready for live family queries</span>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* Top Hotels by Queries (Table) (5 cols) */}
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-xs sm:text-sm font-bold text-gray-900">
-              Top Hotels in Catalog
-            </h2>
-            <span className="text-[11px] font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">
-              Live Verified
-            </span>
-          </div>
+        {/* Top Hotels by Queries (Table) (6 cols) */}
+        <div className="lg:col-span-6 bg-white rounded-2xl border border-[#d4deec] p-5 shadow-xs flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100/80 mb-3">
+              <div className="flex items-center gap-2">
+                <h2 className="text-xs sm:text-sm font-bold text-gray-900">
+                  Top Hotels in Catalog
+                </h2>
+                <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 rounded-full">
+                  Live Verified
+                </span>
+              </div>
+              <span className="text-[10.5px] font-medium text-gray-500">
+                Inquiries & Ratings
+              </span>
+            </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <thead>
-                <tr className="border-b border-gray-100 text-[10px] uppercase font-bold text-gray-400">
-                  <th className="pb-2 font-semibold w-6">#</th>
-                  <th className="pb-2 font-semibold">Hotel</th>
-                  <th className="pb-2 font-semibold text-right">Queries</th>
-                  <th className="pb-2 font-semibold text-right">Rating</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {topHotelsTable.map((h) => (
-                  <tr key={h.rank} className="hover:bg-gray-50/70 transition-colors">
-                    <td className="py-2.5 text-gray-400 font-bold text-[11px]">{h.rank}</td>
-                    <td className="py-2.5">
-                      <div className="flex items-center gap-2">
-                        <div className="w-6 h-6 rounded-md overflow-hidden bg-blue-50 border border-blue-100 text-[#4B5F9B] flex items-center justify-center shrink-0">
-                          {h.image ? (
-                            <img src={h.image} alt={h.name} className="w-full h-full object-cover" />
-                          ) : (
-                            <Building2 className="w-3.5 h-3.5 stroke-[2]" />
-                          )}
-                        </div>
-                        <span className="font-semibold text-gray-800 text-[12px] truncate max-w-[140px]" title={h.name}>
-                          {h.name}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="py-2.5 text-right font-bold text-gray-900 text-[11px]">
-                      {h.queries}
-                    </td>
-                    <td className="py-2.5 text-right font-semibold text-emerald-600 text-[11px]">
-                      ★ {h.rating}
-                    </td>
+            <div className="w-full">
+              <table className="w-full text-left table-fixed">
+                <thead>
+                  <tr className="border-b border-gray-100 text-[10px] uppercase font-bold text-gray-400">
+                    <th className="pb-2 font-semibold w-7 pl-1">#</th>
+                    <th className="pb-2 font-semibold">Hotel</th>
+                    <th className="pb-2 font-semibold text-center w-16">Queries</th>
+                    <th className="pb-2 font-semibold text-right w-18 pr-2">Rating</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-gray-50">
+                  {topHotelsTable.map((h) => (
+                    <tr key={h.rank} className="hover:bg-gray-50/70 transition-colors">
+                      <td className="py-2.5 text-gray-400 font-bold text-[11px] pl-1">{h.rank}</td>
+                      <td className="py-2.5 pr-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <div className="w-6 h-6 rounded-md overflow-hidden bg-blue-50 border border-blue-100 text-[#4B5F9B] flex items-center justify-center shrink-0">
+                            {h.image ? (
+                              <img src={h.image} alt={h.name} className="w-full h-full object-cover" />
+                            ) : (
+                              <Building2 className="w-3.5 h-3.5 stroke-[2]" />
+                            )}
+                          </div>
+                          <span className="font-semibold text-gray-800 text-[11.5px] truncate block" title={h.name}>
+                            {h.name}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="py-2.5 text-center font-bold text-gray-900 text-[11px]">
+                        {h.queries}
+                      </td>
+                      <td className="py-2.5 text-right font-semibold text-emerald-600 text-[11px] pr-2">
+                        ★ {h.rating}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       </div>
