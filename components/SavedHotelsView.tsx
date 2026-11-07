@@ -97,6 +97,7 @@ export function SavedHotelsView({
                 },
                 verifiedSource: "Verified Hotel Catalog",
                 verifiedDate: "Live Sync",
+                officialUrl: h.official_source_url || h.officialUrl || undefined,
                 pricePerNight: h.starting_price ? `$${Math.round(h.starting_price)}` : "$280",
                 tripTag: (h.destination || h.location || "").toLowerCase().includes("miami") ? "miami" : "orlando",
                 notes: item.notes || "Family friendly accommodation",

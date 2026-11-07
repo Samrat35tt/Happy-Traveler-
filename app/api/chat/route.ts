@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { runHappyTravelerEngine } from '@/lib/engine/decision-engine';
+import { runHappyTravelerEngine, recordHotelQueryHit } from '@/lib/engine/decision-engine';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit } from '@/lib/rate-limiter';
 import { isIpBlacklisted, blacklistIp } from '@/lib/security/ip-jail';
 import { inspectSecurityThreat } from '@/lib/engine/security-guard';
@@ -99,6 +100,49 @@ export async function POST(req: NextRequest) {
       conversationHistory: Array.isArray(conversationHistory) ? conversationHistory : [],
       destination: typeof destination === 'string' ? destination : undefined,
     });
+
+    // 7. Real-Time Analytics & Search Query Logging to Supabase
+    try {
+      const supabase = createAdminClient();
+      const isPlaceholder = !process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL.includes('placeholder-project');
+
+      // Update in-memory hit counters immediately
+      if (Array.isArray(result.recommendedHotels)) {
+        for (const rh of result.recommendedHotels) {
+          if (rh.id) recordHotelQueryHit(rh.id);
+        }
+      }
+
+      if (!isPlaceholder && supabase) {
+        const destinationTerm = result.parsedIntent?.destination || (typeof destination === 'string' ? destination : 'Orlando, FL');
+        const resultsCount = Array.isArray(result.recommendedHotels) ? result.recommendedHotels.length : 0;
+        const validUserId = body.userId && /^[0-9a-f-]{36}$/i.test(body.userId) ? body.userId : null;
+
+        // Async non-blocking write to Supabase
+        Promise.resolve(
+          supabase.from('search_queries').insert({
+            query_text: trimmedMessage,
+            destination: destinationTerm,
+            results_count: resultsCount,
+            user_id: validUserId,
+            session_id: body.sessionId || null,
+          })
+        )
+          .then(async () => {
+            if (Array.isArray(result.recommendedHotels)) {
+              for (const rh of result.recommendedHotels) {
+                if (!rh.id) continue;
+                const { data: cur } = await supabase.from('hotels').select('queries_count').eq('id', rh.id).single();
+                const nextCnt = (Number(cur?.queries_count) || 0) + 1;
+                await supabase.from('hotels').update({ queries_count: nextCnt }).eq('id', rh.id);
+              }
+            }
+          })
+          .catch((err: any) => console.warn('[Analytics query logging note]:', err));
+      }
+    } catch (logErr) {
+      console.warn('[Analytics execution note]:', logErr);
+    }
 
     return NextResponse.json({
       success: true,

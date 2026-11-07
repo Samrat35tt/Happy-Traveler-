@@ -2,7 +2,7 @@
 
 import React from "react";
 import { HotelData } from "./HotelCard";
-import { X, Check, MapPin, Users, Baby, DoorOpen, Calendar, ShieldCheck } from "lucide-react";
+import { X, Check, MapPin, Users, Baby, DoorOpen, Calendar, ShieldCheck, ExternalLink } from "lucide-react";
 
 interface HotelDetailsModalProps {
   hotel: HotelData | null;
@@ -44,9 +44,22 @@ export function HotelDetailsModal({ hotel, onClose }: HotelDetailsModalProps) {
           <h2 className="text-xl font-bold text-gray-900 tracking-tight">
             {hotel.name}
           </h2>
-          <div className="flex items-center gap-1.5 text-xs text-gray-500 mt-1">
-            <MapPin className="w-3.5 h-3.5 text-emerald-600" />
-            <span>{hotel.location} • {hotel.proximity}</span>
+          <div className="flex flex-wrap items-center gap-3 text-xs text-gray-500 mt-1">
+            <div className="flex items-center gap-1">
+              <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+              <span>{hotel.location} • {hotel.proximity}</span>
+            </div>
+            {hotel.officialUrl && (
+              <a
+                href={hotel.officialUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[#0c8756] hover:underline font-semibold"
+              >
+                <span>Official Hotel Website</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            )}
           </div>
 
           {/* Verification Badge */}
@@ -109,15 +122,27 @@ export function HotelDetailsModal({ hotel, onClose }: HotelDetailsModalProps) {
 
           {/* Action buttons */}
           <div className="mt-6 flex items-center gap-3">
-            <button
-              onClick={() => {
-                alert(`Proceeding to reserve family suite at ${hotel.name}`);
-                onClose();
-              }}
-              className="flex-1 bg-[#0c8756] hover:bg-[#096a43] text-white font-medium py-2.5 rounded-xl text-sm transition-colors shadow-sm"
-            >
-              Check Availability & Rates
-            </button>
+            {hotel.officialUrl ? (
+              <a
+                href={hotel.officialUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 bg-[#0c8756] hover:bg-[#096a43] text-white font-semibold py-2.5 rounded-xl text-sm transition-colors shadow-sm flex items-center justify-center gap-2"
+              >
+                <span>Visit Official Hotel Website</span>
+                <ExternalLink className="w-4 h-4" />
+              </a>
+            ) : (
+              <a
+                href={`https://www.google.com/search?q=${encodeURIComponent(hotel.name + " " + hotel.location)}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 bg-[#0c8756] hover:bg-[#096a43] text-white font-semibold py-2.5 rounded-xl text-sm transition-colors shadow-sm flex items-center justify-center gap-2"
+              >
+                <span>Check Official Website & Rates</span>
+                <ExternalLink className="w-4 h-4" />
+              </a>
+            )}
             <button
               onClick={onClose}
               className="px-4 py-2.5 rounded-xl border border-gray-200 text-gray-700 hover:bg-gray-50 text-sm font-medium transition-colors"

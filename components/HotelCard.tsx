@@ -33,6 +33,7 @@ export interface HotelData {
   pricePerNight?: string;
   amenitiesSummary?: string[];
   description?: string;
+  officialUrl?: string;
 }
 
 interface HotelCardProps {

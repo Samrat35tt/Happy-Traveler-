@@ -12,6 +12,7 @@ import {
   Utensils,
   Gamepad2,
   Bed,
+  ExternalLink,
 } from "lucide-react";
 
 export interface HorizontalCardHotel extends HotelData {
@@ -154,12 +155,26 @@ export function HorizontalHotelCard({
             <span className="text-xs text-gray-500 font-normal">/ night</span>
           </div>
 
-          <button
-            onClick={() => onViewDetails(hotel)}
-            className="rounded-xl border border-[#4B5F9B] text-[#4B5F9B] hover:bg-[#ECF1F9] active:scale-95 transition-all text-xs font-semibold px-3 py-1.5 shadow-2xs whitespace-nowrap shrink-0"
-          >
-            View Details
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {hotel.officialUrl && (
+              <a
+                href={hotel.officialUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                title="Visit Official Hotel Website"
+                className="p-1.5 rounded-xl border border-gray-200 text-gray-500 hover:text-[#4B5F9B] hover:border-[#4B5F9B] hover:bg-[#ECF1F9] transition-all"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+            <button
+              onClick={() => onViewDetails(hotel)}
+              className="rounded-xl border border-[#4B5F9B] text-[#4B5F9B] hover:bg-[#ECF1F9] active:scale-95 transition-all text-xs font-semibold px-3 py-1.5 shadow-2xs whitespace-nowrap"
+            >
+              View Details
+            </button>
+          </div>
         </div>
       </div>
     </div>

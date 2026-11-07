@@ -65,6 +65,8 @@ export interface HotelRecord {
   additional_source_url?: string;
   last_verified_at?: string;
   price_is_dynamic?: boolean;
+  queries_count?: number;
+  saves_count?: number;
 }
 
 export interface RecommendedHotel extends HotelRecord {

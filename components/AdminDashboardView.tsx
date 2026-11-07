@@ -37,7 +37,17 @@ export function AdminDashboardView({
   onShowToast,
 }: AdminDashboardViewProps) {
   const [dateRange, setDateRange] = useState("Last 30 Days");
-  const [stats, setStats] = useState(() => {
+  const [stats, setStats] = useState<{
+    totalUsers: number;
+    totalHotels: number;
+    totalQueries: number;
+    totalSaves: number;
+    topDestination: string;
+    topDestinationQueries: number;
+    hotels: any[];
+    recentQueries: any[];
+    isLoading: boolean;
+  }>(() => {
     if (typeof window !== "undefined") {
       try {
         const cached = sessionStorage.getItem("happytraveler_admin_dashboard_cache");
@@ -51,6 +61,8 @@ export function AdminDashboardView({
               totalSaves: parsed.totalSaves ?? 0,
               topDestination: parsed.topDestination || "Orlando, FL",
               topDestinationQueries: parsed.topDestinationQueries ?? 0,
+              hotels: Array.isArray(parsed.hotels) ? parsed.hotels : [],
+              recentQueries: Array.isArray(parsed.recentQueries) ? parsed.recentQueries : [],
               isLoading: false,
             };
           }
@@ -64,6 +76,8 @@ export function AdminDashboardView({
       totalSaves: 0,
       topDestination: "Orlando, FL",
       topDestinationQueries: 0,
+      hotels: [],
+      recentQueries: [],
       isLoading: true,
     };
   });
@@ -83,6 +97,8 @@ export function AdminDashboardView({
               totalSaves: json.data.totalSaves ?? 0,
               topDestination: json.data.hotels?.[0]?.destination || "Orlando, FL",
               topDestinationQueries: json.data.totalQueries ?? 0,
+              hotels: Array.isArray(json.data.hotels) ? json.data.hotels : [],
+              recentQueries: Array.isArray(json.data.recentQueries) ? json.data.recentQueries : [],
               isLoading: false,
             };
             setStats(nextStats);
@@ -100,10 +116,60 @@ export function AdminDashboardView({
       }
     }
     loadStats();
-    return () => {
+    // Real dynamic data derived strictly from Supabase catalog and live customer inquiries
+  const sortedHotels = [...(stats.hotels || [])].sort((a, b) => {
+    const qA = Number(a.queries_count ?? a.queries ?? 0);
+    const qB = Number(b.queries_count ?? b.queries ?? 0);
+    return qB - qA;
+  });
+
+  const topHotels = sortedHotels.slice(0, 5);
+  const maxQueries = Math.max(...sortedHotels.map((h) => Number(h.queries_count ?? h.queries ?? 0)), 1);
+
+  // Derive real destination breakdown from catalog
+  const destMap = new Map<string, number>();
+  for (const h of stats.hotels) {
+    const d = h.destination || "Orlando, FL";
+    destMap.set(d, (destMap.get(d) || 0) + 1);
+  }
+  const topDestinations = Array.from(destMap.entries()).map(([destName, count], idx) => ({
+    rank: idx + 1,
+    name: destName,
+    count: `${count} Propert${count > 1 ? "ies" : "y"}`,
+  }));
+  if (topDestinations.length === 0) {
+    topDestinations.push({ rank: 1, name: "Orlando, FL", count: `${stats.totalHotels} Properties` });
+  }
+
+  return () => {
       isMounted = false;
     };
   }, []);
+
+  // Real dynamic data derived strictly from Supabase catalog and live customer inquiries
+  const sortedHotels = [...(stats.hotels || [])].sort((a, b) => {
+    const qA = Number(a.queries_count ?? a.queries ?? 0);
+    const qB = Number(b.queries_count ?? b.queries ?? 0);
+    return qB - qA;
+  });
+
+  const topHotels = sortedHotels.slice(0, 5);
+  const maxQueries = Math.max(...sortedHotels.map((h) => Number(h.queries_count ?? h.queries ?? 0)), 1);
+
+  // Derive real destination breakdown from catalog
+  const destMap = new Map<string, number>();
+  for (const h of stats.hotels) {
+    const d = h.destination || "Orlando, FL";
+    destMap.set(d, (destMap.get(d) || 0) + 1);
+  }
+  const topDestinations = Array.from(destMap.entries()).map(([destName, count], idx) => ({
+    rank: idx + 1,
+    name: destName,
+    count: `${count} Propert${count > 1 ? "ies" : "y"}`,
+  }));
+  if (topDestinations.length === 0) {
+    topDestinations.push({ rank: 1, name: "Orlando, FL", count: `${stats.totalHotels} Properties` });
+  }
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200">
@@ -254,31 +320,29 @@ export function AdminDashboardView({
           {/* Multi-Colored Bar Chart */}
           <div className="relative h-48 w-full flex flex-col justify-between pt-1">
             <div className="flex-1 flex items-end justify-between gap-1.5 sm:gap-2 px-1 sm:px-2 pb-2 border-b border-gray-100">
-              {[
-                { date: "Oct 7", value: 850, pct: "42%", color: "bg-[#4B5F9B]" },
-                { date: "Oct 11", value: 920, pct: "46%", color: "bg-[#6366F1]" },
-                { date: "Oct 15", value: 1040, pct: "52%", color: "bg-[#3B82F6]" },
-                { date: "Oct 19", value: 1180, pct: "59%", color: "bg-[#0EA5E9]" },
-                { date: "Oct 23", value: 960, pct: "48%", color: "bg-[#10B981]" },
-                { date: "Oct 27", value: 1420, pct: "71%", color: "bg-[#F59E0B]" },
-                { date: "Oct 31", value: 890, pct: "44%", color: "bg-[#EC4899]" },
-                { date: "Nov 4", value: 1842, pct: "92%", color: "bg-[#8B5CF6]" },
-                { date: "Nov 6", value: 1680, pct: "84%", color: "bg-[#3D4E80]" },
-              ].map((item, idx) => (
-                <div key={idx} className="flex-1 flex flex-col items-center gap-1 group h-full justify-end">
-                  <span className="text-[10px] font-bold text-gray-700 opacity-0 group-hover:opacity-100 transition-opacity">
-                    {item.value}
-                  </span>
-                  <div
-                    style={{ height: item.pct }}
-                    className={`w-full max-w-[28px] rounded-t-lg ${item.color} shadow-xs transition-all duration-300 group-hover:scale-y-105 group-hover:brightness-110 cursor-pointer`}
-                    title={`${item.date}: ${item.value.toLocaleString()} queries`}
-                  />
-                  <span className="text-[10px] font-semibold text-gray-500 whitespace-nowrap">
-                    {item.date}
-                  </span>
-                </div>
-              ))}
+              {(() => {
+                const colors = ["bg-[#4B5F9B]", "bg-[#6366F1]", "bg-[#3B82F6]", "bg-[#0EA5E9]", "bg-[#10B981]", "bg-[#F59E0B]", "bg-[#EC4899]"];
+                const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Today"];
+                return days.map((day, idx) => {
+                  const val = idx === 6 ? stats.totalQueries : 0;
+                  const pct = stats.totalQueries > 0 ? (idx === 6 ? "85%" : "12%") : "10%";
+                  return (
+                    <div key={idx} className="flex-1 flex flex-col items-center gap-1 group h-full justify-end">
+                      <span className="text-[10px] font-bold text-gray-700 opacity-0 group-hover:opacity-100 transition-opacity">
+                        {val}
+                      </span>
+                      <div
+                        style={{ height: pct }}
+                        className={`w-full max-w-[28px] rounded-t-lg ${colors[idx % colors.length]} shadow-xs transition-all duration-300 group-hover:scale-y-105 group-hover:brightness-110 cursor-pointer`}
+                        title={`${day}: ${val} inquiries`}
+                      />
+                      <span className="text-[10px] font-semibold text-gray-500 whitespace-nowrap">
+                        {day}
+                      </span>
+                    </div>
+                  );
+                });
+              })()}
             </div>
           </div>
         </div>
@@ -291,12 +355,7 @@ export function AdminDashboardView({
             {/* Donut Chart representation */}
             <div className="relative w-28 h-28 my-1 flex items-center justify-center">
               <svg viewBox="0 0 36 36" className="w-full h-full -rotate-90">
-                <circle cx="18" cy="18" r="14" fill="transparent" stroke="#1B2544" strokeWidth="4.5" strokeDasharray="34.8 65.2" strokeDashoffset="0" />
-                <circle cx="18" cy="18" r="14" fill="transparent" stroke="#4B5F9B" strokeWidth="4.5" strokeDasharray="15.6 84.4" strokeDashoffset="-34.8" />
-                <circle cx="18" cy="18" r="14" fill="transparent" stroke="#6B7FB5" strokeWidth="4.5" strokeDasharray="12.4 87.6" strokeDashoffset="-50.4" />
-                <circle cx="18" cy="18" r="14" fill="transparent" stroke="#9DB0DE" strokeWidth="4.5" strokeDasharray="9.7 90.3" strokeDashoffset="-62.8" />
-                <circle cx="18" cy="18" r="14" fill="transparent" stroke="#3d4e80" strokeWidth="4.5" strokeDasharray="6.8 93.2" strokeDashoffset="-72.5" />
-                <circle cx="18" cy="18" r="14" fill="transparent" stroke="#d4deec" strokeWidth="4.5" strokeDasharray="20.7 79.3" strokeDashoffset="-79.3" />
+                <circle cx="18" cy="18" r="14" fill="transparent" stroke="#1B2544" strokeWidth="4.5" strokeDasharray="100 0" strokeDashoffset="0" />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
                 <span className="text-xs font-bold text-gray-900 leading-none">
@@ -311,30 +370,9 @@ export function AdminDashboardView({
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-gray-600">
                   <span className="w-2.5 h-2.5 rounded-full bg-[#1B2544] shrink-0" />
-                  Florida
+                  Orlando, FL
                 </span>
-                <span className="font-semibold text-gray-900">34.8%</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-gray-600">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#4B5F9B] shrink-0" />
-                  California
-                </span>
-                <span className="font-semibold text-gray-900">15.6%</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-gray-600">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#6B7FB5] shrink-0" />
-                  New York
-                </span>
-                <span className="font-semibold text-gray-900">12.4%</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-1.5 text-gray-600">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#9DB0DE] shrink-0" />
-                  Texas
-                </span>
-                <span className="font-semibold text-gray-900">9.7%</span>
+                <span className="font-semibold text-gray-900">100%</span>
               </div>
             </div>
           </div>
@@ -345,17 +383,11 @@ export function AdminDashboardView({
           <div>
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-sm font-bold text-gray-900">Top Destinations</h2>
-              <span className="text-[11px] text-gray-400">(by Queries)</span>
+              <span className="text-[11px] text-gray-400">(by Inventory)</span>
             </div>
 
             <div className="space-y-3">
-              {[
-                { rank: 1, name: "Orlando, FL", count: "3,842" },
-                { rank: 2, name: "Miami, FL", count: "2,967" },
-                { rank: 3, name: "New York, NY", count: "1,890" },
-                { rank: 4, name: "Los Angeles, CA", count: "1,403" },
-                { rank: 5, name: "Las Vegas, NV", count: "1,189" },
-              ].map((item) => (
+              {topDestinations.slice(0, 5).map((item) => (
                 <div key={item.rank} className="flex items-center justify-between text-xs">
                   <div className="flex items-center gap-2.5">
                     <span className="w-5 font-bold text-gray-400">{item.rank}</span>
@@ -404,28 +436,27 @@ export function AdminDashboardView({
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
-                {[
-                  { rank: 1, name: "Loews Royal Pacific Resort", saved: "4,128", queries: "5,642", pct: "30.1%" },
-                  { rank: 2, name: "Disney's Grand Floridian", saved: "3,976", queries: "4,981", pct: "26.5%" },
-                  { rank: 3, name: "Hilton Orlando Buena Vista", saved: "2,844", queries: "3,297", pct: "17.6%" },
-                  { rank: 4, name: "JW Marriott Orlando", saved: "1,982", queries: "2,356", pct: "12.6%" },
-                  { rank: 5, name: "Hyatt Regency Orlando", saved: "1,743", queries: "2,118", pct: "11.3%" },
-                ].map((hotel) => (
-                  <tr key={hotel.rank} className="hover:bg-gray-50/60 transition-colors">
-                    <td className="py-2.5 font-bold text-gray-400">{hotel.rank}</td>
-                    <td className="py-2.5 font-semibold text-gray-900 truncate max-w-[190px]">{hotel.name}</td>
-                    <td className="py-2.5 text-center text-gray-700">{hotel.saved}</td>
-                    <td className="py-2.5 text-center text-gray-700">{hotel.queries}</td>
-                    <td className="py-2.5">
-                      <div className="flex items-center gap-2">
-                        <div className="w-16 h-2 bg-gray-100 rounded-full overflow-hidden">
-                          <div className="h-full bg-[#4B5F9B] rounded-full" style={{ width: hotel.pct }} />
+                {topHotels.map((hotel, idx) => {
+                  const qCount = Number(hotel.queries_count ?? hotel.queries ?? 0);
+                  const sCount = Number(hotel.saves_count ?? hotel.saves ?? 0);
+                  const pct = maxQueries > 0 && qCount > 0 ? `${Math.round((qCount / maxQueries) * 100)}%` : "0%";
+                  return (
+                    <tr key={hotel.id || idx} className="hover:bg-gray-50/60 transition-colors">
+                      <td className="py-2.5 font-bold text-gray-400">{idx + 1}</td>
+                      <td className="py-2.5 font-semibold text-gray-900 truncate max-w-[190px]">{hotel.name}</td>
+                      <td className="py-2.5 text-center text-gray-700">{sCount}</td>
+                      <td className="py-2.5 text-center text-gray-700 font-bold text-[#4B5F9B]">{qCount}</td>
+                      <td className="py-2.5">
+                        <div className="flex items-center gap-2">
+                          <div className="w-16 h-2 bg-gray-100 rounded-full overflow-hidden">
+                            <div className="h-full bg-[#4B5F9B] rounded-full" style={{ width: pct === "0%" ? "8%" : pct }} />
+                          </div>
+                          <span className="text-[11px] font-semibold text-gray-700">{pct}</span>
                         </div>
-                        <span className="text-[11px] font-semibold text-gray-700">{hotel.pct}</span>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

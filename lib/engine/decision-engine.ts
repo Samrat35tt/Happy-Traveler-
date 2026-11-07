@@ -126,6 +126,13 @@ export function syncUpdatedHotelStatus(id: string, newStatus: string): void {
   }
 }
 
+export function recordHotelQueryHit(id: string): void {
+  const existing = synchronizedHotelRegistry.get(id);
+  if (existing) {
+    existing.queries_count = (existing.queries_count || 0) + 1;
+  }
+}
+
 export function getActiveHotelsRegistry(): HotelRecord[] {
   return Array.from(synchronizedHotelRegistry.values());
 }
@@ -215,6 +222,8 @@ export function normalizeHotelRecord(hotel: any): HotelRecord {
     additional_source_url: hotel.additional_source_url ? String(hotel.additional_source_url) : undefined,
     last_verified_at: hotel.last_verified_at ? String(hotel.last_verified_at) : undefined,
     price_is_dynamic: Boolean(hotel.price_is_dynamic),
+    queries_count: Number(hotel.queries_count || hotel.queries || 0),
+    saves_count: Number(hotel.saves_count || hotel.saves || 0),
   };
 }
 

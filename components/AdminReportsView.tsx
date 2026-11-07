@@ -96,10 +96,17 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
     };
   }, []);
 
+  // Top hotels sorted dynamically by customer inquiries (queries_count DESC)
+  const sortedHotelsByQueries = [...(reportData.hotels || [])].sort((a, b) => {
+    const qA = Number(a.queries_count ?? a.queries ?? 0);
+    const qB = Number(b.queries_count ?? b.queries ?? 0);
+    return qB - qA;
+  });
+
   // Top 5 preferred hotels data derived strictly from real hotels in DB
-  const topPreferredHotels = (reportData.hotels.slice(0, 5) || []).map((h, idx) => {
-    const queries = Number(h.queries_count) || 0;
-    const maxVal = Math.max(...reportData.hotels.map((x) => Number(x.queries_count) || 0), 1);
+  const topPreferredHotels = (sortedHotelsByQueries.slice(0, 5) || []).map((h, idx) => {
+    const queries = Number(h.queries_count ?? h.queries ?? 0);
+    const maxVal = Math.max(...sortedHotelsByQueries.map((x) => Number(x.queries_count ?? x.queries ?? 0)), 1);
     const pct = queries > 0 ? Math.round((queries / maxVal) * 100) : 0;
     return {
       rank: idx + 1,
@@ -114,13 +121,13 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
   });
 
   // Table data: Top hotels by inquiries
-  const topHotelsTable = (reportData.hotels.slice(0, 5) || []).map((h, idx) => ({
+  const topHotelsTable = (sortedHotelsByQueries.slice(0, 5) || []).map((h, idx) => ({
     rank: idx + 1,
     name: h.name,
     image: h.image_url,
     rating: h.rating || 4.7,
     category: h.category || "Resort",
-    queries: (Number(h.queries_count) || 0).toLocaleString(),
+    queries: (Number(h.queries_count ?? h.queries ?? 0)).toLocaleString(),
     status: h.status || "Active",
   }));
 
