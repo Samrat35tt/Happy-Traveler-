@@ -3,23 +3,43 @@
  * 
  * Features:
  * 1. Strict Staging Test Mode: Returns non-zero exit code if credentials missing or live tests skipped.
- * 2. Hard Production Environment Guard: Refuses to execute live mutations against production databases.
- * 3. Deterministic & Isolated Test Accounts with guaranteed teardown.
+ *    Strict mode strictly requires STAGING_SUPABASE_URL, STAGING_SUPABASE_ANON_KEY, and
+ *    STAGING_SUPABASE_SERVICE_ROLE_KEY. Generic production-capable variables are forbidden.
+ * 2. Hard Production Environment Guard & Project-Reference Allowlist:
+ *    Refuses to execute live mutations against production databases or unverified project references.
+ *    Fails closed when the environment cannot be positively identified as staging.
+ * 3. Guaranteed Test Cleanup: Single outer try/finally guarantees that partially provisioned accounts
+ *    are deleted even if setup fails midway. Every cleanup error is tracked and reported.
  * 4. Real User JWT Authentication via Supabase Auth signInWithPassword.
  * 5. State Verification: Asserts actual database row values changed on permitted operations
  *    and remained strictly unchanged on forbidden operations.
- * 6. Explicit Separation: Static SQL Checks vs. Live JWT Tests vs. Regression Tests.
+ * 6. Comprehensive Authorization Tests: Hotel CRUD by admin/super_admin, traveler and suspended admin denials,
+ *    is_admin() behavior for ordinary/anon callers, and profile column-grant protections.
  */
 
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import * as fs from 'fs';
 import * as path from 'path';
 
-// Command line flags and environment variables
+// Command line flags
 const isStrictMode = process.argv.includes('--strict') || process.env.STRICT_STAGING_MODE === 'true';
-const SUPABASE_URL = process.env.STAGING_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-const ANON_KEY = process.env.STAGING_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-const SERVICE_KEY = process.env.STAGING_SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+
+// Environment variables loading with strict isolation
+let SUPABASE_URL = '';
+let ANON_KEY = '';
+let SERVICE_KEY = '';
+
+if (isStrictMode) {
+  // In strict mode, ONLY accept explicit staging credentials; never fall back to generic env vars
+  SUPABASE_URL = process.env.STAGING_SUPABASE_URL || '';
+  ANON_KEY = process.env.STAGING_SUPABASE_ANON_KEY || '';
+  SERVICE_KEY = process.env.STAGING_SUPABASE_SERVICE_ROLE_KEY || '';
+} else {
+  // In non-strict mode, allow staging or local dev variables
+  SUPABASE_URL = process.env.STAGING_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+  ANON_KEY = process.env.STAGING_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+  SERVICE_KEY = process.env.STAGING_SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+}
 
 interface TestResult {
   category: 'STATIC_SQL' | 'LIVE_JWT_RLS' | 'REGRESSION';
@@ -37,16 +57,74 @@ function recordResult(category: TestResult['category'], id: string, name: string
   console.log(`  ${mark} [${category}] [${id}] ${name}${details ? ` (${details})` : ''}`);
 }
 
-// ─── PRODUCTION ENVIRONMENT HARD GUARD ─────────────────────────────────────────
-function checkProductionGuard(url: string) {
-  const isProdEnv = process.env.NODE_ENV === 'production';
-  const isProdHost = url.includes('happy-traveler.onrender.com') || process.env.PRODUCTION_GUARD === 'true';
+// ─── PRODUCTION ENVIRONMENT & STAGING ISOLATION GUARD ─────────────────────────
+function parseProjectRef(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    const hostname = parsed.hostname;
+    const parts = hostname.split('.');
+    if (parts.length >= 2 && parts[1] === 'supabase') {
+      return parts[0];
+    }
+    return hostname;
+  } catch {
+    return null;
+  }
+}
 
-  if (isProdEnv || isProdHost) {
+function enforceProductionAndStagingIsolation(url: string) {
+  const isProdEnv = process.env.NODE_ENV === 'production';
+  const isProdGuard = process.env.PRODUCTION_GUARD === 'true';
+  const prodProjectRefs = (process.env.PRODUCTION_PROJECT_REFS || 'happy-traveler-prod,happytraveler-prod,prod')
+    .split(',')
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (isProdEnv || isProdGuard || url.includes('happy-traveler.onrender.com')) {
     console.error('\n🛑 [FATAL PRODUCTION GUARD TRIGGERED]');
-    console.error('  Live integration tests containing user and hotel mutations MUST NOT execute against production.');
-    console.error('  Set STAGING_SUPABASE_URL and run in a dedicated staging/test environment only.\n');
+    console.error('  Live integration tests containing user and hotel mutations MUST NOT execute in production environment.');
     process.exit(1);
+  }
+
+  const projectRef = parseProjectRef(url);
+  if (!projectRef) {
+    console.error('\n🛑 [FATAL STAGING ISOLATION ERROR]');
+    console.error(`  Could not parse a valid project reference from Supabase URL: "${url}"`);
+    console.error('  Cannot positively verify database as staging. Failing closed.');
+    process.exit(1);
+  }
+
+  // Reject known production project references
+  if (prodProjectRefs.includes(projectRef.toLowerCase()) || projectRef.toLowerCase().includes('prod')) {
+    console.error('\n🛑 [FATAL PRODUCTION GUARD TRIGGERED]');
+    console.error(`  Target project reference "${projectRef}" matches a production reference or contains "prod".`);
+    console.error('  Refusing to execute live test mutations against production database.');
+    process.exit(1);
+  }
+
+  // Check explicit staging allowlist if configured
+  const allowedStagingRefs = process.env.ALLOWED_STAGING_PROJECT_REFS;
+  if (allowedStagingRefs) {
+    const allowedList = allowedStagingRefs.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+    if (!allowedList.includes(projectRef.toLowerCase())) {
+      console.error('\n🛑 [FATAL STAGING ALLOWLIST MISMATCH]');
+      console.error(`  Target project reference "${projectRef}" is not in ALLOWED_STAGING_PROJECT_REFS (${allowedList.join(', ')}).`);
+      console.error('  Failing closed to prevent unauthorized database mutation.');
+      process.exit(1);
+    }
+  } else if (isStrictMode) {
+    // In strict mode, require positive staging identification
+    const isStagingIdentified = projectRef.toLowerCase().includes('staging') ||
+                                projectRef.toLowerCase().includes('dev') ||
+                                projectRef.toLowerCase().includes('test') ||
+                                url.includes('127.0.0.1') ||
+                                url.includes('localhost');
+    if (!isStagingIdentified && !process.env.ALLOW_UNNAMED_STAGING_PROJECT) {
+      console.error('\n🛑 [FATAL STAGING VERIFICATION FAILURE]');
+      console.error(`  In strict mode, target project reference "${projectRef}" could not be positively identified as staging.`);
+      console.error('  Provide ALLOWED_STAGING_PROJECT_REFS or use a staging project reference containing "staging", "dev", or "test".');
+      process.exit(1);
+    }
   }
 }
 
@@ -66,7 +144,7 @@ async function runStaticSqlChecks() {
   recordResult('STATIC_SQL', 'STG2-SQL-02', 'RLS explicitly enabled on public.hotels',
     sqlContent.includes('ALTER TABLE public.hotels ENABLE ROW LEVEL SECURITY;') ? 'PASS' : 'FAIL');
 
-  recordResult('STATIC_SQL', 'STG2-SQL-03', 'Broad table-level mutations revoked from public, anon, and authenticated',
+  recordResult('STATIC_SQL', 'STG2-SQL-03', 'Broad table-level mutations revoked from public, anon, and authenticated on profiles',
     sqlContent.includes('REVOKE ALL ON TABLE public.profiles FROM PUBLIC, anon, authenticated;') ? 'PASS' : 'FAIL');
 
   recordResult('STATIC_SQL', 'STG2-SQL-04', 'Column-level UPDATE granted exclusively on approved non-privileged fields',
@@ -108,6 +186,11 @@ async function runStaticSqlChecks() {
   recordResult('STATIC_SQL', 'STG2-SQL-11', 'Anonymous hotel read policy contains ZERO function calls',
     (sqlContent.includes('CREATE POLICY "Anon public active hotels select"') &&
      sqlContent.includes('USING (status = \'Active\');')) ? 'PASS' : 'FAIL');
+
+  recordResult('STATIC_SQL', 'STG2-SQL-12', 'Hotels table grants minimum mutation privileges to authenticated while revoking mutations from anon',
+    (sqlContent.includes('REVOKE ALL ON TABLE public.hotels FROM PUBLIC, anon;') &&
+     sqlContent.includes('GRANT SELECT ON TABLE public.hotels TO anon;') &&
+     sqlContent.includes('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.hotels TO authenticated;')) ? 'PASS' : 'FAIL');
 }
 
 // ─── 2. REAL SUPABASE JWT & DATABASE RLS INTEGRATION TESTS ───────────────────
@@ -125,30 +208,34 @@ async function runLiveJwtRlsTests() {
   console.log('  (Executes authentic user JWT sessions against PostgreSQL database)');
   console.log('────────────────────────────────────────────────────────────────\n');
 
+  const liveTestIds = [
+    'LIVE-RLS-01', 'LIVE-RLS-02', 'LIVE-RLS-03', 'LIVE-RLS-04', 'LIVE-RLS-05',
+    'LIVE-RLS-06', 'LIVE-RLS-07', 'LIVE-RLS-08', 'LIVE-RLS-09', 'LIVE-RLS-10',
+    'LIVE-RLS-11', 'LIVE-RLS-12', 'LIVE-RLS-13', 'LIVE-RLS-14', 'LIVE-RLS-15',
+    'LIVE-RLS-16', 'LIVE-RLS-17', 'LIVE-RLS-18', 'LIVE-RLS-19', 'LIVE-RLS-20',
+    'LIVE-RLS-21', 'LIVE-RLS-22', 'LIVE-TEARDOWN'
+  ];
+
+  // In strict mode: require explicit staging credentials
+  if (isStrictMode && (!SUPABASE_URL || !ANON_KEY || !SERVICE_KEY)) {
+    console.error('\n🛑 [STRICT MODE CONFIGURATION ERROR]');
+    console.error('  Strict staging mode requires STAGING_SUPABASE_URL, STAGING_SUPABASE_ANON_KEY, and STAGING_SUPABASE_SERVICE_ROLE_KEY.');
+    console.error('  Generic fallback environment variables (NEXT_PUBLIC_SUPABASE_URL, etc.) are strictly prohibited in strict mode.');
+    liveTestIds.forEach((id) => recordResult('LIVE_JWT_RLS', id, 'Real Supabase JWT RLS Test', 'NOT_RUN', 'Missing STAGING_* credentials in strict mode'));
+    return;
+  }
+
   const hasLiveCredentials = SUPABASE_URL && !SUPABASE_URL.includes('placeholder') && Boolean(SERVICE_KEY);
 
   if (!hasLiveCredentials) {
     const reason = 'Staging credentials (STAGING_SUPABASE_URL & STAGING_SUPABASE_SERVICE_ROLE_KEY) not provided in environment.';
     console.log(`  ○ [NOT RUN] Live Supabase JWT tests: ${reason}`);
-
-    // Register all live tests as NOT_RUN
-    const liveTestIds = [
-      'LIVE-RLS-01', 'LIVE-RLS-02', 'LIVE-RLS-03', 'LIVE-RLS-04', 'LIVE-RLS-05',
-      'LIVE-RLS-06', 'LIVE-RLS-07', 'LIVE-RLS-08', 'LIVE-RLS-09', 'LIVE-RLS-10',
-      'LIVE-RLS-11', 'LIVE-RLS-12', 'LIVE-RLS-13', 'LIVE-RLS-14', 'LIVE-RLS-15',
-      'LIVE-RLS-16', 'LIVE-RLS-17'
-    ];
     liveTestIds.forEach((id) => recordResult('LIVE_JWT_RLS', id, 'Real Supabase JWT RLS Test', 'NOT_RUN', reason));
-
-    if (isStrictMode) {
-      console.error('\n🛑 [STRICT MODE FAILURE] Live integration tests were skipped due to missing staging credentials.');
-      process.exit(1);
-    }
     return;
   }
 
-  // Enforce Production Guard
-  checkProductionGuard(SUPABASE_URL);
+  // Enforce Production Guard and Project-Reference Allowlist
+  enforceProductionAndStagingIsolation(SUPABASE_URL);
 
   const serviceClient = createClient(SUPABASE_URL, SERVICE_KEY, {
     auth: { autoRefreshToken: false, persistSession: false },
@@ -159,6 +246,7 @@ async function runLiveJwtRlsTests() {
   const password = `TestPass_${testRunId}_!99`;
   const createdUserIds: string[] = [];
   const createdHotelIds: string[] = [];
+  const cleanupErrors: string[] = [];
 
   async function provisionTestUser(role: string, isSuspended: boolean, tag: string): Promise<TestUserContext> {
     const email = `test_stg2_${tag}_${testRunId}@happytraveler.test`;
@@ -173,6 +261,7 @@ async function runLiveJwtRlsTests() {
       throw new Error(`Failed to provision test user ${email}: ${createErr?.message}`);
     }
     const userId = created.user.id;
+    // Track ID immediately for guaranteed cleanup even if subsequent steps fail
     createdUserIds.push(userId);
 
     // 2. Upsert profile with exact role and suspension status
@@ -209,29 +298,17 @@ async function runLiveJwtRlsTests() {
     return { userId, email, role, isSuspended, client };
   }
 
-  let travelerA: TestUserContext;
-  let travelerB: TestUserContext;
-  let suspendedTraveler: TestUserContext;
-  let activeAdmin: TestUserContext;
-  let activeSuperAdmin: TestUserContext;
-  let suspendedAdmin: TestUserContext;
-
+  // ─── GUARANTEED LIFECYCLE: SINGLE OUTER TRY/FINALLY ─────────────────────────
   try {
     console.log('  Setting up isolated test accounts on staging database...');
-    travelerA = await provisionTestUser('traveler', false, 'travA');
-    travelerB = await provisionTestUser('traveler', false, 'travB');
-    suspendedTraveler = await provisionTestUser('traveler', true, 'suspTrav');
-    activeAdmin = await provisionTestUser('admin', false, 'actAdmin');
-    activeSuperAdmin = await provisionTestUser('super_admin', false, 'supAdmin');
-    suspendedAdmin = await provisionTestUser('admin', true, 'suspAdmin');
+    const travelerA = await provisionTestUser('traveler', false, 'travA');
+    const travelerB = await provisionTestUser('traveler', false, 'travB');
+    const suspendedTraveler = await provisionTestUser('traveler', true, 'suspTrav');
+    const activeAdmin = await provisionTestUser('admin', false, 'actAdmin');
+    const activeSuperAdmin = await provisionTestUser('super_admin', false, 'supAdmin');
+    const suspendedAdmin = await provisionTestUser('admin', true, 'suspAdmin');
     console.log('  ✓ 6 isolated test accounts successfully initialized.\n');
-  } catch (setupError: any) {
-    console.error('🛑 Setup Error:', setupError.message);
-    if (isStrictMode) process.exit(1);
-    return;
-  }
 
-  try {
     // ─── TEST 1: Profile Self-Read vs Cross-User Read ───────────────────────────
     const { data: ownProf } = await travelerA.client.from('profiles').select('id, full_name');
     const ownPassed = ownProf?.length === 1 && ownProf[0].id === travelerA.userId;
@@ -248,8 +325,7 @@ async function runLiveJwtRlsTests() {
       .update({ full_name: newName })
       .eq('id', travelerA.userId);
 
-    // Verify row actually changed in the database
-    const { data: verifyName } = await travelerA.client
+    const { data: verifyName } = await serviceClient
       .from('profiles')
       .select('full_name')
       .eq('id', travelerA.userId)
@@ -264,7 +340,7 @@ async function runLiveJwtRlsTests() {
       .update({ full_name: 'Hacked Name' })
       .eq('id', travelerB.userId);
 
-    const { data: verifyB } = await travelerB.client
+    const { data: verifyB } = await serviceClient
       .from('profiles')
       .select('full_name')
       .eq('id', travelerB.userId)
@@ -285,12 +361,14 @@ async function runLiveJwtRlsTests() {
     recordResult('LIVE_JWT_RLS', 'LIVE-RLS-06', 'Traveler cannot update is_suspended (Column grant denied; state verified)', suspBlocked ? 'PASS' : 'FAIL');
 
     const { error: emailErr } = await travelerA.client.from('profiles').update({ email: 'tampered@test.com' }).eq('id', travelerA.userId);
-    const emailBlocked = Boolean(emailErr);
-    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-07', 'Traveler cannot update email column (Column grant denied)', emailBlocked ? 'PASS' : 'FAIL');
+    const { data: verifyEmail } = await serviceClient.from('profiles').select('email').eq('id', travelerA.userId).single();
+    const emailBlocked = Boolean(emailErr) && verifyEmail?.email === travelerA.email;
+    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-07', 'Traveler cannot update email column (Column grant denied; state verified)', emailBlocked ? 'PASS' : 'FAIL');
 
     const { error: idErr } = await travelerA.client.from('profiles').update({ id: '00000000-0000-0000-0000-000000000000' }).eq('id', travelerA.userId);
-    const idBlocked = Boolean(idErr);
-    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-08', 'Traveler cannot update id column (Column grant denied)', idBlocked ? 'PASS' : 'FAIL');
+    const { data: verifyId } = await serviceClient.from('profiles').select('id').eq('id', travelerA.userId).single();
+    const idBlocked = Boolean(idErr) && verifyId?.id === travelerA.userId;
+    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-08', 'Traveler cannot update id column (Column grant denied; state verified)', idBlocked ? 'PASS' : 'FAIL');
 
     const { error: tsErr } = await travelerA.client.from('profiles').update({ updated_at: '2099-01-01T00:00:00Z' }).eq('id', travelerA.userId);
     const tsBlocked = Boolean(tsErr);
@@ -310,13 +388,19 @@ async function runLiveJwtRlsTests() {
     const anonInactOk = !anonInactive || anonInactive.length === 0;
     recordResult('LIVE_JWT_RLS', 'LIVE-RLS-12', 'Anonymous client cannot read inactive hotels (Returns 0 rows)', anonInactOk ? 'PASS' : 'FAIL');
 
-    // ─── TEST 7: Unauthorized Hotel Mutations Denied ────────────────────────────
+    // ─── TEST 7: Ordinary Traveler Hotel Mutation Denial ─────────────────────────
     const fakeHotelId = `HOTEL_MAL_${testRunId}`;
-    const { error: travInsErr } = await travelerA.client.from('hotels').insert([{ id: fakeHotelId, name: 'Fake', destination: 'Orlando', location: 'Disney' }]);
-    const travInsDenied = Boolean(travInsErr);
-    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-13', 'Traveler cannot insert hotel records (Mutation revoked)', travInsDenied ? 'PASS' : 'FAIL');
+    const { error: travInsErr } = await travelerA.client.from('hotels').insert([{
+      id: fakeHotelId,
+      name: 'Malicious Insert',
+      destination: 'Orlando',
+      location: 'Disney'
+    }]);
+    const { data: verifyNoMalHotel } = await serviceClient.from('hotels').select('id').eq('id', fakeHotelId);
+    const travInsDenied = Boolean(travInsErr) && (!verifyNoMalHotel || verifyNoMalHotel.length === 0);
+    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-13', 'Traveler cannot insert hotel records (RLS & Grants denied; state verified)', travInsDenied ? 'PASS' : 'FAIL');
 
-    // ─── TEST 8: Admin Hotel Mutation with Actual State Verification ────────────
+    // ─── TEST 8: Active Admin Hotel INSERT with State Verification ──────────────
     const adminHotelId = `HOTEL_ADM_${testRunId}`;
     createdHotelIds.push(adminHotelId);
 
@@ -330,35 +414,113 @@ async function runLiveJwtRlsTests() {
 
     const { data: verifyHotel } = await serviceClient.from('hotels').select('id, name, status').eq('id', adminHotelId).single();
     const admInsPassed = !admInsErr && verifyHotel?.id === adminHotelId;
-    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-14', 'Active admin successfully creates hotel (State verified in DB)', admInsPassed ? 'PASS' : 'FAIL');
+    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-14', 'Active admin successfully inserts hotel (State verified in DB)', admInsPassed ? 'PASS' : 'FAIL');
 
-    // ─── TEST 9: Suspended Admin Denial ─────────────────────────────────────────
-    const { error: suspAdmErr } = await suspendedAdmin.client.from('hotels').update({ name: 'Hacked by Suspended Admin' }).eq('id', adminHotelId);
+    // ─── TEST 9: Active Admin Hotel UPDATE with State Verification ──────────────
+    const updatedHotelName = `Admin Updated Hotel ${testRunId}`;
+    const { error: admUpdErr } = await activeAdmin.client.from('hotels').update({ name: updatedHotelName }).eq('id', adminHotelId);
+    const { data: verifyUpdHotel } = await serviceClient.from('hotels').select('name').eq('id', adminHotelId).single();
+    const admUpdPassed = !admUpdErr && verifyUpdHotel?.name === updatedHotelName;
+    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-15', 'Active admin successfully updates hotel (State verified in DB)', admUpdPassed ? 'PASS' : 'FAIL');
+
+    // ─── TEST 10: Active Admin Hotel DELETE with State Verification ─────────────
+    const adminDeleteHotelId = `HOTEL_DEL_${testRunId}`;
+    createdHotelIds.push(adminDeleteHotelId);
+    await serviceClient.from('hotels').insert([{
+      id: adminDeleteHotelId,
+      name: 'Hotel To Delete',
+      destination: 'Miami, FL',
+      location: 'Beach',
+      status: 'Inactive',
+    }]);
+
+    const { error: admDelErr } = await activeAdmin.client.from('hotels').delete().eq('id', adminDeleteHotelId);
+    const { data: verifyDelHotel } = await serviceClient.from('hotels').select('id').eq('id', adminDeleteHotelId);
+    const admDelPassed = !admDelErr && (!verifyDelHotel || verifyDelHotel.length === 0);
+    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-16', 'Active admin successfully deletes hotel (State verified removed from DB)', admDelPassed ? 'PASS' : 'FAIL');
+
+    // ─── TEST 11: Super-Admin Hotel Mutation Authorization ──────────────────────
+    const superHotelId = `HOTEL_SUP_${testRunId}`;
+    createdHotelIds.push(superHotelId);
+    const { error: supInsErr } = await activeSuperAdmin.client.from('hotels').insert([{
+      id: superHotelId,
+      name: `Super Admin Hotel ${testRunId}`,
+      destination: 'New York, NY',
+      location: 'Manhattan',
+      status: 'Inactive',
+    }]);
+    const { data: verifySupHotel } = await serviceClient.from('hotels').select('id').eq('id', superHotelId).single();
+    const supAuthPassed = !supInsErr && verifySupHotel?.id === superHotelId;
+    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-17', 'Super-admin authorized to mutate hotels (State verified in DB)', supAuthPassed ? 'PASS' : 'FAIL');
+
+    // ─── TEST 12: Suspended Admin Hotel Mutation Denial ─────────────────────────
+    const { error: suspAdmErr } = await suspendedAdmin.client.from('hotels').update({ name: 'Tampered by Suspended Admin' }).eq('id', adminHotelId);
     const { data: verifySuspHotel } = await serviceClient.from('hotels').select('name').eq('id', adminHotelId).single();
-    const suspAdmBlocked = Boolean(suspAdmErr) || verifySuspHotel?.name !== 'Hacked by Suspended Admin';
-    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-15', 'Suspended admin denied hotel mutations (State verified unchanged)', suspAdmBlocked ? 'PASS' : 'FAIL');
+    const suspAdmBlocked = Boolean(suspAdmErr) || verifySuspHotel?.name !== 'Tampered by Suspended Admin';
+    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-18', 'Suspended admin denied hotel mutations (State verified unchanged)', suspAdmBlocked ? 'PASS' : 'FAIL');
 
-    // ─── TEST 10: Admin Cross-Profile Read ──────────────────────────────────────
+    // ─── TEST 13: Suspended Admin Inactive Hotel Read Denial ────────────────────
+    const { data: suspAdminRead } = await suspendedAdmin.client.from('hotels').select('id').eq('id', adminHotelId);
+    const suspAdminReadDenied = !suspAdminRead || suspAdminRead.length === 0;
+    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-19', 'Suspended admin denied inactive hotel read (Returns 0 rows)', suspAdminReadDenied ? 'PASS' : 'FAIL');
+
+    // ─── TEST 14: Active Admin Cross-Profile Read ───────────────────────────────
     const { data: allProfs } = await activeAdmin.client.from('profiles').select('id');
     const admProfOk = Boolean(allProfs && allProfs.length >= 2);
-    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-16', 'Active admin reads all profiles via public.is_admin() RLS policy', admProfOk ? 'PASS' : 'FAIL');
+    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-20', 'Active admin reads multiple profiles via public.is_admin() RLS policy', admProfOk ? 'PASS' : 'FAIL');
 
-    // ─── TEST 11: Ordinary User is_admin() Execution Check ──────────────────────
-    const { error: rpcErr } = await anonClient.rpc('is_admin');
-    const rpcDenied = Boolean(rpcErr);
-    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-17', 'Anonymous client cannot execute is_admin() (Permission denied)', rpcDenied ? 'PASS' : 'FAIL');
+    // ─── TEST 15: Ordinary Authenticated User is_admin() Behavior ───────────────
+    const { data: travIsAdmin, error: travAdminErr } = await travelerA.client.rpc('is_admin');
+    const travIsAdminDenied = !travAdminErr && travIsAdmin === false;
+    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-21', 'Ordinary authenticated traveler calling is_admin() returns false', travIsAdminDenied ? 'PASS' : 'FAIL');
 
+    // ─── TEST 16: Anonymous Client is_admin() Execution Denial ──────────────────
+    const { error: anonRpcErr } = await anonClient.rpc('is_admin');
+    const anonRpcDenied = Boolean(anonRpcErr);
+    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-22', 'Anonymous client cannot execute is_admin() (Permission denied)', anonRpcDenied ? 'PASS' : 'FAIL');
+
+  } catch (err: any) {
+    console.error('\n🛑 [LIVE TEST EXECUTION / SETUP ERROR]:', err.message);
+    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-ERROR', 'Live Test Suite Execution', 'FAIL', err.message);
   } finally {
-    // ─── TEARDOWN: Guaranteed Isolated Cleanup ──────────────────────────────────
-    console.log('\n  Cleaning up isolated test accounts and artifacts...');
+    // ─── GUARANTEED TEARDOWN: ALL CREATED ARTIFACTS AND USERS ───────────────────
+    console.log('\n  ─── TEARDOWN: Guaranteed Isolated Cleanup ───');
     for (const hId of createdHotelIds) {
-      await serviceClient.from('hotels').delete().eq('id', hId);
+      try {
+        const { error } = await serviceClient.from('hotels').delete().eq('id', hId);
+        if (error) {
+          cleanupErrors.push(`Failed to delete hotel ${hId}: ${error.message}`);
+        }
+      } catch (e: any) {
+        cleanupErrors.push(`Exception deleting hotel ${hId}: ${e.message}`);
+      }
     }
+
     for (const uId of createdUserIds) {
-      await serviceClient.from('profiles').delete().eq('id', uId);
-      await serviceClient.auth.admin.deleteUser(uId);
+      try {
+        const { error: profErr } = await serviceClient.from('profiles').delete().eq('id', uId);
+        if (profErr) {
+          cleanupErrors.push(`Failed to delete profile for user ${uId}: ${profErr.message}`);
+        }
+        const { error: authErr } = await serviceClient.auth.admin.deleteUser(uId);
+        if (authErr) {
+          cleanupErrors.push(`Failed to delete auth user ${uId}: ${authErr.message}`);
+        }
+      } catch (e: any) {
+        cleanupErrors.push(`Exception deleting auth user ${uId}: ${e.message}`);
+      }
     }
-    console.log(`  ✓ Successfully deleted ${createdUserIds.length} test accounts and ${createdHotelIds.length} test records.\n`);
+
+    if (cleanupErrors.length > 0) {
+      console.error('  ✗ CLEANUP ERRORS DETECTED:');
+      for (const err of cleanupErrors) {
+        console.error(`    - ${err}`);
+      }
+      recordResult('LIVE_JWT_RLS', 'LIVE-TEARDOWN', 'Test Account and Artifact Cleanup', 'FAIL', `${cleanupErrors.length} cleanup errors`);
+    } else if (createdUserIds.length > 0 || createdHotelIds.length > 0) {
+      console.log(`  ✓ Successfully deleted ${createdUserIds.length} test accounts and ${createdHotelIds.length} test records without error.\n`);
+      recordResult('LIVE_JWT_RLS', 'LIVE-TEARDOWN', 'Test Account and Artifact Cleanup', 'PASS');
+    }
   }
 }
 

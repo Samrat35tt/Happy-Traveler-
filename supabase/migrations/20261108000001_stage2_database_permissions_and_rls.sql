@@ -113,9 +113,16 @@ WITH CHECK (
 -- ─── 4. HOTELS TABLE PERMISSIONS & COMPREHENSIVE RLS AUDIT CLEANUP ───────────
 ALTER TABLE public.hotels ENABLE ROW LEVEL SECURITY;
 
--- Revoke direct mutation permissions from public/anon/authenticated
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.hotels FROM PUBLIC, anon, authenticated;
-GRANT SELECT ON TABLE public.hotels TO anon, authenticated;
+-- Revoke all permissions from public and anon
+REVOKE ALL ON TABLE public.hotels FROM PUBLIC, anon;
+
+-- Anonymous users get strictly read-only access (Mutations denied by SQL grant)
+GRANT SELECT ON TABLE public.hotels TO anon;
+
+-- Authenticated users get minimum SQL privileges, strictly gated by RLS policies below
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.hotels TO authenticated;
+
+-- Service role retains full administrative access
 GRANT ALL ON TABLE public.hotels TO service_role;
 
 -- Drop ALL audited legacy and variant policies on hotels to prevent permissive OR leaks
