@@ -1380,22 +1380,27 @@ export function evaluateMandatoryRequirements(
   // 8. Budget Cap
   let budgetStatus: RequirementStatus = 'PASS';
   let budgetNotes = 'Budget requirement met or not constrained.';
-  const hasMandatoryBudget = Boolean(typeof intent.maxBudgetPerNight === 'number' && intent.maxBudgetPerNight > 0);
+  const hasMandatoryBudget = Boolean(intent.hasMandatoryBudget || (typeof intent.maxBudgetPerNight === 'number' && intent.maxBudgetPerNight > 0));
 
   if (hasMandatoryBudget) {
-    const price = Number(hotel.starting_price);
-    if (isNaN(price) || price === null || price === undefined) {
+    const rawPrice = hotel.starting_price;
+    const isUnverifiedPrice = rawPrice === null || rawPrice === undefined || Number(rawPrice) <= 0 || isNaN(Number(rawPrice));
+
+    if (isUnverifiedPrice) {
       budgetStatus = 'UNKNOWN';
       budgetNotes = 'Starting price is unverified in database.';
       requirementsUnknown.push('Budget (Starting price is unverified)');
-    } else if (price <= intent.maxBudgetPerNight!) {
-      budgetStatus = 'PASS';
-      budgetNotes = `Starting price $${price} is within your budget of $${intent.maxBudgetPerNight}.`;
-      requirementsMet.push(`Budget ($${price}/night <= $${intent.maxBudgetPerNight})`);
     } else {
-      budgetStatus = 'FAIL';
-      budgetNotes = `Starting price $${price} exceeds your maximum budget of $${intent.maxBudgetPerNight}.`;
-      requirementsNotMet.push(`Budget ($${price}/night > $${intent.maxBudgetPerNight})`);
+      const price = Number(rawPrice);
+      if (typeof intent.maxBudgetPerNight === 'number' && price <= intent.maxBudgetPerNight) {
+        budgetStatus = 'PASS';
+        budgetNotes = `Starting price $${price} is within your budget of $${intent.maxBudgetPerNight}.`;
+        requirementsMet.push(`Budget ($${price}/night <= $${intent.maxBudgetPerNight})`);
+      } else if (typeof intent.maxBudgetPerNight === 'number') {
+        budgetStatus = 'FAIL';
+        budgetNotes = `Starting price $${price} exceeds your maximum budget of $${intent.maxBudgetPerNight}.`;
+        requirementsNotMet.push(`Budget ($${price}/night > $${intent.maxBudgetPerNight})`);
+      }
     }
   }
 

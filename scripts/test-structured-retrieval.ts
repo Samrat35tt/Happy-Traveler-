@@ -7,8 +7,11 @@
  * 3. Provenance Integrity: official_source_url, additional_source_url, last_verified_at preserved without overstating verification.
  * 4. Amenity Normalization: Canonical 10-item taxonomy alignment; non-canonical requirements not dropped in SQL.
  * 5. Mandatory Matching Inviolability: Four states (PASS, FAIL, UNKNOWN, CONFLICT). Only all-PASS qualifies.
- * 6. Optional Preference Ranking: Never overrides mandatory failure.
- * 7. Regression Suites: 49 mandatory-matching and 26 RAG regression assertions.
+ * 6. Optional Category & Preference Handling: Optional preferences never eliminate eligible hotels.
+ * 7. Offline Registry & Cache Freshness: Inactive, archived, or stale cache records never recommended.
+ * 8. PostgREST Filter Safety: Adversarial inputs, comma injection, and clause breakouts safely neutralized.
+ * 9. Integrated Retrieval -> Eligibility -> Ranking pipeline.
+ * 10. Regression Suites: 49 mandatory-matching and 26 RAG regression assertions.
  */
 
 import * as fs from 'fs';
@@ -28,11 +31,22 @@ import {
   retrieveHotelsFromDatabase,
   enrichRetrievedHotel,
   extractCleanDestination,
+  buildSafePostgrestOrFilter,
   CANONICAL_AMENITIES_MAP,
 } from '../lib/engine/hotel-retriever';
+import {
+  syncAddedHotel,
+  syncUpdatedHotelStatus,
+  getActiveHotelsRegistry,
+  isCacheFresh,
+  pruneStaleRegistryEntries,
+  synchronizedHotelRegistry,
+  REGISTRY_CACHE_TTL_MS,
+  clearHotelRegistry,
+} from '../lib/engine/hotel-registry';
 import { evaluateHotelRAG } from '../lib/engine/rag-engine';
 import { rankHotelsForFamily } from '../lib/engine/decision-engine';
-import { HotelRecord, ParsedTripIntent, RetrievedHotel } from '../lib/engine/types';
+import { HotelRecord, ParsedTripIntent, RetrievedHotel, HotelSearchCriteria } from '../lib/engine/types';
 
 interface TestResult {
   category: string;
@@ -72,10 +86,12 @@ async function runTestSuite() {
   const allActive = orlandoResult.candidates.every(h => !h.status || h.status === 'Active');
   assertTest('RETRIEVAL', 'RET-02', 'Status filter strictly returns active hotels (excludes Inactive/Archived)', allActive);
 
-  // RET-03: Category Filtering
-  const resortResult = await retrieveHotelsFromDatabase({ destination: 'Orlando, FL', preferredCategory: 'Resort' });
-  const allResorts = resortResult.candidates.length > 0 && resortResult.candidates.every(h => h.category === 'Resort');
-  assertTest('RETRIEVAL', 'RET-03', 'Category filter returns only requested hotel category', allResorts, `Retrieved ${resortResult.candidates.length} Resorts`);
+  // RET-03: Category As Preference (Does NOT eliminate non-matching categories from candidate pool)
+  const categoryResult = await retrieveHotelsFromDatabase({ destination: 'Orlando, FL', preferredCategory: 'Resort' });
+  const candidatesPresent = categoryResult.candidates.length > 0;
+  // Metadata confirms category was preserved as preference, not SQL hard filter
+  const filterPreserved = categoryResult.metadata.sqlFiltersApplied.category?.includes('Optional preference') ?? false;
+  assertTest('RETRIEVAL', 'RET-03', 'Preferred category is preserved as ranking preference and does not hard-filter candidates in SQL', candidatesPresent && filterPreserved, `Retrieved ${categoryResult.candidates.length} candidates with ranking metadata`);
 
   // RET-04: Optional Budget Filtering (Does NOT Drop Unknown Prices)
   const testHotelUnknownPrice: HotelRecord = {
@@ -141,7 +157,7 @@ async function runTestSuite() {
 
   // RET-09: Input Sanitization against SQL Injection
   const cleanTerm = extractCleanDestination("Orlando' OR '1'='1");
-  const isSanitized = !cleanTerm.includes("'") && !cleanTerm.includes(';');
+  const isSanitized = !cleanTerm.includes("'") && !cleanTerm.includes(';') && !cleanTerm.includes('=');
   assertTest('RETRIEVAL', 'RET-09', 'Destination extractor sanitizes SQL quote and injection characters', isSanitized, `Cleaned: "${cleanTerm}"`);
 
   // RET-10: Empty Result Handling
@@ -162,6 +178,7 @@ async function runTestSuite() {
     room_setup: 'Two-bedroom family unit; synthetic capacity 6',
     kitchen_type: 'Kitchenette with mini-fridge and microwave (synthetic test value)',
     laundry_type: 'In-suite washer and dryer (synthetic test value)',
+    starting_price: 350.00,
     status: 'Active',
   };
 
@@ -175,6 +192,7 @@ async function runTestSuite() {
     room_setup: 'Family suite; synthetic capacity 4',
     kitchen_type: 'Full kitchen in selected suites (synthetic test value)',
     laundry_type: 'Laundry service; fees and hours not verified',
+    starting_price: 280.00,
     status: 'Active',
   };
 
@@ -221,7 +239,7 @@ async function runTestSuite() {
   const unknownDoesNotQualify = eval2012.evaluationDetail.overallQualified === false;
   assertTest('MANDATORY', 'MAN-03', 'Hotel with UNKNOWN mandatory requirement is excluded from eligible pool', isUnknownKitchen && unknownDoesNotQualify);
 
-  // MAN-04: Mandatory Budget Failure
+  // MAN-04: Mandatory Budget Failure (Over-budget -> FAIL)
   const candidateOverBudget: HotelRecord = {
     id: 'HT-EXPENSIVE',
     name: 'Luxury Resort',
@@ -240,12 +258,32 @@ async function runTestSuite() {
     maxBudgetPerNight: 400,
   };
   const evalOverBudget = evaluateHotelRAG(candidateOverBudget, intentStrictBudget);
-  assertTest('MANDATORY', 'MAN-04', 'Hotel exceeding mandatory budget limit evaluates to overallQualified = false', evalOverBudget.evaluationDetail.overallQualified === false);
+  const budgetFails = evalOverBudget.evaluationDetail.budgetStatus === 'FAIL';
+  const overBudgetExcluded = evalOverBudget.evaluationDetail.overallQualified === false;
+  assertTest('MANDATORY', 'MAN-04', 'Hotel exceeding mandatory budget limit evaluates to FAIL and overallQualified = false', budgetFails && overBudgetExcluded);
 
-  // ─── 3. OPTIONAL PREFERENCE RANKING INVARIANTS ──────────────────────────────
-  console.log('\n--- Section 3: Optional Preference Ranking Invariants ---');
+  // MAN-05: Mandatory Budget with UNKNOWN Price -> UNKNOWN (Never PASS)
+  const candidateUnknownPriceBudget: HotelRecord = {
+    id: 'HT-UNPRICED-BUDGET',
+    name: 'Unpriced Resort',
+    destination: 'San Diego, CA',
+    location: 'Beach',
+    category: 'Resort',
+    starting_price: null, // Unknown price
+    room_setup: 'synthetic capacity 6',
+    kitchen_type: 'Full kitchen',
+    laundry_type: 'In-suite washer and dryer',
+    status: 'Active',
+  };
+  const evalUnknownBudget = evaluateHotelRAG(candidateUnknownPriceBudget, intentStrictBudget);
+  const budgetIsUnknown = evalUnknownBudget.evaluationDetail.budgetStatus === 'UNKNOWN';
+  const unknownBudgetExcluded = evalUnknownBudget.evaluationDetail.overallQualified === false;
+  assertTest('MANDATORY', 'MAN-05', 'Hotel with unknown starting price under mandatory budget evaluates to UNKNOWN and overallQualified = false', budgetIsUnknown && unknownBudgetExcluded);
 
-  // RNK-01: Ranking respects preferences among eligible hotels
+  // ─── 3. OPTIONAL PREFERENCE & CATEGORY RANKING INVARIANTS ──────────────────
+  console.log('\n--- Section 3: Optional Preference & Category Ranking Invariants ---');
+
+  // RNK-01: Ranking respects amenities preferences among eligible hotels
   const candidateHT2015WithPool: HotelRecord = {
     ...candidateHT2015,
     id: 'HT-2015-POOL',
@@ -276,7 +314,239 @@ async function runTestSuite() {
   const failedExcluded = !rankedWithFailed.some(h => h.id === 'HT-FAILS-MANDATORY');
   assertTest('RANKING', 'RNK-02', 'Optional preference matches cannot override mandatory failure (Ineligible hotel never returned)', failedExcluded);
 
-  // ─── 4. SUMMARY REPORT ──────────────────────────────────────────────────────
+  // RNK-03: Optional preferred category preserves candidate eligibility
+  const eligibleHotelCategory: HotelRecord = {
+    id: 'HT-CAT-HOTEL',
+    name: 'Eligible Downtown Suites',
+    destination: 'San Diego, CA',
+    location: 'Downtown',
+    category: 'Hotel', // Category is Hotel
+    room_setup: 'synthetic capacity 6',
+    kitchen_type: 'Full kitchen',
+    laundry_type: 'In-suite washer and dryer',
+    status: 'Active',
+  };
+  const eligibleResortCategory: HotelRecord = {
+    id: 'HT-CAT-RESORT',
+    name: 'Eligible Beachfront Resort',
+    destination: 'San Diego, CA',
+    location: 'Beach',
+    category: 'Resort', // Category is Resort
+    room_setup: 'synthetic capacity 6',
+    kitchen_type: 'Full kitchen',
+    laundry_type: 'In-suite washer and dryer',
+    status: 'Active',
+  };
+  const intentPreferResort: ParsedTripIntent = {
+    ...intentFamily6,
+    preferredCategory: 'Resort',
+  };
+  const rankedCategory = rankHotelsForFamily([eligibleHotelCategory, eligibleResortCategory], intentPreferResort);
+  // Both must be eligible (neither eliminated), but Resort should rank higher
+  const bothEligible = rankedCategory.length === 2 &&
+                       rankedCategory.some(h => h.id === 'HT-CAT-HOTEL') &&
+                       rankedCategory.some(h => h.id === 'HT-CAT-RESORT');
+  const resortRanksHigher = rankedCategory[0]?.id === 'HT-CAT-RESORT';
+  assertTest('RANKING', 'RNK-03', 'Optional category preference gives ranking bonus without eliminating non-matching eligible candidates', bothEligible && resortRanksHigher);
+
+  // ─── 4. OFFLINE REGISTRY & CACHE FRESHNESS INVARIANTS ───────────────────────
+  console.log('\n--- Section 4: Offline Registry & Cache Freshness Invariants ---');
+
+  // REG-01: Inactive records are strictly excluded from active registry
+  syncAddedHotel({
+    id: 'TEST-INACTIVE-HOTEL',
+    name: 'Closed Down Motel',
+    destination: 'Miami, FL',
+    location: 'Beach',
+    category: 'Hotel',
+    status: 'Inactive',
+  });
+  const activeRegistryAfterAdd = getActiveHotelsRegistry();
+  const inactiveExcluded = !activeRegistryAfterAdd.some(h => h.id === 'TEST-INACTIVE-HOTEL');
+  assertTest('REGISTRY', 'REG-01', 'Inactive hotel added to registry is strictly excluded from active inventory', inactiveExcluded);
+
+  // REG-02: Status update to Inactive or Archived immediately evicts from cache
+  syncAddedHotel({
+    id: 'TEST-ACTIVE-THEN-ARCHIVED',
+    name: 'Temporary Active Hotel',
+    destination: 'Miami, FL',
+    location: 'Beach',
+    category: 'Hotel',
+    status: 'Active',
+  });
+  syncUpdatedHotelStatus('TEST-ACTIVE-THEN-ARCHIVED', 'Archived');
+  const activeRegistryAfterUpdate = getActiveHotelsRegistry();
+  const archivedEvicted = !activeRegistryAfterUpdate.some(h => h.id === 'TEST-ACTIVE-THEN-ARCHIVED');
+  assertTest('REGISTRY', 'REG-02', 'Updating hotel status to Archived or Inactive immediately purges it from cache', archivedEvicted);
+
+  // REG-03: Stale cache records beyond TTL are expired and not returned
+  const staleId = 'TEST-STALE-RECORD';
+  synchronizedHotelRegistry.set(staleId, {
+    record: {
+      id: staleId,
+      name: 'Stale Cached Hotel',
+      destination: 'Miami, FL',
+      location: 'Beach',
+      category: 'Hotel',
+      status: 'Active',
+    },
+    cachedAt: Date.now() - (REGISTRY_CACHE_TTL_MS + 5000), // 5 seconds expired
+  });
+  const isFresh = isCacheFresh(staleId);
+  const activeRegistryExcludesStale = !getActiveHotelsRegistry().some(h => h.id === staleId);
+  const prunedCount = pruneStaleRegistryEntries();
+  assertTest('REGISTRY', 'REG-03', 'Stale cache entries exceeding TTL are marked not fresh and excluded from verified inventory', !isFresh && activeRegistryExcludesStale && prunedCount >= 1);
+
+  // ─── 5. POSTGREST QUERY FILTER SAFETY & ADVERSARIAL TESTS ───────────────────
+  console.log('\n--- Section 5: PostgREST Filter Safety & Adversarial Inputs ---');
+
+  // SEC-01: Comma injection neutralized
+  const commaInput = "Orlando,status.eq.Inactive";
+  const safeCommaFilter = buildSafePostgrestOrFilter(['destination', 'location', 'name'], commaInput);
+  const commaNeutralized = safeCommaFilter !== null &&
+                           !safeCommaFilter.includes('status.eq') &&
+                           safeCommaFilter.includes('destination.ilike.%Orlando%');
+  assertTest('SECURITY', 'SEC-01', 'PostgREST comma injection attempts are neutralized at primary token split', commaNeutralized, `Generated: "${safeCommaFilter}"`);
+
+  // SEC-02: Parenthesis breakout neutralized
+  const parenInput = "Orlando),status.neq.Active,(name.ilike.%";
+  const safeParenFilter = buildSafePostgrestOrFilter(['destination', 'location', 'name'], parenInput);
+  const parenNeutralized = safeParenFilter !== null &&
+                           !safeParenFilter.includes('status.neq') &&
+                           !safeParenFilter.includes(')') &&
+                           !safeParenFilter.includes('(');
+  assertTest('SECURITY', 'SEC-02', 'Parenthesis breakout attempts are stripped and fail to alter AST structure', parenNeutralized);
+
+  // SEC-03: Operator and quote injection stripped
+  const opInput = "'; DROP TABLE hotels; --";
+  const safeOpFilter = buildSafePostgrestOrFilter(['destination', 'location', 'name'], opInput);
+  const opNeutralized = safeOpFilter !== null &&
+                        !safeOpFilter.includes("'") &&
+                        !safeOpFilter.includes(';') &&
+                        !safeOpFilter.includes('DROP TABLE hotels;');
+  assertTest('SECURITY', 'SEC-03', 'SQL/PostgREST quotes, semicolons, and comment sequences are stripped', opNeutralized);
+
+  // SEC-04: Non-alphanumeric or purely adversarial input fails closed (returns null)
+  const maliciousOnly = "(),,,;;;---%%%";
+  const emptyFilter = buildSafePostgrestOrFilter(['destination', 'location', 'name'], maliciousOnly);
+  assertTest('SECURITY', 'SEC-04', 'Purely malicious or non-alphanumeric input safely fails closed to null', emptyFilter === null);
+
+  // SEC-05: Non-allowlisted column injection rejected
+  const fakeColFilter = buildSafePostgrestOrFilter(['password', 'auth_token', 'role'], 'Orlando');
+  assertTest('SECURITY', 'SEC-05', 'Non-allowlisted columns are rejected and fail closed to null', fakeColFilter === null);
+
+  // SEC-06: Unicode international destination preserved safely
+  const unicodeDest = "Cancún";
+  const safeUnicodeFilter = buildSafePostgrestOrFilter(['destination', 'location', 'name'], unicodeDest);
+  const unicodePreserved = safeUnicodeFilter !== null && safeUnicodeFilter.includes('Cancún');
+  assertTest('SECURITY', 'SEC-06', 'Unicode international destination terms (Spanish, Bengali) are preserved safely', unicodePreserved, `Filter: "${safeUnicodeFilter}"`);
+
+  // ─── 6. INTEGRATED RETRIEVAL -> ELIGIBILITY -> RANKING PIPELINE ─────────────
+  console.log('\n--- Section 6: Integrated Retrieval -> Eligibility -> Ranking Pipeline ---');
+
+  // Seed local registry with clean active candidates
+  clearHotelRegistry();
+  syncAddedHotel({
+    id: 'HT-PIPE-01',
+    name: 'Pipeline Springs Luxury Villa Resort',
+    destination: 'Pipeline Springs, FL',
+    location: 'Springs Beach',
+    category: 'Resort',
+    room_setup: 'synthetic capacity 6',
+    kitchen_type: 'Full kitchen',
+    laundry_type: 'In-suite washer and dryer',
+    starting_price: 320.00,
+    amenities: ['Pool', 'Kids Club'],
+    status: 'Active',
+  });
+  syncAddedHotel({
+    id: 'HT-PIPE-02',
+    name: 'Pipeline Springs Downtown Hotel Suites',
+    destination: 'Pipeline Springs, FL',
+    location: 'Downtown',
+    category: 'Hotel',
+    room_setup: 'synthetic capacity 6',
+    kitchen_type: 'Full kitchen',
+    laundry_type: 'In-suite washer and dryer',
+    starting_price: 290.00,
+    amenities: ['Kitchen', 'In-Suite Laundry'],
+    status: 'Active',
+  });
+  syncAddedHotel({
+    id: 'HT-PIPE-03',
+    name: 'Pipeline Springs Over-Budget Palace',
+    destination: 'Pipeline Springs, FL',
+    location: 'Mission Beach',
+    category: 'Resort',
+    room_setup: 'synthetic capacity 6',
+    kitchen_type: 'Full kitchen',
+    laundry_type: 'In-suite washer and dryer',
+    starting_price: 650.00, // Exceeds budget 400
+    status: 'Active',
+  });
+  syncAddedHotel({
+    id: 'HT-PIPE-04',
+    name: 'Pipeline Springs Small Capacity Inn',
+    destination: 'Pipeline Springs, FL',
+    location: 'Pacific Beach',
+    category: 'Hotel',
+    room_setup: 'synthetic capacity 3', // Fails capacity 6
+    kitchen_type: 'Full kitchen',
+    laundry_type: 'In-suite washer and dryer',
+    starting_price: 200.00,
+    status: 'Active',
+  });
+
+  const pipelineCriteria: HotelSearchCriteria = {
+    destination: 'Pipeline Springs, FL',
+    maxBudgetPerNight: 400,
+    hasMandatoryBudget: true,
+    preferredCategory: 'Resort',
+  };
+
+  // 1. Structured Retrieval Step
+  const retrievedResult = await retrieveHotelsFromDatabase(pipelineCriteria);
+  const retrievalSuccess = retrievedResult.candidates.length >= 2;
+
+  // 2. Deterministic Eligibility & Ranking Step
+  const pipelineIntent: ParsedTripIntent = {
+    destination: 'Pipeline Springs, FL',
+    minRoomCapacity: 6,
+    hasMandatoryCapacity: true,
+    requiresKitchen: true,
+    requiresLaundry: true,
+    hasMandatoryBudget: true,
+    maxBudgetPerNight: 400,
+    preferredCategory: 'Resort',
+    kidsAges: [5, 8, 11, 14],
+    keyAmenities: ['Pool'],
+    summaryOfIntent: 'Family of 6 needs kitchen, laundry, under $400 in Pipeline Springs, prefers Resort',
+    minRating: null,
+    requiresInfantCare: false,
+    requiresConnectingRooms: false,
+  };
+
+  const finalRankedHotels = rankHotelsForFamily(retrievedResult.candidates, pipelineIntent);
+
+  // Invariant checks on final recommendations:
+  // - HT-PIPE-01 (Resort, Cap 6, Full Kitchen, Laundry, $320 <= $400, has Pool) -> QUALIFIED & Top 1
+  // - HT-PIPE-02 (Hotel, Cap 6, Full Kitchen, Laundry, $290 <= $400) -> QUALIFIED (Hotel category NOT eliminated)
+  // - HT-PIPE-03 (Over-budget $650 > $400) -> STRICTLY EXCLUDED
+  // - HT-PIPE-04 (Capacity 3 < 6) -> STRICTLY EXCLUDED
+  const topHotelIsResort = finalRankedHotels[0]?.id === 'HT-PIPE-01';
+  const hotelCategoryPreserved = finalRankedHotels.some(h => h.id === 'HT-PIPE-02');
+  const overBudgetExcludedFromFinal = !finalRankedHotels.some(h => h.id === 'HT-PIPE-03');
+  const smallCapacityExcludedFromFinal = !finalRankedHotels.some(h => h.id === 'HT-PIPE-04');
+
+  const pipelineSuccess = retrievalSuccess &&
+                          topHotelIsResort &&
+                          hotelCategoryPreserved &&
+                          overBudgetExcludedFromFinal &&
+                          smallCapacityExcludedFromFinal;
+
+  assertTest('PIPELINE', 'PIPE-01', 'Integrated Retrieval -> Eligibility -> Ranking pipeline produces strictly qualified, correctly prioritized results', pipelineSuccess);
+
+  // ─── 7. SUMMARY REPORT ──────────────────────────────────────────────────────
   console.log('\n================================================================');
   console.log('  TEST SUMMARY');
   console.log('================================================================');

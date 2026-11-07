@@ -3,11 +3,14 @@
  * 
  * Responsibilities:
  * 1. Understands structured travel search criteria (HotelSearchCriteria).
- * 2. Queries Supabase PostgreSQL using indexed, parameterized filters (destination, active status, category).
+ * 2. Queries Supabase PostgreSQL using indexed, parameterized filters (destination, active status).
  * 3. Does NOT hard-filter over-budget hotels in SQL — allows deterministic eligibility engine to evaluate budget.
- * 4. Distinguishes optional preferences from mandatory constraints — optional preferences never eliminate eligible hotels.
- * 5. Preserves unknown prices (starting_price = 0 or null), provenance (official_source_url, last_verified_at), and missing attributes.
- * 6. Strictly decouples candidate retrieval from mandatory eligibility evaluation (handled solely by rag-engine.ts).
+ * 4. Distinguishes optional preferences (e.g. preferred category) from mandatory constraints —
+ *    optional preferences NEVER eliminate otherwise eligible hotels.
+ * 5. Robust PostgREST filter construction with structural AST validation preventing query injection or clause breakout.
+ * 6. Offline synchronized registry fallback with strict cache freshness (TTL) and non-active record exclusion.
+ * 7. Preserves unknown prices (starting_price = 0 or null), provenance (official_source_url, last_verified_at), and missing attributes.
+ * 8. Strictly decouples candidate retrieval from mandatory eligibility evaluation (handled solely by rag-engine.ts).
  */
 
 import { createClient as createSupabaseClient, SupabaseClient } from '@supabase/supabase-js';
@@ -18,7 +21,12 @@ import {
   RetrievalMetadata,
   HotelRecord,
 } from './types';
-import { normalizeHotelRecord, getActiveHotelsRegistry, syncUploadedHotels } from './decision-engine';
+import {
+  normalizeHotelRecord,
+  getActiveHotelsRegistry,
+  syncUploadedHotels,
+  REGISTRY_CACHE_TTL_MS,
+} from './hotel-registry';
 
 /**
  * Standardized 10-item canonical database amenities dictionary
@@ -67,9 +75,60 @@ export function extractCleanDestination(destination: string): string {
   return destination
     .split(',')[0]
     .trim()
-    .replace(/['"`;\\%_(),=<>]/g, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}\s-]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+/**
+ * Builds a strictly validated PostgREST .or() filter string for multi-column search.
+ * 
+ * Protection measures against PostgREST/SQL injection and AST manipulation:
+ * 1. Strips all structural operators: parentheses, commas, dots, quotes, backslashes, colons, wildcards.
+ * 2. Only permits safe Unicode alphanumeric characters, combining marks, spaces, and hyphens.
+ * 3. Validates against a strict column allowlist (destination, location, name).
+ * 4. Fails closed (returns null) if the sanitized term is too short or if the constructed expression
+ *    does not match the strict PostgREST clause grammar.
+ */
+export function buildSafePostgrestOrFilter(
+  columns: string[],
+  rawTerm: string
+): string | null {
+  if (!rawTerm || typeof rawTerm !== 'string') return null;
+
+  const ALLOWED_COLUMNS = new Set(['destination', 'location', 'name']);
+  const validCols = columns.filter(c => ALLOWED_COLUMNS.has(c));
+  if (validCols.length === 0) return null;
+
+  // Split at comma to focus on primary geographical term and eliminate any injected commas
+  const primary = rawTerm.split(',')[0].trim();
+
+  // Strip any characters that could act as PostgREST operators, delimiters, or control characters.
+  // Strictly allow Unicode letters (\p{L}), combining marks (\p{M}), numbers (\p{N}), spaces, and hyphens.
+  const sanitized = primary
+    .replace(/[^\p{L}\p{M}\p{N}\s-]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  // Enforce token length boundary: must be between 2 and 80 chars
+  if (sanitized.length < 2 || sanitized.length > 80) {
+    return null;
+  }
+
+  // Construct individual column conditions
+  const clauses = validCols.map(col => `${col}.ilike.%${sanitized}%`);
+  const filterString = clauses.join(',');
+
+  // Structural grammar check: ensure no comma/paren/operator breakout
+  // Each clause must strictly be: <allowed_col>.ilike.%<safe_term>%
+  const clauseRegex = /^(?:destination|location|name)\.ilike\.%[\p{L}\p{M}\p{N}\s-]+%$/u;
+  const allClausesValid = clauses.every(cl => clauseRegex.test(cl));
+
+  if (!allClausesValid) {
+    return null;
+  }
+
+  return filterString;
 }
 
 /**
@@ -118,8 +177,9 @@ export function enrichRetrievedHotel(
 
 /**
  * Primary Structured SQL Retrieval Function
- * Retrieves candidate hotel records from Supabase PostgreSQL matching destination, active status,
- * and category. Preserves unknown prices and missing attributes.
+ * Retrieves candidate hotel records from Supabase PostgreSQL matching destination and active status.
+ * Preserves unknown prices and missing attributes.
+ * Category is treated as an optional preference and NOT as a hard SQL exclusion filter.
  */
 export async function retrieveHotelsFromDatabase(
   criteria: HotelSearchCriteria
@@ -142,26 +202,26 @@ export async function retrieveHotelsFromDatabase(
     executionTimeMs: 0,
   };
 
+  // Optional category preference is preserved for ranking, never hard-filtered in SQL
   if (criteria.preferredCategory && criteria.preferredCategory !== 'All') {
-    metadata.sqlFiltersApplied.category = criteria.preferredCategory;
+    metadata.sqlFiltersApplied.category = `None (Optional preference '${criteria.preferredCategory}' preserved for ranking)`;
   }
 
   // ─── 1. LIVE SUPABASE POSTGRESQL QUERY ─────────────────────────────────────────
-  if (supabase && cleanDest) {
-    try {
-      // Safe sanitized term: strip PostgREST filter injection characters
-      const sanitizedTerm = cleanDest.replace(/[%_,()]/g, ' ').trim();
+  const orFilter = buildSafePostgrestOrFilter(['destination', 'location', 'name'], criteria.destination);
 
+  if (supabase && orFilter) {
+    try {
+      // Invariant: Status filter strictly applied at SQL layer
       let query = supabase
         .from('hotels')
         .select('*')
         .eq('status', 'Active')
-        .or(`destination.ilike.%${sanitizedTerm}%,location.ilike.%${sanitizedTerm}%,name.ilike.%${sanitizedTerm}%`);
+        .or(orFilter);
 
-      // Category filter push-down (if valid structured enum)
-      if (criteria.preferredCategory && criteria.preferredCategory !== 'All') {
-        query = query.eq('category', criteria.preferredCategory);
-      }
+      // CRITICAL FIX: Optional preferred category is NOT hard-filtered in SQL.
+      // Doing so would eliminate otherwise eligible hotels (e.g. family suites, kitchen, laundry).
+      // Category is evaluated downstream during preference ranking.
 
       // Hard price filtering is INTENTIONALLY OMITTED in SQL (Constraint 5)
       // Preserves unknown prices and slightly over-budget candidates so rag-engine.ts
@@ -172,7 +232,7 @@ export async function retrieveHotelsFromDatabase(
         .limit(criteria.limit || 50);
 
       if (!dbError && dbData && dbData.length > 0) {
-        // Synchronize in-memory cache
+        // Synchronize in-memory cache with fresh active records
         syncUploadedHotels(dbData);
 
         for (const row of dbData) {
@@ -202,9 +262,18 @@ export async function retrieveHotelsFromDatabase(
   }
 
   // ─── 2. SYNCHRONIZED REGISTRY FALLBACK (OFFLINE / SYNCED DATA) ────────────────
-  const activeCatalog = getActiveHotelsRegistry();
+  // Invariant: Only fresh, active records are returned from registry.
+  // Inactive, archived, or deleted records are never presented as verified inventory.
+  const activeCatalog = getActiveHotelsRegistry({ maxAgeMs: REGISTRY_CACHE_TTL_MS });
+
+  if (!supabase) {
+    missingInformationNotes.push('Live database connection unavailable. Query served from fresh active local registry.');
+  }
+
   const matchedFromCatalog = activeCatalog.filter(h => {
+    // Hard invariant: non-active records are NEVER returned
     if (h.status && h.status !== 'Active') return false;
+
     if (cleanDest) {
       const hDest = (h.destination || '').toLowerCase();
       const hLoc = (h.location || '').toLowerCase();
@@ -214,9 +283,8 @@ export async function retrieveHotelsFromDatabase(
         return false;
       }
     }
-    if (criteria.preferredCategory && criteria.preferredCategory !== 'All') {
-      if (h.category !== criteria.preferredCategory) return false;
-    }
+
+    // Invariant: Category is NOT hard-filtered here; it is evaluated during ranking
     return true;
   });
 
