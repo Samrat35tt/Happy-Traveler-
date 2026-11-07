@@ -102,27 +102,21 @@ function enforceProductionAndStagingIsolation(url: string) {
     process.exit(1);
   }
 
-  // Check explicit staging allowlist if configured
+  // Require explicit staging project-reference allowlist in strict mode
   const allowedStagingRefs = process.env.ALLOWED_STAGING_PROJECT_REFS;
+  if (isStrictMode && !allowedStagingRefs) {
+    console.error('\n🛑 [FATAL STAGING ISOLATION ERROR]');
+    console.error('  In strict mode, an explicit ALLOWED_STAGING_PROJECT_REFS environment variable is strictly required.');
+    console.error('  Set ALLOWED_STAGING_PROJECT_REFS=<staging-project-ref> to authorize execution.');
+    process.exit(1);
+  }
+
   if (allowedStagingRefs) {
     const allowedList = allowedStagingRefs.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
     if (!allowedList.includes(projectRef.toLowerCase())) {
       console.error('\n🛑 [FATAL STAGING ALLOWLIST MISMATCH]');
       console.error(`  Target project reference "${projectRef}" is not in ALLOWED_STAGING_PROJECT_REFS (${allowedList.join(', ')}).`);
       console.error('  Failing closed to prevent unauthorized database mutation.');
-      process.exit(1);
-    }
-  } else if (isStrictMode) {
-    // In strict mode, require positive staging identification
-    const isStagingIdentified = projectRef.toLowerCase().includes('staging') ||
-                                projectRef.toLowerCase().includes('dev') ||
-                                projectRef.toLowerCase().includes('test') ||
-                                url.includes('127.0.0.1') ||
-                                url.includes('localhost');
-    if (!isStagingIdentified && !process.env.ALLOW_UNNAMED_STAGING_PROJECT) {
-      console.error('\n🛑 [FATAL STAGING VERIFICATION FAILURE]');
-      console.error(`  In strict mode, target project reference "${projectRef}" could not be positively identified as staging.`);
-      console.error('  Provide ALLOWED_STAGING_PROJECT_REFS or use a staging project reference containing "staging", "dev", or "test".');
       process.exit(1);
     }
   }
