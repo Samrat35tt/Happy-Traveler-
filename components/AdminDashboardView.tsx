@@ -37,14 +37,35 @@ export function AdminDashboardView({
   onShowToast,
 }: AdminDashboardViewProps) {
   const [dateRange, setDateRange] = useState("Last 30 Days");
-  const [stats, setStats] = useState({
-    totalUsers: 0,
-    totalHotels: 0,
-    totalQueries: 0,
-    totalSaves: 0,
-    topDestination: "Orlando, FL",
-    topDestinationQueries: 0,
-    isLoading: true,
+  const [stats, setStats] = useState(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const cached = sessionStorage.getItem("happytraveler_admin_dashboard_cache");
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (parsed && typeof parsed === "object") {
+            return {
+              totalUsers: parsed.totalUsers ?? 0,
+              totalHotels: parsed.totalHotels ?? 0,
+              totalQueries: parsed.totalQueries ?? 0,
+              totalSaves: parsed.totalSaves ?? 0,
+              topDestination: parsed.topDestination || "Orlando, FL",
+              topDestinationQueries: parsed.topDestinationQueries ?? 0,
+              isLoading: false,
+            };
+          }
+        }
+      } catch (e) {}
+    }
+    return {
+      totalUsers: 0,
+      totalHotels: 0,
+      totalQueries: 0,
+      totalSaves: 0,
+      topDestination: "Orlando, FL",
+      topDestinationQueries: 0,
+      isLoading: true,
+    };
   });
 
   useEffect(() => {
@@ -55,7 +76,7 @@ export function AdminDashboardView({
         if (res.ok) {
           const json = await res.json();
           if (json.success && json.data && isMounted) {
-            setStats({
+            const nextStats = {
               totalUsers: json.data.totalUsers ?? 0,
               totalHotels: json.data.totalHotels ?? 0,
               totalQueries: json.data.totalQueries ?? 0,
@@ -63,7 +84,11 @@ export function AdminDashboardView({
               topDestination: json.data.hotels?.[0]?.destination || "Orlando, FL",
               topDestinationQueries: json.data.totalQueries ?? 0,
               isLoading: false,
-            });
+            };
+            setStats(nextStats);
+            try {
+              sessionStorage.setItem("happytraveler_admin_dashboard_cache", JSON.stringify(nextStats));
+            } catch (e) {}
           }
         }
       } catch (e) {

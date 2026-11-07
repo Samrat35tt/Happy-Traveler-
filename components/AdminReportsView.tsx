@@ -31,13 +31,33 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
     totalSaves: number;
     hotels: any[];
     isLoading: boolean;
-  }>({
-    totalHotels: 0,
-    totalUsers: 0,
-    totalQueries: 0,
-    totalSaves: 0,
-    hotels: [],
-    isLoading: true,
+  }>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const cached = sessionStorage.getItem("happytraveler_admin_reports_cache");
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (parsed && typeof parsed === "object") {
+            return {
+              totalHotels: parsed.totalHotels || 0,
+              totalUsers: parsed.totalUsers || 0,
+              totalQueries: parsed.totalQueries || 0,
+              totalSaves: parsed.totalSaves || 0,
+              hotels: parsed.hotels || [],
+              isLoading: false,
+            };
+          }
+        }
+      } catch (e) {}
+    }
+    return {
+      totalHotels: 0,
+      totalUsers: 0,
+      totalQueries: 0,
+      totalSaves: 0,
+      hotels: [],
+      isLoading: true,
+    };
   });
 
   useEffect(() => {
@@ -48,14 +68,18 @@ export function AdminReportsView({ onShowToast }: AdminReportsViewProps) {
         if (res.ok) {
           const json = await res.json();
           if (json.success && json.data && isMounted) {
-            setReportData({
+            const nextData = {
               totalHotels: json.data.totalHotels || 0,
               totalUsers: json.data.totalUsers || 0,
               totalQueries: json.data.totalQueries || 0,
               totalSaves: json.data.totalSaves || 0,
               hotels: json.data.hotels || [],
               isLoading: false,
-            });
+            };
+            setReportData(nextData);
+            try {
+              sessionStorage.setItem("happytraveler_admin_reports_cache", JSON.stringify(nextData));
+            } catch (e) {}
           }
         }
       } catch (err) {

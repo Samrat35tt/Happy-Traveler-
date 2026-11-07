@@ -112,11 +112,39 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
 
   const [isProcessing, setIsProcessing] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
-
-  // Real data state connected to Supabase
-  const [uploadBatches, setUploadBatches] = useState<UploadBatch[]>([]);
-  const [totalHotelsCount, setTotalHotelsCount] = useState<number>(0);
+  const [uploadBatches, setUploadBatches] = useState<UploadBatch[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const cached = sessionStorage.getItem("happytraveler_admin_upload_cache");
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed.batches)) return parsed.batches;
+        }
+      } catch (e) {}
+    }
+    return [];
+  });
+  const [totalHotelsCount, setTotalHotelsCount] = useState<number>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const cached = sessionStorage.getItem("happytraveler_admin_upload_cache");
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (typeof parsed.totalHotels === "number") return parsed.totalHotels;
+        }
+      } catch (e) {}
+    }
+    return 0;
+  });
+  const [isLoading, setIsLoading] = useState(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const cached = sessionStorage.getItem("happytraveler_admin_upload_cache");
+        if (cached) return false;
+      } catch (e) {}
+    }
+    return true;
+  });
 
   // Batch Details Inspection Modal
   const [selectedBatch, setSelectedBatch] = useState<UploadBatch | null>(null);
@@ -139,10 +167,13 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
       if (res.ok) {
         const json = await res.json();
         if (json.success && json.data) {
-          setTotalHotelsCount(json.data.totalHotels || 0);
-          if (Array.isArray(json.data.uploadBatches)) {
-            setUploadBatches(json.data.uploadBatches);
-          }
+          const total = json.data.totalHotels || 0;
+          const batches = Array.isArray(json.data.uploadBatches) ? json.data.uploadBatches : [];
+          setTotalHotelsCount(total);
+          setUploadBatches(batches);
+          try {
+            sessionStorage.setItem("happytraveler_admin_upload_cache", JSON.stringify({ totalHotels: total, batches }));
+          } catch (e) {}
         }
       }
     } catch (err) {

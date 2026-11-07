@@ -52,10 +52,29 @@ import { parseFullCsv } from "@/lib/engine/csv-parser";
 // In-memory fallback for upload batches when database is offline or in local dev
 let inMemoryBatches: any[] = [];
 
+// High-performance in-memory cache for ultra-fast admin portal tab switching
+let cachedAdminPayload: any = null;
+let lastCacheTime = 0;
+const ADMIN_CACHE_TTL_MS = 20000; // 20 seconds TTL
+
+function invalidateAdminCache() {
+  cachedAdminPayload = null;
+  lastCacheTime = 0;
+}
+
 export async function GET(req: NextRequest) {
   try {
     if (!checkAdminAuth(req)) {
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+    }
+
+    const now = Date.now();
+    if (cachedAdminPayload && now - lastCacheTime < ADMIN_CACHE_TTL_MS) {
+      return NextResponse.json(cachedAdminPayload, {
+        headers: {
+          "Cache-Control": "private, max-age=15, stale-while-revalidate=30",
+        },
+      });
     }
 
     const supabase = createAdminClient();
@@ -103,7 +122,7 @@ export async function GET(req: NextRequest) {
       syncUploadedHotels(hotels);
     }
 
-    return NextResponse.json({
+    const payload = {
       success: true,
       data: {
         totalHotels: hotels.length,
@@ -114,6 +133,15 @@ export async function GET(req: NextRequest) {
         users,
         uploadBatches,
         recentQueries,
+      },
+    };
+
+    cachedAdminPayload = payload;
+    lastCacheTime = Date.now();
+
+    return NextResponse.json(payload, {
+      headers: {
+        "Cache-Control": "private, max-age=15, stale-while-revalidate=30",
       },
     });
   } catch (err: any) {
@@ -134,6 +162,7 @@ export async function POST(req: NextRequest) {
     const isPlaceholder = !process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL.includes("placeholder-project");
     const body = await req.json();
     const { action } = body;
+    invalidateAdminCache();
 
     if (action === "upload_csv") {
       const { fileName, csvContent } = body;

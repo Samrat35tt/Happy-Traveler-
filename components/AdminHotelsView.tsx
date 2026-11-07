@@ -67,8 +67,27 @@ export function AdminHotelsView({
 
   const [selectedRows, setSelectedRows] = useState<string[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
-  const [hotelsList, setHotelsList] = useState<AdminHotelListing[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [hotelsList, setHotelsList] = useState<AdminHotelListing[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const cached = sessionStorage.getItem("happytraveler_admin_hotels_cache");
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch (e) {}
+    }
+    return [];
+  });
+  const [isLoading, setIsLoading] = useState(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const cached = sessionStorage.getItem("happytraveler_admin_hotels_cache");
+        if (cached && JSON.parse(cached)?.length > 0) return false;
+      } catch (e) {}
+    }
+    return true;
+  });
 
   // Modals state
   const [selectedHotelForView, setSelectedHotelForView] = useState<any | null>(null);
@@ -115,6 +134,9 @@ export function AdminHotelsView({
             raw: h,
           }));
           setHotelsList(mapped);
+          try {
+            sessionStorage.setItem("happytraveler_admin_hotels_cache", JSON.stringify(mapped));
+          } catch (e) {}
         }
       }
     } catch (e) {
