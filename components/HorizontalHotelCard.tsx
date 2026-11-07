@@ -109,8 +109,8 @@ export function HorizontalHotelCard({
           </div>
         )}
         {hotel.isSynthetic && (
-          <span className="absolute top-3 left-3 bg-amber-500/95 text-white font-semibold text-[10.5px] px-2.5 py-0.5 rounded-full shadow-md tracking-wide">
-            Sample Test Data
+          <span className="absolute top-3 left-3 bg-amber-600/95 text-white font-semibold text-[10px] px-2.5 py-0.5 rounded-full shadow-md tracking-wide">
+            NOT VERIFIED — SYNTHETIC TEST DATA
           </span>
         )}
         <button
@@ -182,8 +182,12 @@ export function HorizontalHotelCard({
 
           {/* Source Transparency: Information source, last-verified date, and verification status */}
           <div className="flex items-center gap-2 mt-2 pt-2 border-t border-gray-100 text-[10.5px] text-gray-500">
-            <span className="inline-flex items-center gap-1 text-[#0c8756] font-medium bg-[#edf7f0] px-2 py-0.5 rounded-md shrink-0">
-              <ShieldCheck className="w-3 h-3 text-[#0c8756]" />
+            <span className={`inline-flex items-center gap-1 font-medium px-2 py-0.5 rounded-md shrink-0 ${
+              hotel.isSynthetic
+                ? "bg-amber-50 text-amber-800 border border-amber-200"
+                : "text-[#0c8756] bg-[#edf7f0]"
+            }`}>
+              <ShieldCheck className={`w-3 h-3 ${hotel.isSynthetic ? "text-amber-600" : "text-[#0c8756]"}`} />
               <span>{validated.verificationStatus}</span>
             </span>
             <span className="truncate" title={`Source: ${validated.source}`}>

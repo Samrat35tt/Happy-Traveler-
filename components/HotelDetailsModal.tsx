@@ -53,8 +53,8 @@ export function HotelDetailsModal({ hotel, onClose }: HotelDetailsModalProps) {
               {hotel.matchLabel}
             </span>
             {hotel.isSynthetic && (
-              <span className="bg-amber-500 text-white font-semibold text-xs px-3 py-1 rounded-full shadow-sm tracking-wide">
-                Sample Test Data
+              <span className="bg-amber-600 text-white font-semibold text-xs px-3 py-1 rounded-full shadow-sm tracking-wide">
+                NOT VERIFIED — SYNTHETIC TEST DATA
               </span>
             )}
           </div>
@@ -87,14 +87,18 @@ export function HotelDetailsModal({ hotel, onClose }: HotelDetailsModalProps) {
           </div>
 
           {/* Source Transparency Badge */}
-          <div className="mt-4 flex flex-col gap-1.5 bg-[#edf7f0] border border-emerald-100 text-[#0c8756] px-3.5 py-2.5 rounded-xl text-xs font-medium">
+          <div className={`mt-4 flex flex-col gap-1.5 px-3.5 py-2.5 rounded-xl text-xs font-medium ${
+            hotel.isSynthetic
+              ? "bg-amber-50 border border-amber-200 text-amber-900"
+              : "bg-[#edf7f0] border border-emerald-100 text-[#0c8756]"
+          }`}>
             <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <ShieldCheck className={`w-4 h-4 shrink-0 ${hotel.isSynthetic ? "text-amber-600" : "text-[#0c8756]"}`} />
               <span className="font-semibold">
                 Status: {validated.verificationStatus}
               </span>
             </div>
-            <div className="text-[11.5px] text-[#0c8756]/90 pl-6 space-y-0.5">
+            <div className={`text-[11.5px] pl-6 space-y-0.5 ${hotel.isSynthetic ? "text-amber-800" : "text-[#0c8756]/90"}`}>
               <div>Source: {validated.source}</div>
               <div>Last Verified Date: {validated.lastVerifiedAt}</div>
             </div>

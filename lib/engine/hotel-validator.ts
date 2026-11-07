@@ -127,7 +127,8 @@ export function validateHotelCardData(hotel: any): ValidatedHotelDisplay {
   let imageUrl: string | null = null;
   let hasOwnImage = false;
   const rawImage = String(hotel.image_url || hotel.imageUrl || hotel.image || "").trim();
-  if (rawImage) {
+  const isGenericStockPhoto = rawImage.includes("1582719478250");
+  if (rawImage && !hotel.isSynthetic && !isGenericStockPhoto) {
     const isReused = FORBIDDEN_REUSED_IMAGE_SUBSTRINGS.some(sub => rawImage.toLowerCase().includes(sub.toLowerCase()));
     if (!isReused) {
       imageUrl = rawImage;
@@ -135,6 +136,9 @@ export function validateHotelCardData(hotel: any): ValidatedHotelDisplay {
     } else {
       errors.push("Reused image detected; suppressed to ensure genuine hotel verification.");
     }
+  } else if (hotel.isSynthetic || isGenericStockPhoto) {
+    imageUrl = null;
+    hasOwnImage = false;
   }
 
   // Ratings: Never generate default ratings such as 4.7
@@ -176,16 +180,6 @@ export function validateHotelCardData(hotel: any): ValidatedHotelDisplay {
     }
   }
 
-  // Amenities: Never assume a hotel has a pool, kitchen, laundry, or shuttle
-  let amenities: string[] = [];
-  const rawAmenities = hotel.amenities || hotel.amenitiesList;
-  if (Array.isArray(rawAmenities)) {
-    amenities = rawAmenities
-      .map((a: any) => (typeof a === "string" ? a : a?.label ? String(a.label) : ""))
-      .map(s => s.trim())
-      .filter(Boolean);
-  }
-
   // Facilities
   const roomSetup = hotel.room_setup || hotel.roomSetup || null;
   const kitchenType = hotel.kitchen_type || hotel.kitchenType || null;
@@ -194,10 +188,31 @@ export function validateHotelCardData(hotel: any): ValidatedHotelDisplay {
   const airportTransportation = hotel.airport_transportation || hotel.airportTransportation || null;
   const poolFeatures = hotel.pool_features || hotel.poolFeatures || null;
 
+  // Amenities: Never assume a hotel has a pool, kitchen, laundry, or shuttle
+  let amenities: string[] = [];
+  const rawAmenities = hotel.amenities || hotel.amenitiesList;
+  if (Array.isArray(rawAmenities)) {
+    amenities = rawAmenities
+      .map((a: any) => (typeof a === "string" ? a : a?.label ? String(a.label) : ""))
+      .map(s => s.trim())
+      .filter(Boolean)
+      .map(item => {
+        if (/theme park shuttle/i.test(item) && shuttleTransportation && /local attraction/i.test(shuttleTransportation)) {
+          return "Local Attraction Shuttle";
+        }
+        return item;
+      });
+  }
+
   // Source transparency
-  const source = hotel.official_source_url || hotel.officialSourceUrl || hotel.verifiedSource || (hotel.isSynthetic ? "Synthetic Test Catalog" : "Database record");
+  const isSynthetic = Boolean(hotel.isSynthetic);
+  const source = isSynthetic
+    ? "NOT VERIFIED — SYNTHETIC TEST DATA"
+    : (hotel.official_source_url || hotel.officialSourceUrl || hotel.verifiedSource || "Database record");
   const lastVerifiedAt = hotel.last_verified_at || hotel.lastVerifiedAt || hotel.verifiedDate || NOT_AVAILABLE_TEXT;
-  const verificationStatus = hotel.status === "Active" || hotel.verificationStatus === "Verified" ? "Verified" : (hotel.status || hotel.verificationStatus || "Verified");
+  const verificationStatus = isSynthetic
+    ? "NOT VERIFIED — SYNTHETIC TEST DATA"
+    : (hotel.status === "Active" || hotel.verificationStatus === "Verified" ? "Verified" : (hotel.status || hotel.verificationStatus || "Verified"));
 
   return {
     isValid: errors.length === 0 && Boolean(id && name),

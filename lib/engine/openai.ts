@@ -381,10 +381,14 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   // 3. Infant Care vs Crib vs Babysitting Requirements
   // CRITICAL RULE 2: A crib or Pack 'n Play must not be interpreted as infant care!
   // CRITICAL RULE 3: Babysitting and supervised infant care must be separately represented!
-  const requiresCrib = /crib|pack\s*['’n\s-]*play|pack-and-play|pack\s*and\s*play|portable\s*crib|bassinet/i.test(lower);
+  const requiresCrib = /crib|wooden\s*crib|full[- ]size\s*crib|bassinet/i.test(lower) || (/pack\s*['’n\s-]*play|pack-and-play/i.test(lower) && !lower.includes('only pack-and-play'));
+  const requiresPackAndPlay = /pack\s*['’n\s-]*play|pack-and-play|pack\s*and\s*play|playpen|portable\s*playard/i.test(lower);
   const requiresBabysitting = /babysitt|babysit|বেবিসিটিং/i.test(lower);
-  const requiresInfantCare = /infant\s*care|supervised\s*infant|nursery|daycare|creche|crèche|শিশু\s*যত্ন/i.test(lower) ||
-    (!requiresCrib && !requiresBabysitting && (
+  const requiresSupervisedInfantCare = /supervised\s*infant|infant\s*care\s*center|nursery|daycare|cr[eè]che/i.test(lower);
+  const requiresBottleWarming = /bottle\s*warm|warm(?:ing)?\s*bottles/i.test(lower);
+  const requiresBabyFoodPrep = /baby\s*food\s*prep|baby\s*food|puree|baby\s*puree/i.test(lower);
+  const requiresInfantCare = requiresSupervisedInfantCare || /infant\s*care|শিশু\s*যত্ন/i.test(lower) ||
+    (!requiresCrib && !requiresPackAndPlay && !requiresBabysitting && (
       detectedAges.some(a => a <= 2) ||
       /baby|infant|নবজাতক|কোলের\s*বাচ্চা/i.test(lower)
     ));
@@ -394,8 +398,12 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   // CRITICAL RULE 4: Elevator access must not imply step-free public access!
   // CRITICAL RULE 5: Step-free public access must not imply an accessible family room!
   const requiresElevator = /elevator|lift\s*access|lift\b/i.test(lower);
-  const requiresStepFreeAccess = /step-free|step\s*free|wheelchair\s*accessible\s*public|no\s*steps|ramp\s*access/i.test(lower);
-  const requiresAccessibleRoom = /accessible\s*(?:family\s*)?room|accessible\s*suite|roll-in\s*shower|wheelchair\s*accessible\s*room|ada\s*room/i.test(lower);
+  const requiresElevatorAccess = requiresElevator;
+  const requiresStepFreeAccess = /step-free|step\s*free|level\s*entry|flat\s*entry|no\s*steps|ramp\s*access/i.test(lower);
+  const requiresStepFreeAreas = requiresStepFreeAccess;
+  const requiresAccessibleRoom = /accessible\s*(?:family\s*)?room|accessible\s*suite|wheelchair\s*accessible\s*room|ada\s*room/i.test(lower);
+  const requiresAccessibleBathroom = /accessible\s*bath|roll-in\s*shower|roll\s*in\s*shower|ada\s*tub|grab\s*bars|accessible\s*sink/i.test(lower);
+  const requiresWheelchairRoutes = /wheelchair[- ]accessible\s*routes?|accessible\s*paths?|wheelchair\s*pathways?|accessible\s*routes?/i.test(lower);
 
   // 4a. Guest Count & Room Capacity Detection
   const WORD_TO_NUM: Record<string, number> = {
@@ -484,12 +492,19 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
 
   // 4c. Kitchen Classification Requirements
   const requiresFullKitchenOnly = /full\s*kitchen\s*only|strictly\s*full\s*kitchen/i.test(lower);
-  const requiresKitchenetteOrFull = /kitchenette|kitchen\s*or\s*kitchenette|full\s*kitchen|kitchen|cook|microwave|stove|রান্নাঘর/i.test(lower);
+  const requiresFullKitchen = requiresFullKitchenOnly || /full\s*kitchen|fully\s*equipped\s*kitchen|full-size\s*refrigerator/i.test(lower);
+  const requiresKitchenette = /kitchenette/i.test(lower);
+  const requiresMiniFridgeOnly = /mini[- ]fridge(?:\s*only)?|small\s*fridge(?:\s*only)?/i.test(lower);
+  const requiresMicrowaveOnly = /microwave(?:\s*only)?/i.test(lower);
+  const requiresKitchenetteOrFull = requiresKitchenette || requiresFullKitchen || /cook|stove|kitchen|রান্নাঘর/i.test(lower);
   const requiresKitchen = requiresKitchenetteOrFull || requiresFullKitchenOnly;
 
   // 4d. Laundry Classification Requirements
-  const requiresInSuiteLaundry = /in-suite\s*(?:laundry|washer|dryer)|in-room\s*(?:laundry|washer|dryer)|private\s*washer/i.test(lower);
-  const requiresLaundry = requiresInSuiteLaundry || /laundry(?:\s*facilities)?|washer|dryer|washing\s*machine|লন্ড্রি/i.test(lower);
+  const requiresInSuiteWasherDryer = /in-suite\s*(?:laundry|washer|dryer)|in-room\s*(?:laundry|washer|dryer)|private\s*washer/i.test(lower);
+  const requiresInSuiteLaundry = requiresInSuiteWasherDryer;
+  const requiresSharedGuestLaundry = /shared\s*(?:guest\s*)?laundry|communal\s*laundry|laundromat|coin[- ]operated\s*laundry/i.test(lower);
+  const requiresLaundryService = /laundry\s*service|valet\s*laundry|dry\s*cleaning|send-out\s*laundry/i.test(lower);
+  const requiresLaundry = requiresInSuiteLaundry || requiresSharedGuestLaundry || requiresLaundryService || /guest\s*laundry|laundry(?:\s*facilities)?|washer|dryer|washing\s*machine|লন্ড্রি/i.test(lower);
 
   // 4e. Teens & Theme Park Shuttles
   const hasTeens = detectedAges.some(a => a >= 13 && a <= 17) || /teen|teenager|older\s*kids|কিশোর/i.test(lower);
@@ -543,18 +558,31 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   const mandatoryRequirements: string[] = [];
   if (minRoomCapacity && minRoomCapacity > 0) mandatoryRequirements.push('occupancy');
   if (requiresCrib) mandatoryRequirements.push('crib');
+  if (requiresPackAndPlay) mandatoryRequirements.push('pack_and_play');
+  if (requiresBottleWarming) mandatoryRequirements.push('bottle_warming');
+  if (requiresBabyFoodPrep) mandatoryRequirements.push('baby_food_prep');
   if (requiresInfantCareOrBabysitting) mandatoryRequirements.push('infant_care_or_babysitting');
   else {
-    if (requiresInfantCare) mandatoryRequirements.push('infant_care');
+    if (requiresSupervisedInfantCare || requiresInfantCare) mandatoryRequirements.push('infant_care');
     if (requiresBabysitting) mandatoryRequirements.push('babysitting');
   }
-  if (requiresElevator) mandatoryRequirements.push('elevator');
-  if (requiresStepFreeAccess) mandatoryRequirements.push('step_free');
+  if (requiresElevatorAccess || requiresElevator) mandatoryRequirements.push('elevator');
+  if (requiresStepFreeAreas || requiresStepFreeAccess) mandatoryRequirements.push('step_free');
   if (requiresAccessibleRoom) mandatoryRequirements.push('accessible_room');
-  if (requiresFullKitchenOnly) mandatoryRequirements.push('full_kitchen');
+  if (requiresAccessibleBathroom) mandatoryRequirements.push('accessible_bathroom');
+  if (requiresWheelchairRoutes) mandatoryRequirements.push('wheelchair_routes');
+
+  if (requiresFullKitchenOnly || requiresFullKitchen) mandatoryRequirements.push('full_kitchen');
+  else if (requiresKitchenette) mandatoryRequirements.push('kitchenette');
+  else if (requiresMiniFridgeOnly) mandatoryRequirements.push('mini_fridge');
+  else if (requiresMicrowaveOnly) mandatoryRequirements.push('microwave');
   else if (requiresKitchen) mandatoryRequirements.push('kitchen');
-  if (requiresInSuiteLaundry) mandatoryRequirements.push('in_suite_laundry');
+
+  if (requiresInSuiteWasherDryer || requiresInSuiteLaundry) mandatoryRequirements.push('in_suite_laundry');
+  else if (requiresSharedGuestLaundry) mandatoryRequirements.push('shared_laundry');
+  else if (requiresLaundryService) mandatoryRequirements.push('laundry_service');
   else if (requiresLaundry) mandatoryRequirements.push('laundry');
+
   if (requiresGuaranteedConnectingRooms) mandatoryRequirements.push('guaranteed_connecting_rooms');
   if (requiresCarSeat) mandatoryRequirements.push('car_seat');
   if (requiresAllergyDining) mandatoryRequirements.push('allergy_dining');
@@ -577,9 +605,17 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     requiresBabysitting,
     requiresInfantCareOrBabysitting,
     requiresCrib,
+    requiresPackAndPlay,
+    requiresSupervisedInfantCare,
+    requiresBottleWarming,
+    requiresBabyFoodPrep,
     requiresElevator,
+    requiresElevatorAccess,
     requiresStepFreeAccess,
+    requiresStepFreeAreas,
     requiresAccessibleRoom,
+    requiresAccessibleBathroom,
+    requiresWheelchairRoutes,
     mandatoryRequirements,
     requiresConnectingRooms,
     requiresGuaranteedConnectingRooms,
@@ -589,8 +625,15 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     requiresKitchen,
     requiresKitchenetteOrFull,
     requiresFullKitchenOnly,
+    requiresFullKitchen,
+    requiresKitchenette,
+    requiresMiniFridgeOnly,
+    requiresMicrowaveOnly,
     requiresLaundry,
     requiresInSuiteLaundry,
+    requiresInSuiteWasherDryer,
+    requiresSharedGuestLaundry,
+    requiresLaundryService,
     hasTeens,
     requiresKidsClub: /kids\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities)|কিডস\s*ক্লাব/i.test(lower),
     requiresShuttle,

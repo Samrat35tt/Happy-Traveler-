@@ -91,14 +91,31 @@ function mapApiHotelsToHorizontal(hotels: any[]): HorizontalCardHotel[] {
       matchLabel = "Meets most needs";
     }
 
+    const isSynthetic = Boolean(hotel.isSynthetic);
+
     // Amenities: Never assume a hotel has a pool, kitchen, laundry, or shuttle
+    const rawShuttle = hotel.shuttle_transportation || "";
+    const isLocalShuttle = /local attraction/i.test(rawShuttle);
     const amenitiesList = Array.isArray(hotel.amenities) && hotel.amenities.length > 0
-      ? hotel.amenities.slice(0, 3).map((a: string) => ({ label: String(a).trim() }))
+      ? hotel.amenities.slice(0, 3).map((a: string) => {
+          const str = String(a).trim();
+          if (/theme park shuttle/i.test(str) && isLocalShuttle) {
+            return { label: "Local Attraction Shuttle" };
+          }
+          return { label: str };
+        })
       : [];
 
     // Image: Confirm image belongs to this hotel; never reuse another hotel's photo (e.g. loews.jpg)
+    // Generic stock photo (1582719478250) or synthetic hotel records must not display generic stock images as hotel-specific photos
     let cleanImageUrl = "";
-    if (typeof hotel.image_url === "string" && hotel.image_url.trim().length > 0 && !hotel.image_url.includes("loews.jpg")) {
+    if (
+      typeof hotel.image_url === "string" &&
+      hotel.image_url.trim().length > 0 &&
+      !hotel.image_url.includes("loews.jpg") &&
+      !isSynthetic &&
+      !hotel.image_url.includes("1582719478250")
+    ) {
       cleanImageUrl = hotel.image_url.trim();
     }
 
@@ -106,9 +123,13 @@ function mapApiHotelsToHorizontal(hotels: any[]): HorizontalCardHotel[] {
     const proximityClaim = hotel.proximity || hotel.distance || undefined;
 
     // Source transparency: information source, last-verified date, and verification status
-    const verifiedSource = hotel.official_source_url || (hotel.isSynthetic ? "Synthetic Test Catalog" : "Database record");
+    const verifiedSource = isSynthetic
+      ? "NOT VERIFIED — SYNTHETIC TEST DATA"
+      : (hotel.official_source_url || "Database record");
     const verifiedDate = hotel.last_verified_at || "Not available in our database.";
-    const verificationStatus = hotel.status === 'Active' ? "Verified" : (hotel.status || "Verified");
+    const verificationStatus = isSynthetic
+      ? "NOT VERIFIED — SYNTHETIC TEST DATA"
+      : (hotel.status === 'Active' ? "Verified" : (hotel.status || "Verified"));
 
     return {
       id: hotel.id,

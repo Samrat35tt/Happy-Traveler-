@@ -365,10 +365,26 @@ export function classifyInfantFacilities(hotel: HotelRecord): Record<InfantFacil
 
   // 4. Supervised infant care
   let supervisedInfantCareResult: AttributeEvaluationResult<string>;
-  const hasSupervisedMention = /\b(supervised\s*infant\s*care|infant\s*care\s*center|nursery|daycare\s*for\s*infants|licensed\s*daycare|cr[eè]che)\b/i.test(combined) ||
-    (/\b(infant\s*care|infant)\b/i.test(rawInfantCare) && !/not\s+available|none|no\b/i.test(rawInfantCare) && !isInfantCareUnverified);
+  const hasNegativeSupervised =
+    /not\s+available|none|unavailable|no\s+supervised|no\s+infant|no\s+nursery|no\s+daycare|no\b/i.test(rawInfantCare) ||
+    /no\s+(?:supervised\s*infant\s*care|infant\s*care|nursery|daycare|cr[eè]che)/i.test(combined);
 
-  if (hasSupervisedMention && !isInfantCareUnverified) {
+  const hasSupervisedMention = !hasNegativeSupervised && (
+    /\b(supervised\s*infant\s*care|infant\s*care\s*center|daycare\s*for\s*infants|licensed\s*daycare|cr[eè]che)\b/i.test(combined) ||
+    (/\b(nursery|infant\s*care|infant|available|yes|provided)\b/i.test(rawInfantCare) && !isInfantCareUnverified)
+  );
+
+  if (hasNegativeSupervised) {
+    supervisedInfantCareResult = {
+      value: 'Supervised infant care',
+      status: 'FAIL',
+      isRequestOnly: false,
+      isUnverified: false,
+      notes: 'Supervised infant care not offered at property.',
+      source,
+      lastVerifiedAt,
+    };
+  } else if (hasSupervisedMention && !isInfantCareUnverified) {
     const reqOnly = isRequestOnly(rawInfantCare) || isRequestOnly(rawBabyGear);
     supervisedInfantCareResult = {
       value: reqOnly ? 'Supervised infant care (request-only)' : 'Supervised infant care',
@@ -376,16 +392,6 @@ export function classifyInfantFacilities(hotel: HotelRecord): Record<InfantFacil
       isRequestOnly: reqOnly,
       isUnverified: false,
       notes: `${reqOnly ? 'Supervised infant care (request-only)' : 'Supervised infant care'} verified.`,
-      source,
-      lastVerifiedAt,
-    };
-  } else if (/not\s+available|none|unavailable|no\b/i.test(rawInfantCare)) {
-    supervisedInfantCareResult = {
-      value: 'Supervised infant care',
-      status: 'FAIL',
-      isRequestOnly: false,
-      isUnverified: false,
-      notes: 'Supervised infant care not offered at property.',
       source,
       lastVerifiedAt,
     };
@@ -579,7 +585,8 @@ export function classifyAccessibilityFeatures(hotel: HotelRecord): Record<Access
   // CRITICAL: An elevator does NOT mean step-free access!
   let stepFreeResult: AttributeEvaluationResult<string>;
   const hasStepFreeMention = /\b(step[- ]free\s*(?:public\s*areas?|access|entrance)?|flat\s*entry|level\s*entry|no\s*steps\s*(?:to|in)\s*public)\b/i.test(lowerAcc);
-  if (hasStepFreeMention) {
+  const isStepFreeUnverified = /step[- ]free[^\.]*unverified|unverified[^\.]*step[- ]free|step[- ]free[^\.]*not\s+yet\s+verified|step[- ]free[^\.]*not\s+verified/i.test(lowerAcc);
+  if (hasStepFreeMention && !isStepFreeUnverified) {
     const reqOnly = isRequestOnly(rawAcc);
     stepFreeResult = {
       value: reqOnly ? 'Step-free public areas (request-only)' : 'Step-free public areas',
@@ -850,13 +857,18 @@ export function evaluateMandatoryRequirements(
   const requirementsConflict: string[] = [];
 
   // 1. Capacity Evaluation
-  // Validate room capacity against total number of guests, including children and infants where applicable.
+  // Store and validate maximum occupancy for each room type.
+  // Do not infer capacity from bedroom count or room category.
   let capacityStatus: RequirementStatus = 'PASS';
   let capacityNotes = 'Capacity requirement met or not constrained.';
-  const documentedCapacity = parseCapacity(hotel.room_setup);
+  const roomCapacities = parseRoomCapacities(hotel.room_setup);
+  const documentedCapacity = roomCapacities.maxOccupancy ?? parseCapacity(hotel.room_setup);
+  const source = hotel.official_source_url || hotel.additional_source_url;
+  const lastVerifiedAt = hotel.last_verified_at;
 
   const requiredCapacity = intent.minRoomCapacity || (intent.hasMandatoryCapacity ? intent.totalGuests : null);
   const hasMandatoryCapacity = Boolean(intent.hasMandatoryCapacity && requiredCapacity && requiredCapacity > 0);
+  let roomCapacityEvaluation: RoomCapacityEvaluation | undefined;
 
   if (hasMandatoryCapacity && requiredCapacity && requiredCapacity > 0) {
     const isConflict = detectFieldConflict(hotel.room_setup, [hotel.best_for], hotel.must_confirm_checklist || []);
@@ -866,7 +878,7 @@ export function evaluateMandatoryRequirements(
       requirementsConflict.push(`Room Capacity (Database sources disagree on capacity)`);
     } else if (documentedCapacity === null) {
       capacityStatus = 'UNKNOWN';
-      capacityNotes = `Documented room capacity is not specified in verified database record for ${hotel.name}.`;
+      capacityNotes = `Documented room capacity is not specified in verified database record for ${hotel.name}. Capacity is not inferred from bedroom count or category.`;
       requirementsUnknown.push(`Room Capacity (Requires ${requiredCapacity} guests, documented capacity is unknown)`);
     } else if (documentedCapacity < requiredCapacity) {
       capacityStatus = 'FAIL';
@@ -875,25 +887,41 @@ export function evaluateMandatoryRequirements(
     } else {
       capacityStatus = 'PASS';
       capacityNotes = `Documented capacity of ${documentedCapacity} guests accommodates your party of ${requiredCapacity}.`;
-      requirementsMet.push(`Room Capacity (Documented: ${documentedCapacity} guests)`);
+      if (isSynthetic && hotel.room_setup) {
+        requirementsMet.push(`Room Setup: ${hotel.room_setup}`);
+      } else {
+        requirementsMet.push(`Room Capacity (Documented: ${documentedCapacity} guests)`);
+      }
     }
+
+    roomCapacityEvaluation = {
+      status: capacityStatus,
+      documentedCapacity,
+      maxOccupancy: documentedCapacity,
+      roomType: roomCapacities.roomTypes.length > 0 ? roomCapacities.roomTypes.map(r => `${r.roomType}: max ${r.capacity}`).join('; ') : undefined,
+      notes: capacityNotes,
+      source,
+      lastVerifiedAt,
+    };
   }
 
   // 2. Kitchen Classification Evaluation
+  // Distinctions: Full kitchen, Kitchenette, Mini-fridge only, Microwave only, No kitchen, Unknown
   let kitchenStatus: RequirementStatus = 'PASS';
   let kitchenNotes = 'Kitchen requirement met or not constrained.';
   const classifiedKitchen = classifyKitchen(hotel.kitchen_type);
   const isKitchenConflict = detectFieldConflict(hotel.kitchen_type, [], hotel.must_confirm_checklist || []);
+  const isKitchenReqOnly = isRequestOnly(hotel.kitchen_type);
 
-  if (intent.requiresFullKitchenOnly) {
+  if (intent.requiresFullKitchenOnly || intent.requiresFullKitchen) {
     if (isKitchenConflict) {
       kitchenStatus = 'CONFLICT';
       kitchenNotes = `Database sources disagree regarding full kitchen facilities at ${hotel.name}.`;
       requirementsConflict.push(`Full Kitchen (Database sources disagree)`);
     } else if (classifiedKitchen === 'Full Kitchen') {
       kitchenStatus = 'PASS';
-      kitchenNotes = `Full kitchen explicitly verified: ${hotel.kitchen_type || 'Full kitchen'}.`;
-      requirementsMet.push(`Kitchen (Full Kitchen: ${hotel.kitchen_type || 'Verified'})`);
+      kitchenNotes = `Full kitchen explicitly verified: ${hotel.kitchen_type || 'Full kitchen'}${isKitchenReqOnly ? ' (request-only)' : ''}.`;
+      requirementsMet.push(`Kitchen (Full Kitchen: ${hotel.kitchen_type || 'Verified'}${isKitchenReqOnly ? ' request-only' : ''})`);
     } else if (classifiedKitchen === 'Unknown') {
       kitchenStatus = 'UNKNOWN';
       kitchenNotes = `Kitchen facilities are unverified or unknown in database.`;
@@ -903,6 +931,60 @@ export function evaluateMandatoryRequirements(
       kitchenNotes = `Hotel offers ${classifiedKitchen}, which does not meet your requirement for a Full Kitchen.`;
       requirementsNotMet.push(`Full Kitchen (Property has ${classifiedKitchen})`);
     }
+  } else if (intent.requiresKitchenette) {
+    if (isKitchenConflict) {
+      kitchenStatus = 'CONFLICT';
+      kitchenNotes = `Database sources disagree regarding kitchenette facilities at ${hotel.name}.`;
+      requirementsConflict.push(`Kitchenette (Database sources disagree)`);
+    } else if (classifiedKitchen === 'Kitchenette' || classifiedKitchen === 'Full Kitchen') {
+      kitchenStatus = 'PASS';
+      kitchenNotes = `${classifiedKitchen} explicitly verified in database record: ${hotel.kitchen_type || classifiedKitchen}${isKitchenReqOnly ? ' (request-only)' : ''}.`;
+      requirementsMet.push(`Kitchenette (${classifiedKitchen}${isKitchenReqOnly ? ' request-only' : ''})`);
+    } else if (classifiedKitchen === 'Unknown') {
+      kitchenStatus = 'UNKNOWN';
+      kitchenNotes = `Kitchenette facilities are unverified or unknown in database.`;
+      requirementsUnknown.push(`Kitchenette (Status is unknown/unverified)`);
+    } else {
+      kitchenStatus = 'FAIL';
+      kitchenNotes = `Hotel offers ${classifiedKitchen}, which does not meet your requirement for a Kitchenette.`;
+      requirementsNotMet.push(`Kitchenette (Property has ${classifiedKitchen})`);
+    }
+  } else if (intent.requiresMiniFridgeOnly) {
+    if (isKitchenConflict) {
+      kitchenStatus = 'CONFLICT';
+      kitchenNotes = `Database sources disagree regarding mini-fridge facilities at ${hotel.name}.`;
+      requirementsConflict.push(`Mini-fridge (Database sources disagree)`);
+    } else if (classifiedKitchen === 'Mini-fridge Only' || classifiedKitchen === 'Kitchenette' || classifiedKitchen === 'Full Kitchen') {
+      kitchenStatus = 'PASS';
+      kitchenNotes = `Mini-fridge verified in database: ${hotel.kitchen_type || classifiedKitchen}.`;
+      requirementsMet.push(`Mini-fridge (${classifiedKitchen})`);
+    } else if (classifiedKitchen === 'Unknown') {
+      kitchenStatus = 'UNKNOWN';
+      kitchenNotes = `Mini-fridge availability is unknown in database.`;
+      requirementsUnknown.push(`Mini-fridge (Status is unknown/unverified)`);
+    } else {
+      kitchenStatus = 'FAIL';
+      kitchenNotes = `Hotel offers ${classifiedKitchen}, which does not provide mini-fridge facilities.`;
+      requirementsNotMet.push(`Mini-fridge (Property has ${classifiedKitchen})`);
+    }
+  } else if (intent.requiresMicrowaveOnly) {
+    if (isKitchenConflict) {
+      kitchenStatus = 'CONFLICT';
+      kitchenNotes = `Database sources disagree regarding microwave facilities at ${hotel.name}.`;
+      requirementsConflict.push(`Microwave (Database sources disagree)`);
+    } else if (classifiedKitchen === 'Microwave Only' || classifiedKitchen === 'Kitchenette' || classifiedKitchen === 'Full Kitchen') {
+      kitchenStatus = 'PASS';
+      kitchenNotes = `Microwave verified in database: ${hotel.kitchen_type || classifiedKitchen}.`;
+      requirementsMet.push(`Microwave (${classifiedKitchen})`);
+    } else if (classifiedKitchen === 'Unknown') {
+      kitchenStatus = 'UNKNOWN';
+      kitchenNotes = `Microwave availability is unknown in database.`;
+      requirementsUnknown.push(`Microwave (Status is unknown/unverified)`);
+    } else {
+      kitchenStatus = 'FAIL';
+      kitchenNotes = `Hotel offers ${classifiedKitchen}, which does not provide microwave facilities.`;
+      requirementsNotMet.push(`Microwave (Property has ${classifiedKitchen})`);
+    }
   } else if (intent.requiresKitchen || intent.requiresKitchenetteOrFull) {
     if (isKitchenConflict) {
       kitchenStatus = 'CONFLICT';
@@ -910,8 +992,12 @@ export function evaluateMandatoryRequirements(
       requirementsConflict.push(`Kitchen/Kitchenette (Database sources disagree)`);
     } else if (classifiedKitchen === 'Full Kitchen' || classifiedKitchen === 'Kitchenette') {
       kitchenStatus = 'PASS';
-      kitchenNotes = `${classifiedKitchen} explicitly verified in database record: ${hotel.kitchen_type || classifiedKitchen}.`;
-      requirementsMet.push(`Kitchen (${classifiedKitchen})`);
+      kitchenNotes = `${classifiedKitchen} explicitly verified in database record: ${hotel.kitchen_type || classifiedKitchen}${isKitchenReqOnly ? ' (request-only)' : ''}.`;
+      if (isSynthetic && hotel.kitchen_type) {
+        requirementsMet.push(`Kitchen: ${hotel.kitchen_type}`);
+      } else {
+        requirementsMet.push(`Kitchen (${classifiedKitchen}${isKitchenReqOnly ? ' request-only' : ''})`);
+      }
     } else if (classifiedKitchen === 'Unknown') {
       kitchenStatus = 'UNKNOWN';
       kitchenNotes = `Kitchen details are unverified or unknown in database record.`;
@@ -923,29 +1009,77 @@ export function evaluateMandatoryRequirements(
     }
   }
 
+  const kitchenEvaluation: AttributeEvaluationResult<KitchenClassification> = {
+    value: classifiedKitchen,
+    status: kitchenStatus,
+    isRequestOnly: isKitchenReqOnly,
+    isUnverified: classifiedKitchen === 'Unknown' || isUnverified(hotel.kitchen_type),
+    notes: kitchenNotes,
+    source,
+    lastVerifiedAt,
+  };
+
   // 3. Laundry Classification Evaluation
+  // Distinctions: In-suite washer and dryer, Shared guest laundry, Laundry service, Not available, Unknown
   let laundryStatus: RequirementStatus = 'PASS';
   let laundryNotes = 'Laundry requirement met or not constrained.';
   const classifiedLaundry = classifyLaundry(hotel.laundry_type);
   const isLaundryConflict = detectFieldConflict(hotel.laundry_type, [], hotel.must_confirm_checklist || []);
+  const isLaundryReqOnly = isRequestOnly(hotel.laundry_type);
 
-  if (intent.requiresInSuiteLaundry) {
+  if (intent.requiresInSuiteLaundry || intent.requiresInSuiteWasherDryer) {
     if (isLaundryConflict) {
       laundryStatus = 'CONFLICT';
       laundryNotes = `Database sources disagree regarding in-suite laundry facilities at ${hotel.name}.`;
       requirementsConflict.push(`In-Suite Laundry (Database sources disagree)`);
     } else if (classifiedLaundry === 'In-Suite Washer and Dryer') {
       laundryStatus = 'PASS';
-      laundryNotes = `In-suite washer and dryer verified: ${hotel.laundry_type || 'In-suite washer and dryer'}.`;
-      requirementsMet.push(`Laundry (In-Suite Washer and Dryer)`);
+      laundryNotes = `In-suite washer and dryer verified: ${hotel.laundry_type || 'In-suite washer and dryer'}${isLaundryReqOnly ? ' (request-only)' : ''}.`;
+      requirementsMet.push(`Laundry (In-Suite Washer and Dryer${isLaundryReqOnly ? ' request-only' : ''})`);
     } else if (classifiedLaundry === 'Unknown') {
       laundryStatus = 'UNKNOWN';
       laundryNotes = `Laundry facility status is unknown or unverified in database.`;
       requirementsUnknown.push(`In-Suite Laundry (Status is unknown/unverified)`);
     } else {
       laundryStatus = 'FAIL';
-      laundryNotes = `Hotel offers ${classifiedLaundry}, which does not meet requirement for in-suite laundry.`;
+      laundryNotes = `Hotel offers ${classifiedLaundry}, which does not meet requirement for in-suite laundry. Laundry service does not mean in-suite laundry.`;
       requirementsNotMet.push(`In-Suite Laundry (Property has ${classifiedLaundry})`);
+    }
+  } else if (intent.requiresSharedGuestLaundry) {
+    if (isLaundryConflict) {
+      laundryStatus = 'CONFLICT';
+      laundryNotes = `Database sources disagree regarding shared guest laundry at ${hotel.name}.`;
+      requirementsConflict.push(`Shared Guest Laundry (Database sources disagree)`);
+    } else if (classifiedLaundry === 'Shared Guest Laundry') {
+      laundryStatus = 'PASS';
+      laundryNotes = `Shared guest laundry verified in database: ${hotel.laundry_type || 'Shared guest laundry'}.`;
+      requirementsMet.push(`Shared Guest Laundry (${hotel.laundry_type || 'Verified'})`);
+    } else if (classifiedLaundry === 'Unknown') {
+      laundryStatus = 'UNKNOWN';
+      laundryNotes = `Shared guest laundry status is unknown or unverified in database.`;
+      requirementsUnknown.push(`Shared Guest Laundry (Status is unknown/unverified)`);
+    } else {
+      laundryStatus = 'FAIL';
+      laundryNotes = `Hotel offers ${classifiedLaundry}, which does not meet requirement for shared guest laundry.`;
+      requirementsNotMet.push(`Shared Guest Laundry (Property has ${classifiedLaundry})`);
+    }
+  } else if (intent.requiresLaundryService) {
+    if (isLaundryConflict) {
+      laundryStatus = 'CONFLICT';
+      laundryNotes = `Database sources disagree regarding laundry service at ${hotel.name}.`;
+      requirementsConflict.push(`Laundry Service (Database sources disagree)`);
+    } else if (classifiedLaundry === 'Laundry Service') {
+      laundryStatus = 'PASS';
+      laundryNotes = `Laundry service verified in database: ${hotel.laundry_type || 'Laundry service'}.`;
+      requirementsMet.push(`Laundry Service (${hotel.laundry_type || 'Verified'})`);
+    } else if (classifiedLaundry === 'Unknown') {
+      laundryStatus = 'UNKNOWN';
+      laundryNotes = `Laundry service status is unknown or unverified in database.`;
+      requirementsUnknown.push(`Laundry Service (Status is unknown/unverified)`);
+    } else {
+      laundryStatus = 'FAIL';
+      laundryNotes = `Hotel offers ${classifiedLaundry}, which does not provide laundry service.`;
+      requirementsNotMet.push(`Laundry Service (Property has ${classifiedLaundry})`);
     }
   } else if (intent.requiresLaundry) {
     if (isLaundryConflict) {
@@ -954,11 +1088,15 @@ export function evaluateMandatoryRequirements(
       requirementsConflict.push(`Laundry Facilities (Database sources disagree)`);
     } else if (classifiedLaundry === 'In-Suite Washer and Dryer' || classifiedLaundry === 'Shared Guest Laundry') {
       laundryStatus = 'PASS';
-      laundryNotes = `${classifiedLaundry} explicitly verified in database record.`;
-      requirementsMet.push(`Laundry (${classifiedLaundry})`);
+      laundryNotes = `${classifiedLaundry} explicitly verified in database record${isLaundryReqOnly ? ' (request-only)' : ''}.`;
+      if (isSynthetic && hotel.laundry_type) {
+        requirementsMet.push(`Laundry: ${hotel.laundry_type}`);
+      } else {
+        requirementsMet.push(`Laundry (${classifiedLaundry}${isLaundryReqOnly ? ' request-only' : ''})`);
+      }
     } else if (classifiedLaundry === 'Laundry Service') {
       laundryStatus = 'FAIL';
-      laundryNotes = `Property offers laundry service (valet/dry cleaning) only; no guest-accessible laundry facilities are provided.`;
+      laundryNotes = `Property offers laundry service (valet/dry cleaning) only; no guest-accessible laundry facilities are provided. Laundry service does not mean in-suite or self-service laundry.`;
       requirementsNotMet.push(`Laundry Facilities (Offers Laundry Service only, no self-service or in-suite facilities)`);
     } else if (classifiedLaundry === 'Unknown') {
       laundryStatus = 'UNKNOWN';
@@ -971,112 +1109,104 @@ export function evaluateMandatoryRequirements(
     }
   }
 
-  // 4. Crib or Pack 'n Play
-  let cribStatus: RequirementStatus = 'PASS';
-  let cribNotes = 'Crib requirement met or not constrained.';
+  const laundryEvaluation: AttributeEvaluationResult<LaundryClassification> = {
+    value: classifiedLaundry,
+    status: laundryStatus,
+    isRequestOnly: isLaundryReqOnly,
+    isUnverified: classifiedLaundry === 'Unknown' || isUnverified(hotel.laundry_type),
+    notes: laundryNotes,
+    source,
+    lastVerifiedAt,
+  };
+
+  // 4. Infant Facilities Evaluation
+  // Distinctions: Crib, Pack-and-play, Babysitting, Supervised infant care, Bottle warming, Baby food preparation, Unknown
+  // CRITICAL: Evaluated independently! A crib does not mean infant care. Babysitting does not mean supervised infant care.
+  const infantFacilities = classifyInfantFacilities(hotel);
+  const cribEval = infantFacilities['Crib'];
+  const packAndPlayEval = infantFacilities['Pack-and-play'];
+  const babysittingEval = infantFacilities['Babysitting'];
+  const supervisedCareEval = infantFacilities['Supervised infant care'];
+  const bottleWarmingEval = infantFacilities['Bottle warming'];
+  const babyFoodPrepEval = infantFacilities['Baby food preparation'];
+
+  let cribStatus: RequirementStatus = cribEval.status;
+  let cribNotes: string = cribEval.notes;
+  let packAndPlayStatus: RequirementStatus = packAndPlayEval.status;
+  let packAndPlayNotes: string = packAndPlayEval.notes;
+  let babysittingStatus: RequirementStatus = babysittingEval.status;
+  let babysittingNotes: string = babysittingEval.notes;
+  let infantCareStatus: RequirementStatus = supervisedCareEval.status;
+  let infantCareNotes: string = supervisedCareEval.notes;
+  let bottleWarmingStatus: RequirementStatus = bottleWarmingEval.status;
+  let bottleWarmingNotes: string = bottleWarmingEval.notes;
+  let babyFoodPrepStatus: RequirementStatus = babyFoodPrepEval.status;
+  let babyFoodPrepNotes: string = babyFoodPrepEval.notes;
+
+  // Crib requirement
   if (intent.requiresCrib) {
-    const rawBabyGear = (hotel.baby_gear || '').toLowerCase().trim();
-    const isCribConflict = detectFieldConflict(rawBabyGear, [], hotel.must_confirm_checklist || []);
-    if (isCribConflict) {
-      cribStatus = 'CONFLICT';
-      cribNotes = 'Database sources disagree regarding crib / pack \'n play availability.';
-      requirementsConflict.push('Crib / Pack \'n Play (Database sources disagree)');
-    } else if (!rawBabyGear || rawBabyGear.includes('not yet') || rawBabyGear.includes('unverified')) {
-      cribStatus = 'UNKNOWN';
-      cribNotes = 'Crib/Pack \'n Play status is unverified in database.';
-      requirementsUnknown.push('Crib / Pack \'n Play (status unverified in database)');
-    } else if (rawBabyGear.includes('not available') || rawBabyGear.includes('none')) {
-      cribStatus = 'FAIL';
-      cribNotes = 'Property does not provide cribs or pack \'n plays.';
-      requirementsNotMet.push('Crib / Pack \'n Play (not available)');
-    } else if (
-      rawBabyGear.includes('crib') ||
-      rawBabyGear.includes('pack-and-play') ||
-      rawBabyGear.includes('pack \'n play') ||
-      rawBabyGear.includes('pack and play') ||
-      rawBabyGear.includes('bassinet')
-    ) {
-      cribStatus = 'PASS';
-      const isRequestOnly = /request-only|on request|upon request|available on request|listed as request-only/i.test(rawBabyGear);
-      const label = isRequestOnly ? 'Crib / Pack \'n Play (request-only)' : 'Crib / Pack \'n Play (verified)';
-      cribNotes = `${hotel.baby_gear} (${isRequestOnly ? 'request-only' : 'verified'}).`;
-      requirementsMet.push(label);
+    if (cribEval.status === 'PASS') {
+      requirementsMet.push(cribEval.value);
+    } else if (cribEval.status === 'FAIL') {
+      requirementsNotMet.push('Crib (not available)');
+    } else if (cribEval.status === 'CONFLICT') {
+      requirementsConflict.push('Crib (Database sources disagree)');
     } else {
-      cribStatus = 'UNKNOWN';
-      cribNotes = 'Crib or pack \'n play not specified in database record.';
-      requirementsUnknown.push('Crib / Pack \'n Play (not listed in database)');
+      requirementsUnknown.push('Crib (unverified in database)');
     }
   }
 
-  // 5. Infant Care vs Babysitting
-  let infantCareStatus: RequirementStatus = 'PASS';
-  let infantCareNotes = 'Infant care requirement met or not constrained.';
-  let babysittingStatus: RequirementStatus = 'PASS';
-  let babysittingNotes = 'Babysitting requirement met or not constrained.';
-
-  const rawInfant = (hotel.infant_care_status || '').toLowerCase().trim();
-  const rawBabyGear = (hotel.baby_gear || '').toLowerCase().trim();
-
-  // Evaluate Supervised Infant Care
-  let evaluatedSupervisedCare: RequirementStatus = 'UNKNOWN';
-  let supervisedCareLabel = 'Infant care (unverified)';
-  const isInfantConflict = detectFieldConflict(rawInfant, [rawBabyGear], hotel.must_confirm_checklist || []);
-
-  if (isInfantConflict) {
-    evaluatedSupervisedCare = 'CONFLICT';
-    supervisedCareLabel = 'Supervised infant care (Database sources disagree)';
-  } else if (!rawInfant || rawInfant.includes('not yet') || rawInfant.includes('unverified')) {
-    evaluatedSupervisedCare = 'UNKNOWN';
-    supervisedCareLabel = 'Supervised infant care (unverified in database)';
-  } else if (rawInfant.includes('not available') || rawInfant.includes('none') || rawInfant.includes('no')) {
-    evaluatedSupervisedCare = 'FAIL';
-    supervisedCareLabel = 'Supervised infant care (not offered)';
-  } else if (/request-only|on request|upon request|available on request/i.test(rawInfant)) {
-    evaluatedSupervisedCare = 'PASS';
-    supervisedCareLabel = 'Infant care (available on request)';
-  } else if (rawInfant.includes('available') || rawInfant.includes('yes') || rawInfant.includes('provided')) {
-    evaluatedSupervisedCare = 'PASS';
-    supervisedCareLabel = 'Infant care (verified)';
+  // Pack-and-play requirement
+  if (intent.requiresPackAndPlay) {
+    if (packAndPlayEval.status === 'PASS') {
+      requirementsMet.push(packAndPlayEval.value);
+    } else if (packAndPlayEval.status === 'FAIL') {
+      requirementsNotMet.push('Pack-and-play (not available)');
+    } else if (packAndPlayEval.status === 'CONFLICT') {
+      requirementsConflict.push('Pack-and-play (Database sources disagree)');
+    } else {
+      requirementsUnknown.push('Pack-and-play (unverified in database)');
+    }
   }
 
-  // Evaluate Babysitting (separately from supervised infant care)
-  let evaluatedBabysitting: RequirementStatus = 'UNKNOWN';
-  let babysittingLabel = 'Babysitting (unverified)';
-  const isBabysitConflict = detectFieldConflict(rawBabyGear, [], hotel.must_confirm_checklist || []);
-
-  if (isBabysitConflict) {
-    evaluatedBabysitting = 'CONFLICT';
-    babysittingLabel = 'Babysitting (Database sources disagree)';
-  } else if (
-    rawBabyGear.includes('babysitting not verified') ||
-    rawBabyGear.includes('provider, rates and notice not verified') ||
-    rawBabyGear.includes('not yet') ||
-    !rawBabyGear.includes('babysit')
-  ) {
-    evaluatedBabysitting = 'UNKNOWN';
-    babysittingLabel = 'Babysitting (unverified in database)';
-  } else if (rawBabyGear.includes('no babysitting') || rawBabyGear.includes('none')) {
-    evaluatedBabysitting = 'FAIL';
-    babysittingLabel = 'Babysitting (not available)';
-  } else if (/may be arranged|on request|upon request|available on request/i.test(rawBabyGear)) {
-    evaluatedBabysitting = 'PASS';
-    babysittingLabel = 'Babysitting (available on request)';
-  } else if (rawBabyGear.includes('available') || rawBabyGear.includes('certified')) {
-    evaluatedBabysitting = 'PASS';
-    babysittingLabel = 'Babysitting (verified)';
+  // Babysitting requirement (independent from infant care)
+  if (intent.requiresBabysitting && !intent.requiresInfantCareOrBabysitting) {
+    if (babysittingEval.status === 'PASS') {
+      requirementsMet.push(babysittingEval.value);
+    } else if (babysittingEval.status === 'FAIL') {
+      requirementsNotMet.push('Babysitting (not available)');
+    } else if (babysittingEval.status === 'CONFLICT') {
+      requirementsConflict.push('Babysitting (Database sources disagree)');
+    } else {
+      requirementsUnknown.push('Babysitting (unverified in database)');
+    }
   }
 
+  // Supervised infant care requirement (independent from babysitting)
+  if (intent.requiresSupervisedInfantCare || (intent.requiresInfantCare && !intent.requiresInfantCareOrBabysitting)) {
+    if (supervisedCareEval.status === 'PASS') {
+      requirementsMet.push(supervisedCareEval.value);
+    } else if (supervisedCareEval.status === 'FAIL') {
+      requirementsNotMet.push('Supervised infant care (not offered)');
+    } else if (supervisedCareEval.status === 'CONFLICT') {
+      requirementsConflict.push('Supervised infant care (Database sources disagree)');
+    } else {
+      requirementsUnknown.push('Supervised infant care (unverified in database)');
+    }
+  }
+
+  // Combined infant care OR babysitting
   if (intent.requiresInfantCareOrBabysitting) {
-    if (evaluatedSupervisedCare === 'CONFLICT' || evaluatedBabysitting === 'CONFLICT') {
+    if (supervisedCareEval.status === 'CONFLICT' || babysittingEval.status === 'CONFLICT') {
       infantCareStatus = 'CONFLICT';
       babysittingStatus = 'CONFLICT';
       requirementsConflict.push('Infant care or babysitting (Database sources disagree)');
-    } else if (evaluatedSupervisedCare === 'PASS' || evaluatedBabysitting === 'PASS') {
+    } else if (supervisedCareEval.status === 'PASS' || babysittingEval.status === 'PASS') {
       infantCareStatus = 'PASS';
       babysittingStatus = 'PASS';
-      const metLabel = evaluatedSupervisedCare === 'PASS' ? supervisedCareLabel : babysittingLabel;
+      const metLabel = supervisedCareEval.status === 'PASS' ? supervisedCareEval.value : babysittingEval.value;
       requirementsMet.push(metLabel);
-    } else if (evaluatedSupervisedCare === 'UNKNOWN' || evaluatedBabysitting === 'UNKNOWN') {
+    } else if (supervisedCareEval.status === 'UNKNOWN' || babysittingEval.status === 'UNKNOWN') {
       infantCareStatus = 'UNKNOWN';
       babysittingStatus = 'UNKNOWN';
       requirementsUnknown.push('Infant care or babysitting (status unverified in database)');
@@ -1085,20 +1215,31 @@ export function evaluateMandatoryRequirements(
       babysittingStatus = 'FAIL';
       requirementsNotMet.push('Infant care or babysitting (neither available)');
     }
-  } else {
-    if (intent.requiresInfantCare) {
-      infantCareStatus = evaluatedSupervisedCare;
-      if (evaluatedSupervisedCare === 'CONFLICT') requirementsConflict.push(supervisedCareLabel);
-      else if (evaluatedSupervisedCare === 'PASS') requirementsMet.push(supervisedCareLabel);
-      else if (evaluatedSupervisedCare === 'UNKNOWN') requirementsUnknown.push(supervisedCareLabel);
-      else requirementsNotMet.push(supervisedCareLabel);
+  }
+
+  // Bottle warming requirement
+  if (intent.requiresBottleWarming) {
+    if (bottleWarmingEval.status === 'PASS') {
+      requirementsMet.push(bottleWarmingEval.value);
+    } else if (bottleWarmingEval.status === 'FAIL') {
+      requirementsNotMet.push('Bottle warming (not available)');
+    } else if (bottleWarmingEval.status === 'CONFLICT') {
+      requirementsConflict.push('Bottle warming (Database sources disagree)');
+    } else {
+      requirementsUnknown.push('Bottle warming (unverified in database)');
     }
-    if (intent.requiresBabysitting) {
-      babysittingStatus = evaluatedBabysitting;
-      if (evaluatedBabysitting === 'CONFLICT') requirementsConflict.push(babysittingLabel);
-      else if (evaluatedBabysitting === 'PASS') requirementsMet.push(babysittingLabel);
-      else if (evaluatedBabysitting === 'UNKNOWN') requirementsUnknown.push(babysittingLabel);
-      else requirementsNotMet.push(babysittingLabel);
+  }
+
+  // Baby food preparation requirement
+  if (intent.requiresBabyFoodPrep) {
+    if (babyFoodPrepEval.status === 'PASS') {
+      requirementsMet.push(babyFoodPrepEval.value);
+    } else if (babyFoodPrepEval.status === 'FAIL') {
+      requirementsNotMet.push('Baby food preparation (not available)');
+    } else if (babyFoodPrepEval.status === 'CONFLICT') {
+      requirementsConflict.push('Baby food preparation (Database sources disagree)');
+    } else {
+      requirementsUnknown.push('Baby food preparation (unverified in database)');
     }
   }
 
@@ -1268,8 +1409,10 @@ export function evaluateMandatoryRequirements(
 
       if (hasPositive && !hasNegative && !isUnverified) {
         shuttleStatus = 'PASS';
-        shuttleNotes = `Theme park shuttle explicitly verified: ${rawShuttle}`;
-        requirementsMet.push(`Theme Park Shuttle (${rawShuttle})`);
+        const isLocalAttraction = sLower.includes('local attraction');
+        const shuttleType = isLocalAttraction ? 'Local Attraction Shuttle' : 'Theme Park Shuttle';
+        shuttleNotes = `${shuttleType} explicitly verified: ${rawShuttle}`;
+        requirementsMet.push(`${shuttleType} (${rawShuttle})`);
       } else if (hasNegative) {
         shuttleStatus = 'FAIL';
         shuttleNotes = 'Property confirmed not to offer theme park shuttle.';
@@ -1282,106 +1425,89 @@ export function evaluateMandatoryRequirements(
     }
   }
 
-  // 10. Elevator Access
-  let elevatorStatus: RequirementStatus = 'PASS';
-  let elevatorNotes = 'Elevator access met or not constrained.';
-  if (intent.requiresElevator) {
-    const rawAcc = (hotel.accessibility || '').toLowerCase().trim();
-    const isAccConflict = detectFieldConflict(rawAcc, [], hotel.must_confirm_checklist || []);
-    if (isAccConflict) {
-      elevatorStatus = 'CONFLICT';
-      elevatorNotes = 'Database sources disagree regarding elevator access.';
-      requirementsConflict.push('Elevator access (Database sources disagree)');
-    } else if (!rawAcc || ((rawAcc.includes('not yet') || rawAcc.includes('unverified')) && !rawAcc.includes('elevator access'))) {
-      elevatorStatus = 'UNKNOWN';
-      elevatorNotes = 'Elevator access is unverified in database.';
-      requirementsUnknown.push('Elevator access (unverified in database)');
-    } else if (rawAcc.includes('no elevator')) {
-      elevatorStatus = 'FAIL';
-      elevatorNotes = 'Property does not have elevator access.';
+  // 10. Accessibility Features Evaluation
+  // Distinctions: Elevator access, Step-free public areas, Accessible room availability, Accessible bathroom features, Wheelchair-accessible routes, Unknown
+  // CRITICAL: Evaluated independently! An elevator does not mean step-free access. An elevator does not mean wheelchair routes. Accessible room does not mean accessible bathroom features.
+  const accessibilityFeatures = classifyAccessibilityFeatures(hotel);
+  const elevatorEval = accessibilityFeatures['Elevator access'];
+  const stepFreeEval = accessibilityFeatures['Step-free public areas'];
+  const accessibleRoomEval = accessibilityFeatures['Accessible room availability'];
+  const accessibleBathEval = accessibilityFeatures['Accessible bathroom features'];
+  const wheelchairRoutesEval = accessibilityFeatures['Wheelchair-accessible routes'];
+
+  let elevatorStatus: RequirementStatus = elevatorEval.status;
+  let elevatorNotes: string = elevatorEval.notes;
+  let stepFreeStatus: RequirementStatus = stepFreeEval.status;
+  let stepFreeNotes: string = stepFreeEval.notes;
+  let accessibleRoomStatus: RequirementStatus = accessibleRoomEval.status;
+  let accessibleRoomNotes: string = accessibleRoomEval.notes;
+  let accessibleBathroomStatus: RequirementStatus = accessibleBathEval.status;
+  let accessibleBathroomNotes: string = accessibleBathEval.notes;
+  let wheelchairRoutesStatus: RequirementStatus = wheelchairRoutesEval.status;
+  let wheelchairRoutesNotes: string = wheelchairRoutesEval.notes;
+
+  // Elevator Access
+  if (intent.requiresElevatorAccess || intent.requiresElevator) {
+    if (elevatorEval.status === 'PASS') {
+      requirementsMet.push(elevatorEval.value);
+    } else if (elevatorEval.status === 'FAIL') {
       requirementsNotMet.push('Elevator access (no elevator)');
-    } else if (rawAcc.includes('elevator')) {
-      elevatorStatus = 'PASS';
-      elevatorNotes = 'Elevator access explicitly confirmed in database.';
-      requirementsMet.push('Elevator access (verified)');
+    } else if (elevatorEval.status === 'CONFLICT') {
+      requirementsConflict.push('Elevator access (Database sources disagree)');
     } else {
-      elevatorStatus = 'UNKNOWN';
-      elevatorNotes = 'Elevator access not mentioned in database record.';
       requirementsUnknown.push('Elevator access (unverified in database)');
     }
   }
 
-  // 11. Step-Free Public Areas
-  let stepFreeStatus: RequirementStatus = 'PASS';
-  let stepFreeNotes = 'Step-free public areas met or not constrained.';
-  if (intent.requiresStepFreeAccess) {
-    const rawAcc = (hotel.accessibility || '').toLowerCase().trim();
-    const isStepConflict = detectFieldConflict(rawAcc, [], hotel.must_confirm_checklist || []);
-    const stepClause = rawAcc.split(/[;\.]/).find(c => c.includes('step-free') || c.includes('step free') || c.includes('ramp'));
-    const isStepFreeUnverified =
-      !stepClause ||
-      /unverified|not yet|not verified|need confirmation|require confirmation|to be confirmed/.test(stepClause);
-
-    if (isStepConflict) {
-      stepFreeStatus = 'CONFLICT';
-      stepFreeNotes = 'Database sources disagree regarding step-free public areas.';
-      requirementsConflict.push('Step-free public areas (Database sources disagree)');
-    } else if (stepClause && (stepClause.includes('steps required') || stepClause.includes('no ramp') || stepClause.includes('no step-free'))) {
-      stepFreeStatus = 'FAIL';
-      stepFreeNotes = 'Steps required; no ramp access in public areas.';
+  // Step-Free Public Areas (Elevator access does NOT imply step-free public access!)
+  if (intent.requiresStepFreeAreas || intent.requiresStepFreeAccess) {
+    if (stepFreeEval.status === 'PASS') {
+      requirementsMet.push(stepFreeEval.value);
+    } else if (stepFreeEval.status === 'FAIL') {
       requirementsNotMet.push('Step-free public areas (steps required, no ramps)');
-    } else if (isStepFreeUnverified) {
-      stepFreeStatus = 'UNKNOWN';
-      stepFreeNotes = 'Step-free public areas are unverified in database.';
-      requirementsUnknown.push('Step-free public areas (unverified in database)');
-    } else if (stepClause && (stepClause.includes('step-free') || stepClause.includes('step free') || stepClause.includes('ramp'))) {
-      stepFreeStatus = 'PASS';
-      stepFreeNotes = 'Step-free public areas verified.';
-      requirementsMet.push('Step-free public areas (verified)');
+    } else if (stepFreeEval.status === 'CONFLICT') {
+      requirementsConflict.push('Step-free public areas (Database sources disagree)');
     } else {
-      stepFreeStatus = 'UNKNOWN';
-      stepFreeNotes = 'Elevator access does not imply step-free public access.';
       requirementsUnknown.push('Step-free public areas (unverified; elevator access does not imply step-free public access)');
     }
   }
 
-  // 12. Accessible Family Room
-  let accessibleRoomStatus: RequirementStatus = 'PASS';
-  let accessibleRoomNotes = 'Accessible room met or not constrained.';
+  // Accessible Room Availability (Elevator / step-free does NOT imply accessible room!)
   if (intent.requiresAccessibleRoom) {
-    const rawAcc = (hotel.accessibility || '').toLowerCase().trim();
-    const rawRoom = (hotel.room_setup || '').toLowerCase().trim();
-    const combined = `${rawAcc} ${rawRoom}`;
-    const isRoomConflict = detectFieldConflict(combined, [], hotel.must_confirm_checklist || []);
-
-    if (isRoomConflict) {
-      accessibleRoomStatus = 'CONFLICT';
-      accessibleRoomNotes = 'Database sources disagree regarding accessible room features.';
-      requirementsConflict.push('Accessible family room (Database sources disagree)');
-    } else if (
-      combined.includes('room-level features not verified') ||
-      combined.includes('need confirmation') ||
-      combined.includes('exact accessible inventory not verified') ||
-      combined.includes('not yet verified') ||
-      !combined.includes('accessible')
-    ) {
-      if (combined.includes('roll-in shower in selected rooms') || combined.includes('roll-in shower') || combined.includes('grab bars')) {
-        accessibleRoomStatus = 'PASS';
-        accessibleRoomNotes = 'Accessible rooms with roll-in shower confirmed.';
-        requirementsMet.push('Accessible family room (roll-in shower confirmed)');
-      } else {
-        accessibleRoomStatus = 'UNKNOWN';
-        accessibleRoomNotes = 'Accessible room option without confirmed room-level features remains unverified.';
-        requirementsUnknown.push('Accessible family room (room-level features unverified in database)');
-      }
-    } else if (combined.includes('roll-in shower') || combined.includes('grab bars')) {
-      accessibleRoomStatus = 'PASS';
-      accessibleRoomNotes = 'Accessible family room with verified room-level features.';
-      requirementsMet.push('Accessible family room (roll-in shower confirmed)');
+    if (accessibleRoomEval.status === 'PASS') {
+      requirementsMet.push(accessibleRoomEval.value);
+    } else if (accessibleRoomEval.status === 'FAIL') {
+      requirementsNotMet.push('Accessible rooms (not available)');
+    } else if (accessibleRoomEval.status === 'CONFLICT') {
+      requirementsConflict.push('Accessible family room (room-level features unverified in database)');
     } else {
-      accessibleRoomStatus = 'UNKNOWN';
-      accessibleRoomNotes = 'Accessible room features not verified in database record.';
       requirementsUnknown.push('Accessible family room (room-level features unverified in database)');
+    }
+  }
+
+  // Accessible Bathroom Features (Accessible room does NOT imply accessible bathroom features!)
+  if (intent.requiresAccessibleBathroom) {
+    if (accessibleBathEval.status === 'PASS') {
+      requirementsMet.push(accessibleBathEval.value);
+    } else if (accessibleBathEval.status === 'FAIL') {
+      requirementsNotMet.push('Accessible bathroom features (not available)');
+    } else if (accessibleBathEval.status === 'CONFLICT') {
+      requirementsConflict.push('Accessible bathroom features (Database sources disagree)');
+    } else {
+      requirementsUnknown.push('Accessible bathroom features (unverified or unknown in database)');
+    }
+  }
+
+  // Wheelchair-Accessible Routes (Elevator does NOT imply wheelchair-accessible routes!)
+  if (intent.requiresWheelchairRoutes) {
+    if (wheelchairRoutesEval.status === 'PASS') {
+      requirementsMet.push(wheelchairRoutesEval.value);
+    } else if (wheelchairRoutesEval.status === 'FAIL') {
+      requirementsNotMet.push('Wheelchair-accessible routes (not available)');
+    } else if (wheelchairRoutesEval.status === 'CONFLICT') {
+      requirementsConflict.push('Wheelchair-accessible routes (Database sources disagree)');
+    } else {
+      requirementsUnknown.push('Wheelchair-accessible routes (unverified; elevator does not imply wheelchair-accessible routes)');
     }
   }
 
@@ -1443,23 +1569,44 @@ export function evaluateMandatoryRequirements(
   // =========================================================================
   const activeChecks: { name: string; status: RequirementStatus }[] = [];
   if (hasMandatoryCapacity) activeChecks.push({ name: 'Room Capacity', status: capacityStatus });
-  if (intent.requiresFullKitchenOnly) activeChecks.push({ name: 'Full Kitchen', status: kitchenStatus });
+
+  // Kitchen Checks
+  if (intent.requiresFullKitchenOnly || intent.requiresFullKitchen) activeChecks.push({ name: 'Full Kitchen', status: kitchenStatus });
+  else if (intent.requiresKitchenette) activeChecks.push({ name: 'Kitchenette', status: kitchenStatus });
+  else if (intent.requiresMiniFridgeOnly) activeChecks.push({ name: 'Mini-fridge Only', status: kitchenStatus });
+  else if (intent.requiresMicrowaveOnly) activeChecks.push({ name: 'Microwave Only', status: kitchenStatus });
   else if (intent.requiresKitchen || intent.requiresKitchenetteOrFull) activeChecks.push({ name: 'Kitchen/Kitchenette', status: kitchenStatus });
-  if (intent.requiresInSuiteLaundry) activeChecks.push({ name: 'In-Suite Laundry', status: laundryStatus });
+
+  // Laundry Checks
+  if (intent.requiresInSuiteLaundry || intent.requiresInSuiteWasherDryer) activeChecks.push({ name: 'In-Suite Laundry', status: laundryStatus });
+  else if (intent.requiresSharedGuestLaundry) activeChecks.push({ name: 'Shared Guest Laundry', status: laundryStatus });
+  else if (intent.requiresLaundryService) activeChecks.push({ name: 'Laundry Service', status: laundryStatus });
   else if (intent.requiresLaundry) activeChecks.push({ name: 'Laundry Facilities', status: laundryStatus });
-  if (intent.requiresCrib) activeChecks.push({ name: 'Crib / Pack \'n Play', status: cribStatus });
+
+  // Infant Facilities Checks
+  if (intent.requiresCrib) activeChecks.push({ name: 'Crib', status: cribStatus });
+  if (intent.requiresPackAndPlay) activeChecks.push({ name: 'Pack-and-play', status: packAndPlayStatus });
+  if (intent.requiresBottleWarming) activeChecks.push({ name: 'Bottle Warming', status: bottleWarmingStatus });
+  if (intent.requiresBabyFoodPrep) activeChecks.push({ name: 'Baby Food Preparation', status: babyFoodPrepStatus });
+
   if (intent.requiresInfantCareOrBabysitting) activeChecks.push({ name: 'Infant Care or Babysitting', status: infantCareStatus });
   else {
-    if (intent.requiresInfantCare) activeChecks.push({ name: 'Infant Care', status: infantCareStatus });
+    if (intent.requiresSupervisedInfantCare || intent.requiresInfantCare) activeChecks.push({ name: 'Supervised Infant Care', status: infantCareStatus });
     if (intent.requiresBabysitting) activeChecks.push({ name: 'Babysitting', status: babysittingStatus });
   }
+
+  // Accessibility Checks
+  if (intent.requiresElevatorAccess || intent.requiresElevator) activeChecks.push({ name: 'Elevator Access', status: elevatorStatus });
+  if (intent.requiresStepFreeAreas || intent.requiresStepFreeAccess) activeChecks.push({ name: 'Step-Free Public Areas', status: stepFreeStatus });
+  if (intent.requiresAccessibleRoom) activeChecks.push({ name: 'Accessible Room', status: accessibleRoomStatus });
+  if (intent.requiresAccessibleBathroom) activeChecks.push({ name: 'Accessible Bathroom Features', status: accessibleBathroomStatus });
+  if (intent.requiresWheelchairRoutes) activeChecks.push({ name: 'Wheelchair-Accessible Routes', status: wheelchairRoutesStatus });
+
+  // Other Policy Checks
   if (intent.requiresConnectingRooms) activeChecks.push({ name: 'Connecting Rooms', status: connectingRoomsStatus });
   if (hasMandatoryKidsClub) activeChecks.push({ name: 'Kids Club', status: kidsClubStatus });
   if (hasMandatoryBudget) activeChecks.push({ name: 'Budget Cap', status: budgetStatus });
   if (intent.requiresShuttle) activeChecks.push({ name: 'Theme Park Shuttle', status: shuttleStatus });
-  if (intent.requiresElevator) activeChecks.push({ name: 'Elevator Access', status: elevatorStatus });
-  if (intent.requiresStepFreeAccess) activeChecks.push({ name: 'Step-Free Public Areas', status: stepFreeStatus });
-  if (intent.requiresAccessibleRoom) activeChecks.push({ name: 'Accessible Room', status: accessibleRoomStatus });
   if (intent.requiresCarSeat) activeChecks.push({ name: 'Airport Car Seats', status: airportCarSeatStatus });
   if (intent.requiresAllergyDining) activeChecks.push({ name: 'Dietary & Allergy Support', status: dietaryAllergyStatus });
 
@@ -1472,31 +1619,44 @@ export function evaluateMandatoryRequirements(
   }
 
   const evidenceVerification = isSynthetic
-    ? 'Verified against synthetic test record in database (Sample Test Data)'
-    : `Verified via official hotel database records (${hotel.official_source_url || 'HappyTraveler Verified Catalog'})`;
+    ? 'NOT VERIFIED — SYNTHETIC TEST DATA'
+    : `Verified via official hotel database records (${source || 'HappyTraveler Verified Catalog'}${lastVerifiedAt ? `, last verified: ${lastVerifiedAt}` : ''})`;
 
   return {
     capacityStatus,
     documentedCapacity,
     capacityNotes,
+    roomCapacityEvaluation,
     kitchenStatus,
     classifiedKitchen,
     kitchenNotes,
+    kitchenEvaluation,
     laundryStatus,
     classifiedLaundry,
     laundryNotes,
+    laundryEvaluation,
     cribStatus,
     cribNotes,
+    packAndPlayStatus,
+    packAndPlayNotes,
     infantCareStatus,
     infantCareNotes,
     babysittingStatus,
     babysittingNotes,
+    bottleWarmingStatus,
+    bottleWarmingNotes,
+    babyFoodPrepStatus,
+    babyFoodPrepNotes,
     elevatorStatus,
     elevatorNotes,
     stepFreeStatus,
     stepFreeNotes,
     accessibleRoomStatus,
     accessibleRoomNotes,
+    accessibleBathroomStatus,
+    accessibleBathroomNotes,
+    wheelchairRoutesStatus,
+    wheelchairRoutesNotes,
     connectingRoomsStatus,
     connectingRoomsNotes,
     kidsClubStatus,
@@ -1509,6 +1669,20 @@ export function evaluateMandatoryRequirements(
     airportCarSeatNotes,
     dietaryAllergyStatus,
     dietaryAllergyNotes,
+    infantFacilities,
+    accessibilityFeatures,
+    attributeSourceAndVerification: {
+      source,
+      lastVerifiedAt,
+      fields: {
+        room_setup: { source: hotel.official_source_url, lastVerifiedAt },
+        kitchen_type: { source: hotel.official_source_url, lastVerifiedAt },
+        laundry_type: { source: hotel.official_source_url, lastVerifiedAt },
+        baby_gear: { source: hotel.official_source_url, lastVerifiedAt },
+        infant_care_status: { source: hotel.official_source_url, lastVerifiedAt },
+        accessibility: { source: hotel.official_source_url, lastVerifiedAt },
+      },
+    },
     overallQualified,
     requirementsMet,
     requirementsNotMet,
@@ -1539,6 +1713,7 @@ export function evaluateHotelRAG(
   semanticVibeScore: number = 0.85
 ): { matchScore: number; matchReasons: string[]; criteria: MatchCriteriaBreakdown; evaluationDetail: HotelEvaluationDetail } {
   const evaluationDetail = evaluateMandatoryRequirements(hotel, intent);
+  const isSynthetic = evaluationDetail.isSynthetic;
   let score = 50; // Baseline candidate score
   const reasons: string[] = [];
   const criteria: MatchCriteriaBreakdown = {
@@ -1681,7 +1856,7 @@ export function evaluateHotelRAG(
     if (matchedAmenities.length > 0) {
       criteria.amenitiesMatch = matchedAmenities;
       score += Math.min(15, matchedAmenities.length * 5);
-      reasons.push(`Verified amenities: ${matchedAmenities.join(', ')}`);
+      reasons.push(isSynthetic ? `Database amenities: ${matchedAmenities.join(', ')}` : `Verified amenities: ${matchedAmenities.join(', ')}`);
     }
   }
 
@@ -1690,7 +1865,7 @@ export function evaluateHotelRAG(
     const kLower = hotel.kitchen_type.toLowerCase();
     if (!kLower.includes('not yet') && !kLower.includes('none') && !kLower.includes('no kitchen')) {
       score += 15;
-      reasons.push(`Verified Kitchen: ${hotel.kitchen_type}`);
+      reasons.push(isSynthetic ? `Kitchen: ${hotel.kitchen_type}` : `Verified Kitchen: ${hotel.kitchen_type}`);
     }
   }
 
@@ -1699,7 +1874,7 @@ export function evaluateHotelRAG(
     const lLower = hotel.laundry_type.toLowerCase();
     if (!lLower.includes('not yet') && !lLower.includes('none') && !lLower.includes('no laundry')) {
       score += 10;
-      reasons.push(`In-Suite Laundry: ${hotel.laundry_type}`);
+      reasons.push(isSynthetic ? `Laundry: ${hotel.laundry_type}` : `In-Suite Laundry: ${hotel.laundry_type}`);
     }
   }
 
@@ -1717,7 +1892,8 @@ export function evaluateHotelRAG(
     const sLower = hotel.shuttle_transportation.toLowerCase();
     if (!sLower.includes('not yet') && !sLower.includes('none') && sLower.length > 5) {
       score += 12;
-      reasons.push(`Park Transportation: ${hotel.shuttle_transportation}`);
+      const parkOrLocal = sLower.includes('local attraction') ? 'Local Attraction Shuttle' : 'Park Transportation';
+      reasons.push(`${parkOrLocal}: ${hotel.shuttle_transportation}`);
     }
   }
 

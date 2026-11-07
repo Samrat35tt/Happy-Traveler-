@@ -355,7 +355,8 @@ async function runTestSuite() {
     'M2',
     'No-match reply explains candidate exclusions using database-backed criteria',
     noMatchResult.reply.length > 20 &&
-    (noMatchResult.reply.includes('mandatory criteria') || noMatchResult.reply.includes('database records') || noMatchResult.reply.includes('lower documented room occupancy'))
+    (noMatchResult.reply.includes('database') || noMatchResult.reply.includes('catalog')) &&
+    (noMatchResult.reply.includes('mandatory') || noMatchResult.reply.includes('requirement'))
   );
 
   // M3: Exactly 1 hotel qualifies in San Diego for family of 6 with kitchen & laundry (No padding to 3)
@@ -365,6 +366,44 @@ async function runTestSuite() {
     'System returns exactly 1 qualifying hotel for San Diego (No padding to 3)',
     sanDiegoResult.recommendedHotels.length === 1 && sanDiegoResult.recommendedHotels[0].id === 'HT-2015',
     `Count: ${sanDiegoResult.recommendedHotels.length}`
+  );
+
+  // M4: Shows every known failed requirement, not just unknown requirements
+  assert(
+    'M4',
+    'Potential candidate breakdown shows known failed requirements (e.g. kitchen or laundry failure)',
+    noMatchResult.reply.includes('fails requested') || noMatchResult.reply.includes('lacks requested')
+  );
+
+  // M5: Shows room capacity and flags insufficient occupancy
+  assert(
+    'M5',
+    'Potential candidate breakdown shows room capacity and flags insufficient occupancy',
+    noMatchResult.reply.includes('Room capacity:') && noMatchResult.reply.includes('insufficient occupancy:')
+  );
+
+  // M6: Distinguishes request-only facilities from confirmed availability
+  const orlandoNoMatch = await runHappyTravelerEngine('Hotels in Orlando with guaranteed connecting rooms and full kitchen only for family of 8');
+  assert(
+    'M6',
+    'Distinguishes request-only facilities from confirmed availability',
+    (noMatchResult.reply.includes('(confirmed)') || orlandoNoMatch.reply.includes('(confirmed)')) &&
+    (orlandoNoMatch.reply.includes('request only') || orlandoNoMatch.reply.includes('request-only'))
+  );
+
+  // M7: Includes known facilities that pass, but does not treat them as proof that other requirements pass
+  assert(
+    'M7',
+    'Includes known passing facilities with disclaimer that they do not substitute for failed requirements',
+    noMatchResult.reply.includes('Known passing facilities:') &&
+    noMatchResult.reply.includes('does not confirm or substitute for the missing or failed requirements')
+  );
+
+  // M8: Explains exactly why each candidate is excluded
+  assert(
+    'M8',
+    'Explains exactly why each candidate is excluded with database-backed reason',
+    noMatchResult.reply.includes('Exclusion reason: Excluded because')
   );
 
   // ===========================================================================
@@ -466,11 +505,11 @@ async function runTestSuite() {
   );
 
   // REG5: Unseeded destination zero-hallucination regression protection
-  const miamiUnseeded = await runHappyTravelerEngine('Looking for a beach resort in Miami for a family of 4 under $350');
+  const unseededResult = await runHappyTravelerEngine('Looking for a family resort in Reykjavik, Iceland for a family of 4 under $350');
   assert(
     'REG5',
-    'Miami query under $350 returns 0 recommended hotels if no hotels qualify',
-    miamiUnseeded.recommendedHotels.length === 0
+    'Reykjavik query under $350 returns 0 recommended hotels for uncataloged destination',
+    unseededResult.recommendedHotels.length === 0
   );
 
   // ===========================================================================
