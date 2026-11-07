@@ -9,10 +9,11 @@ BEGIN;
 
 -- ─── 1. SERVER-CONTROLLED TIMESTAMP TRIGGER ──────────────────────────────────
 -- Sets updated_at server-side to prevent client-forged timestamps
+-- Uses pg_temp in search_path to strictly isolate temporary objects
 CREATE OR REPLACE FUNCTION public.set_updated_at()
 RETURNS TRIGGER
 LANGUAGE plpgsql
-SET search_path = pg_catalog, public, temp
+SET search_path = pg_catalog, public, pg_temp
 AS $$
 BEGIN
     NEW.updated_at = clock_timestamp();
@@ -27,14 +28,14 @@ FOR EACH ROW
 EXECUTE FUNCTION public.set_updated_at();
 
 -- ─── 2. PARAMETERLESS ADMIN SELF-CHECK HELPER ────────────────────────────────
--- Secure SECURITY DEFINER helper with strict fixed search_path
+-- Secure SECURITY DEFINER helper with strict fixed search_path (pg_catalog first, pg_temp)
 -- Avoids infinite RLS recursion by using SECURITY DEFINER
 CREATE OR REPLACE FUNCTION public.is_admin()
 RETURNS BOOLEAN
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = pg_catalog, public, temp
+SET search_path = pg_catalog, public, pg_temp
 AS $$
   SELECT EXISTS (
     SELECT 1 FROM public.profiles 
@@ -47,7 +48,7 @@ $$;
 REVOKE EXECUTE ON FUNCTION public.is_admin() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.is_admin() TO authenticated, service_role;
 
--- ─── 3. PROFILES TABLE PERMISSIONS & RLS HARDENING ───────────────────────────
+-- ─── 3. PROFILES TABLE PERMISSIONS & COMPREHENSIVE RLS AUDIT CLEANUP ─────────
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 
 -- Revoke dangerous broad table-level mutations
@@ -69,10 +70,14 @@ GRANT UPDATE (
 -- Service role retains full administrative access
 GRANT ALL ON TABLE public.profiles TO service_role;
 
--- Drop existing legacy policies on profiles
+-- Drop ALL audited legacy and variant policies on profiles to prevent permissive OR leaks
 DROP POLICY IF EXISTS "Users read own profile" ON public.profiles;
 DROP POLICY IF EXISTS "Users update own profile" ON public.profiles;
 DROP POLICY IF EXISTS "Admins manage all profiles" ON public.profiles;
+DROP POLICY IF EXISTS "Users can read own profile or Admins read all" ON public.profiles;
+DROP POLICY IF EXISTS "Users can update own profile or Admins update all" ON public.profiles;
+DROP POLICY IF EXISTS "Profiles select own or admin" ON public.profiles;
+DROP POLICY IF EXISTS "Profiles update self non-privileged" ON public.profiles;
 DROP POLICY IF EXISTS "Profiles select policy" ON public.profiles;
 DROP POLICY IF EXISTS "Profiles update own policy" ON public.profiles;
 DROP POLICY IF EXISTS "Service role full access on profiles" ON public.profiles;
@@ -105,7 +110,7 @@ WITH CHECK (
   id = auth.uid() AND is_suspended = FALSE
 );
 
--- ─── 4. HOTELS TABLE PERMISSIONS & RLS HARDENING ─────────────────────────────
+-- ─── 4. HOTELS TABLE PERMISSIONS & COMPREHENSIVE RLS AUDIT CLEANUP ───────────
 ALTER TABLE public.hotels ENABLE ROW LEVEL SECURITY;
 
 -- Revoke direct mutation permissions from public/anon/authenticated
@@ -113,9 +118,11 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON TABLE public.hotels FROM PUBLIC, anon
 GRANT SELECT ON TABLE public.hotels TO anon, authenticated;
 GRANT ALL ON TABLE public.hotels TO service_role;
 
--- Drop legacy policies on hotels
+-- Drop ALL audited legacy and variant policies on hotels to prevent permissive OR leaks
 DROP POLICY IF EXISTS "Public read active hotels" ON public.hotels;
 DROP POLICY IF EXISTS "Admin full access on hotels" ON public.hotels;
+DROP POLICY IF EXISTS "Anyone can view active hotels" ON public.hotels;
+DROP POLICY IF EXISTS "Admins have full control over hotels" ON public.hotels;
 DROP POLICY IF EXISTS "Anon public active hotels select" ON public.hotels;
 DROP POLICY IF EXISTS "Authenticated hotels select" ON public.hotels;
 DROP POLICY IF EXISTS "Admin hotels mutation" ON public.hotels;
