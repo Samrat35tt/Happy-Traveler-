@@ -1,7 +1,11 @@
 const fs = require('fs');
 const https = require('https');
 
-const token = process.env.SUPABASE_ACCESS_TOKEN || 'sbp_fc3a261db489ffe88c9b48fba9aee3a200bc871b';
+const token = process.env.SUPABASE_ACCESS_TOKEN;
+if (!token) {
+  console.error("Error: SUPABASE_ACCESS_TOKEN environment variable is required.");
+  process.exit(1);
+}
 const projectRef = process.env.SUPABASE_PROJECT_REF || 'qbhjfzagbczzmlpucyqu';
 
 const sqlPath = process.argv[2] || 'supabase/complete_setup.sql';
