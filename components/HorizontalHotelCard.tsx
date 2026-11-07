@@ -120,8 +120,10 @@ export function HorizontalHotelCard({
           <div className="flex items-center gap-1.5 mt-1.5 text-xs text-gray-700 font-medium truncate">
             <Star className="w-3.5 h-3.5 fill-[#f59e0b] text-[#f59e0b] shrink-0" />
             <span className="truncate">
-              {ratingVal.toFixed(1)}{" "}
-              <span className="text-gray-500 font-normal">({reviewCountStr} reviews)</span>
+              {ratingVal.toFixed(1)}
+              {Number(reviewCountStr.replace(/,/g, '')) > 0 && (
+                <span className="text-gray-500 font-normal ml-1">({reviewCountStr} reviews)</span>
+              )}
             </span>
           </div>
 

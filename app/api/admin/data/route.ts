@@ -407,7 +407,7 @@ export async function POST(req: NextRequest) {
           infant_care_status: infantCareStatus,
           connecting_rooms_status: connectingRooms,
           status: "Active",
-          review_count: 1000 + (records.length + 1) * 35,
+          review_count: parseInt(getValue("review_count", ["reviews", "review_count", "reviewcount"]), 10) || 0,
           queries_count: 0,
           saves_count: 0,
           image_url: imageUrl,

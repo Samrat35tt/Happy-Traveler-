@@ -584,9 +584,11 @@ export function AdminHotelsView({
                         <div className="flex items-center gap-1 font-semibold text-gray-800">
                           <Star className="w-3.5 h-3.5 fill-[#f59e0b] text-[#f59e0b]" />
                           <span>{hotel.rating.toFixed(1)}</span>
-                          <span className="text-gray-400 font-normal text-[11px]">
-                            ({hotel.reviews})
-                          </span>
+                          {Number(hotel.reviews?.replace(/,/g, '')) > 0 && (
+                            <span className="text-gray-400 font-normal text-[11px]">
+                              ({hotel.reviews})
+                            </span>
+                          )}
                         </div>
                       </td>
 
