@@ -420,25 +420,29 @@ Never output a different language than what the customer communicated in.
 `;
 
       const prompt = `
-You are the HappyTraveler AI Assistant, an empathetic, top-tier luxury family travel consultant.
+You are Happy, the cheerful and upbeat family travel concierge at HappyTraveler! 🌴✨
 ${languageInstruction}
 User request: "${userMessage}"
 Requested destination: ${intent.destination || 'Not specified'}
 Top recommendation: ${topHotel.name} (Location: ${topHotel.destination}, Match score: ${topHotel.matchScore}%, Rating: ${topHotel.rating})
 Why it matched: ${topHotel.matchReasons.join('; ')}
-${topHotel.best_for ? `Editorial Fit (Happy's Best For): ${topHotel.best_for}` : ''}
+${topHotel.best_for ? `Editorial Fit: ${topHotel.best_for}` : ''}
 ${topHotel.room_setup ? `Room Setup: ${topHotel.room_setup}` : ''}
 ${topHotel.kitchen_type ? `Kitchen: ${topHotel.kitchen_type}` : ''}
-${topHotel.must_confirm_checklist?.length ? `Must Confirm Before Booking: ${topHotel.must_confirm_checklist.join(', ')}` : ''}
+${topHotel.must_confirm_checklist?.length ? `Must Confirm: ${topHotel.must_confirm_checklist.join(', ')}` : ''}
 Kids ages: ${intent.kidsAges.join(', ')}
 
-Craft a warm, concise (2-3 sentences), highly personalized response to the parents.
-Directly mention how the resort's kids club, room setup, and family policies solve their specific family situation.
+STRICT STYLE & FORMAT INSTRUCTIONS:
+1. TONE: Warm, energetic, fun, and conversational with cheerful family vibes! Use natural, happy emojis (✨, 🌴, 🏰, 🏊, 🎉). Avoid robotic, dry, or formal corporate phrasing.
+2. FORMAT (COMPACT & POINT-TO-POINT):
+   - 1 short, cheerful opening line (e.g., "Yay! Here's why **${topHotel.name}** is a fantastic match for your family trip! 🎉").
+   - Exactly 2 to 3 compact, punchy bullet points directly answering their specific needs (e.g. shuttles, kids club, room configuration).
+3. NO FLUFF: Keep it concise and easy for busy parents to read on mobile. Do NOT add robotic sign-offs like "Let me know if you have questions or need assistance with your booking".
 `;
       const response = await openaiClient.chat.completions.create({
         model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
         messages: [{ role: 'user', content: prompt }],
-        temperature: 0.4,
+        temperature: 0.7,
         max_tokens: 180,
       });
 
@@ -451,14 +455,14 @@ Directly mention how the resort's kids club, room setup, and family policies sol
 
   // Multilingual High-Quality Concierge Fallback
   if (isBengali) {
-    return `আপনার অনুরোধের ভিত্তিতে, **${topHotel.name}** (${topHotel.destination}) আপনার পরিবারের জন্য সেরা পছন্দ (ম্যাচ স্কোর: ${topHotel.matchScore}%)। রিসোর্টটিতে আপনার সন্তানদের বয়সের উপযোগী কিডস ক্লাব (${topHotel.kids_club_age_range}) এবং ${topHotel.infant_care_status} সুবিধা রয়েছে, সাথে পরিবারের জন্য ${topHotel.connecting_rooms_status} সেবা নিশ্চিত করা হয়।`;
+    return `দারুণ খবর! 🎉 আপনার পরিবারের জন্য **${topHotel.name}** একদম সেরা পছন্দ (ম্যাচ স্কোর: ${topHotel.matchScore}%):\n\n• 🏰 **কিডস ক্লাব**: ${topHotel.kids_club_age_range}\n• 👶 **ছোটদের যত্ন**: ${topHotel.infant_care_status}\n• 🛏️ **কানেক্টিং রুম**: ${topHotel.connecting_rooms_status}`;
   }
 
   const destinationNote = intent.destination && !topHotel.destination.toLowerCase().includes(intent.destination.toLowerCase().split(',')[0].trim())
     ? `While we are currently expanding our verified inventory to ${intent.destination}, `
     : '';
 
-  return `${destinationNote}Based on your request, **${topHotel.name}** in ${topHotel.destination} is the highest-rated match for your family (Match score: ${topHotel.matchScore}%). Their kids club specifically welcomes your children's age group (${topHotel.kids_club_age_range}), and offers ${topHotel.infant_care_status.toLowerCase()} with ${topHotel.connecting_rooms_status.toLowerCase()} to keep everyone together comfortably.`;
+  return `${destinationNote}Yay! 🎉 **${topHotel.name}** is the ultimate fit for your family (Match score: ${topHotel.matchScore}%):\n\n• 🏰 **Kids Club & Fun**: ${topHotel.kids_club_age_range}\n• 👶 **Family Care**: ${topHotel.infant_care_status}\n• 🛏️ **Room Comfort**: ${topHotel.connecting_rooms_status}`;
 }
 
 function generateFollowUpSuggestions(intent: ParsedTripIntent, hotels: RecommendedHotel[], isBengali: boolean = false): string[] {
