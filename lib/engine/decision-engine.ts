@@ -202,10 +202,30 @@ export async function runHappyTravelerEngine(
     .map(rawHotel => {
       const hotel = normalizeHotelRecord(rawHotel);
       const evaluation = evaluateHotelRAG(hotel, parsedIntent);
+      let matchScore = evaluation.matchScore;
+      const matchReasons = [...evaluation.matchReasons];
+
+      // Optional category ranking preference:
+      // If a user has a preferred category (e.g. Resort, Apartment, Villa), award a preference bonus (+5).
+      // Critical rule: non-matching categories are NEVER disqualified or eliminated.
+      if (parsedIntent.preferredCategory && parsedIntent.preferredCategory !== 'All') {
+        if (hotel.category && hotel.category.toLowerCase() === parsedIntent.preferredCategory.toLowerCase()) {
+          matchScore = Math.min(99, matchScore + 5);
+          matchReasons.push(`Matches preferred category: ${hotel.category}`);
+        }
+      }
+
       return {
         ...hotel,
-        matchScore: evaluation.matchScore,
-        matchReasons: evaluation.matchReasons,
+        matchScore,
+        dataCompleteness: evaluation.dataCompleteness,
+        dataConfidence: evaluation.dataConfidence,
+        scoreBreakdown: {
+          ...evaluation.scoreBreakdown,
+          matchScore,
+        },
+        claimProvenance: evaluation.claimProvenance,
+        matchReasons,
         isSynthetic: evaluation.evaluationDetail.isSynthetic,
         evaluationDetail: evaluation.evaluationDetail,
       };
@@ -408,6 +428,13 @@ export function rankHotelsForFamily(hotels: any[], intent: ParsedTripIntent, lim
       return {
         ...hotel,
         matchScore,
+        dataCompleteness: evaluation.dataCompleteness,
+        dataConfidence: evaluation.dataConfidence,
+        scoreBreakdown: {
+          ...evaluation.scoreBreakdown,
+          matchScore,
+        },
+        claimProvenance: evaluation.claimProvenance,
         matchReasons,
         isSynthetic: evaluation.evaluationDetail.isSynthetic,
         evaluationDetail: evaluation.evaluationDetail,
@@ -748,8 +775,14 @@ async function synthesizePersonalizedReply(
         lines.push(`• ${h.name}${ev.isSynthetic ? ' (Sample Test Record — NOT A VERIFIED REAL-WORLD PROPERTY)' : ''}:`);
         lines.push(`  - Room capacity: ${capacityDesc}`);
 
-        const allExclusions = [...failedReasons, ...unknownReasons];
-        const exclusionText = allExclusions.length > 0 ? allExclusions.join('; ') : 'Mandatory criteria unverified in database records';
+        const allExclusions: string[] = [];
+        if (failedReasons.length > 0) {
+          allExclusions.push(`Failed criteria: ${failedReasons.join('; ')}`);
+        }
+        if (unknownReasons.length > 0) {
+          allExclusions.push(`Unverified criteria: ${unknownReasons.join('; ')}`);
+        }
+        const exclusionText = allExclusions.length > 0 ? allExclusions.join(' | ') : 'Mandatory criteria unverified in database records';
         lines.push(`  - Exclusion reason: Excluded because ${exclusionText}.`);
 
         if (knownFacts.length > 0) {

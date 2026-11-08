@@ -164,6 +164,27 @@ export function enrichRetrievedHotel(
     lastVerifiedAt: hotel.last_verified_at ? String(hotel.last_verified_at).trim() : null,
   };
 
+  const standardFields = [
+    'room_setup',
+    'kitchen_type',
+    'laundry_type',
+    'infant_care_status',
+    'kids_club_age_range',
+    'connecting_rooms_status',
+    'accessibility',
+    'starting_price',
+    'pool_features'
+  ];
+  let knownCount = 0;
+  for (const f of standardFields) {
+    const val = (hotel as any)[f];
+    if (val !== undefined && val !== null && String(val).trim() !== '' && !/not yet|unverified/i.test(String(val))) {
+      knownCount++;
+    }
+  }
+  const completeness = Math.round((knownCount / standardFields.length) * 100) / 100;
+  const confidence = hotel.official_source_url ? 0.85 : 0.50;
+
   return {
     ...hotel,
     priceClassification: {
@@ -172,6 +193,13 @@ export function enrichRetrievedHotel(
       isExceedingBudget,
     },
     provenance,
+    scoreBreakdown: {
+      matchScore: 0,
+      dataCompleteness: completeness,
+      dataConfidence: confidence,
+      evaluatedCriteriaCount: standardFields.length,
+      knownCriteriaCount: knownCount,
+    },
   };
 }
 
@@ -190,6 +218,10 @@ export async function retrieveHotelsFromDatabase(
   const candidates: RetrievedHotel[] = [];
   const missingInformationNotes: string[] = [];
 
+  let retrievalStatus: 'COMPLETE' | 'PARTIAL' | 'INCOMPLETE' | 'FAILED' = 'COMPLETE';
+  let retrievalReason: string | undefined = undefined;
+  let hasDbError = false;
+
   const metadata: RetrievalMetadata = {
     queryTimestamp: new Date().toISOString(),
     destinationApplied: cleanDest,
@@ -201,6 +233,12 @@ export async function retrieveHotelsFromDatabase(
     },
     executionTimeMs: 0,
   };
+
+  if (!cleanDest || cleanDest.length < 2) {
+    retrievalStatus = 'INCOMPLETE';
+    retrievalReason = 'Destination term is empty or insufficient for indexed location filtering.';
+    missingInformationNotes.push('No specific destination provided; candidate pool reflects catalog broad match.');
+  }
 
   // Optional category preference is preserved for ranking, never hard-filtered in SQL
   if (criteria.preferredCategory && criteria.preferredCategory !== 'All') {
@@ -219,23 +257,43 @@ export async function retrieveHotelsFromDatabase(
         .eq('status', 'Active')
         .or(orFilter);
 
-      // CRITICAL FIX: Optional preferred category is NOT hard-filtered in SQL.
-      // Doing so would eliminate otherwise eligible hotels (e.g. family suites, kitchen, laundry).
-      // Category is evaluated downstream during preference ranking.
+      const limit = criteria.limit || 50;
+      if (typeof criteria.offset === 'number' && criteria.offset > 0) {
+        query = query.range(criteria.offset, criteria.offset + limit - 1);
+      } else {
+        query = query.limit(limit);
+      }
 
-      // Hard price filtering is INTENTIONALLY OMITTED in SQL (Constraint 5)
-      // Preserves unknown prices and slightly over-budget candidates so rag-engine.ts
-      // can determine PASS, FAIL, or UNKNOWN.
+      const { data: dbData, error: dbError } = await query.order('rating', { ascending: false, nullsFirst: false });
 
-      const { data: dbData, error: dbError } = await query
-        .order('rating', { ascending: false, nullsFirst: false })
-        .limit(criteria.limit || 50);
-
-      if (!dbError && dbData && dbData.length > 0) {
+      if (dbError) {
+        hasDbError = true;
+        console.warn('[Structured Hotel Retrieval note]: Supabase query error:', dbError.message);
+      } else if (dbData) {
         // Synchronize in-memory cache with fresh active records
         syncUploadedHotels(dbData);
 
-        for (const row of dbData) {
+        // Include any fresh in-memory additions matching destination (e.g. from syncAddedHotel)
+        const existingIds = new Set(dbData.map((r: any) => r.id));
+        const activeLocal = getActiveHotelsRegistry({ maxAgeMs: REGISTRY_CACHE_TTL_MS });
+        const localAdditions = activeLocal.filter(h => {
+          if (existingIds.has(h.id)) return false;
+          if (h.status && h.status !== 'Active') return false;
+          if (cleanDest) {
+            const hDest = (h.destination || '').toLowerCase();
+            const hLoc = (h.location || '').toLowerCase();
+            const hName = (h.name || '').toLowerCase();
+            const target = cleanDest.toLowerCase();
+            return hDest.includes(target) || hLoc.includes(target) || hName.includes(target);
+          }
+          return true;
+        });
+
+        const combinedRows = [...localAdditions, ...dbData];
+        combinedRows.sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0));
+
+        const selectedRows = combinedRows.slice(0, limit);
+        for (const row of selectedRows) {
           const enriched = enrichRetrievedHotel(row, criteria.maxBudgetPerNight);
           candidates.push(enriched);
 
@@ -247,6 +305,13 @@ export async function retrieveHotelsFromDatabase(
           }
         }
 
+        if (candidates.length >= limit) {
+          retrievalStatus = 'PARTIAL';
+          retrievalReason = `Candidate pool reached limit of ${limit} properties; additional catalog listings may exist.`;
+        } else if (retrievalStatus !== 'INCOMPLETE') {
+          retrievalStatus = 'COMPLETE';
+        }
+
         metadata.totalCandidatesRetrieved = candidates.length;
         metadata.executionTimeMs = Date.now() - startTime;
 
@@ -254,9 +319,13 @@ export async function retrieveHotelsFromDatabase(
           metadata,
           candidates,
           missingInformationNotes,
+          retrievalStatus,
+          retrievalReason,
+          totalCatalogMatches: candidates.length,
         };
       }
     } catch (err) {
+      hasDbError = true;
       console.warn('[Structured Hotel Retrieval note]: Supabase live query encountered error, checking synchronized registry:', err);
     }
   }
@@ -268,6 +337,19 @@ export async function retrieveHotelsFromDatabase(
 
   if (!supabase) {
     missingInformationNotes.push('Live database connection unavailable. Query served from fresh active local registry.');
+    if (retrievalStatus !== 'INCOMPLETE') {
+      retrievalStatus = 'PARTIAL';
+      retrievalReason = 'Live database connection unavailable; served from synchronized local cache.';
+    }
+  } else if (hasDbError) {
+    missingInformationNotes.push('Database query encountered an issue. Falling back to active local cache.');
+    if (activeCatalog.length === 0) {
+      retrievalStatus = 'FAILED';
+      retrievalReason = 'Database query failed and active local cache contains zero records.';
+    } else {
+      retrievalStatus = 'PARTIAL';
+      retrievalReason = 'Live query failed; candidate pool served from local cache.';
+    }
   }
 
   const matchedFromCatalog = activeCatalog.filter(h => {
@@ -288,7 +370,10 @@ export async function retrieveHotelsFromDatabase(
     return true;
   });
 
-  for (const row of matchedFromCatalog) {
+  const limit = criteria.limit || 50;
+  const paginatedCatalog = matchedFromCatalog.slice(criteria.offset || 0, (criteria.offset || 0) + limit);
+
+  for (const row of paginatedCatalog) {
     const enriched = enrichRetrievedHotel(row, criteria.maxBudgetPerNight);
     candidates.push(enriched);
 
@@ -304,5 +389,8 @@ export async function retrieveHotelsFromDatabase(
     metadata,
     candidates,
     missingInformationNotes,
+    retrievalStatus,
+    retrievalReason,
+    totalCatalogMatches: candidates.length,
   };
 }

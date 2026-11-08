@@ -215,7 +215,7 @@ async function runTestSuite() {
   }
 
   // 10. Eligible hotel -> 'eligible' (Emerald Green)
-  const eligibleHotel: RecommendedHotel = {
+  const eligibleHotel: any = {
     id: 'HT-ELIGIBLE-01',
     name: 'Verified Family Haven',
     destination: 'Orlando, FL',

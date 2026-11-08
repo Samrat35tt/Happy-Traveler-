@@ -434,7 +434,7 @@ async function runTestSuite() {
   // R3: Blocks fabricated guaranteed connecting rooms claim
   const fakeGuaranteedReply = "Cedar Vista Resort offers guaranteed connecting rooms for your family.";
   const valR3 = validateGeneratedResponse(fakeGuaranteedReply, [
-    { ...hotelReqConn, matchScore: 90, matchReasons: [], evaluationDetail: evalReqConn } as RecommendedHotel
+    { ...hotelReqConn, matchScore: 90, matchReasons: [], evaluationDetail: evalReqConn } as unknown as RecommendedHotel
   ], intentGuaranteedConn);
   assert(
     'R3',
@@ -444,7 +444,7 @@ async function runTestSuite() {
 
   // R4: Blocks price violations
   const valR4 = validateGeneratedResponse("Great match for your family!", [
-    { ...hotelBudgetFail, matchScore: 90, matchReasons: [], evaluationDetail: evalBudgetFail } as RecommendedHotel
+    { ...hotelBudgetFail, matchScore: 90, matchReasons: [], evaluationDetail: evalBudgetFail } as unknown as RecommendedHotel
   ], intentBudget);
   assert(
     'R4',

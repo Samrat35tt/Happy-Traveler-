@@ -9,7 +9,9 @@ import {
   AccessibilityFeatureType,
   AttributeEvaluationResult,
   RoomCapacityEvaluation,
-  HotelEvaluationDetail
+  HotelEvaluationDetail,
+  HotelScoreBreakdown,
+  ClaimProvenance,
 } from './types';
 
 /**
@@ -1858,13 +1860,166 @@ export interface MatchCriteriaBreakdown {
   amenitiesMatch: string[];
 }
 
+/**
+ * Decoupled Data Completeness: Fraction of essential family criteria documented in catalog (0.0 - 1.0).
+ */
+export function calculateDataCompleteness(hotel: HotelRecord): {
+  score: number;
+  knownCount: number;
+  totalCount: number;
+  missingFields: string[];
+} {
+  const standardFamilyFields = [
+    'room_setup',
+    'kitchen_type',
+    'laundry_type',
+    'infant_care_status',
+    'kids_club_age_range',
+    'connecting_rooms_status',
+    'accessibility',
+    'starting_price',
+    'pool_features',
+    'baby_gear',
+    'teen_activities',
+    'shuttle_transportation',
+  ];
+  const missing: string[] = [];
+  let knownCount = 0;
+
+  for (const field of standardFamilyFields) {
+    const val = (hotel as any)[field];
+    if (
+      val !== undefined &&
+      val !== null &&
+      String(val).trim() !== '' &&
+      !/not yet|none listed|unverified|unknown/i.test(String(val))
+    ) {
+      knownCount++;
+    } else {
+      missing.push(field);
+    }
+  }
+
+  const score = standardFamilyFields.length > 0
+    ? Math.round((knownCount / standardFamilyFields.length) * 100) / 100
+    : 1.0;
+
+  return {
+    score,
+    knownCount,
+    totalCount: standardFamilyFields.length,
+    missingFields: missing,
+  };
+}
+
+/**
+ * Decoupled Data Confidence: Provenance reliability and freshness of catalog record (0.0 - 1.0).
+ */
+export function calculateDataConfidence(hotel: HotelRecord, isSynthetic: boolean): number {
+  if (isSynthetic) return 0.20;
+
+  let confidence = 0.50; // Baseline unverified
+
+  const officialUrl = hotel.official_source_url || '';
+  if (officialUrl) {
+    if (/disney|marriott|hilton|hyatt|loews|fourseasons|omnihotels/i.test(officialUrl)) {
+      confidence = 0.90; // Primary official brand domain
+    } else {
+      confidence = 0.80; // Official property site
+    }
+  }
+
+  if (hotel.additional_source_url) {
+    confidence = Math.min(1.0, confidence + 0.05);
+  }
+
+  if (hotel.last_verified_at) {
+    const verifiedDate = new Date(hotel.last_verified_at).getTime();
+    if (!isNaN(verifiedDate)) {
+      const daysOld = Math.floor((Date.now() - verifiedDate) / (1000 * 60 * 60 * 24));
+      if (daysOld <= 90) {
+        confidence = Math.min(1.0, confidence + 0.05);
+      } else if (daysOld > 365) {
+        confidence = Math.max(0.40, confidence - 0.10);
+      }
+    }
+  } else {
+    confidence = Math.max(0.40, confidence - 0.05);
+  }
+
+  return Math.round(confidence * 100) / 100;
+}
+
+/**
+ * Claim-Level Provenance Mapping for Key Family Attributes.
+ */
+export function calculateClaimProvenance(hotel: HotelRecord, isSynthetic: boolean): Record<string, ClaimProvenance> {
+  const fields = [
+    'room_setup',
+    'kitchen_type',
+    'laundry_type',
+    'infant_care_status',
+    'kids_club_age_range',
+    'connecting_rooms_status',
+    'accessibility',
+    'starting_price',
+    'pool_features',
+    'baby_gear',
+  ];
+
+  const result: Record<string, ClaimProvenance> = {};
+  for (const field of fields) {
+    const rawVal = (hotel as any)[field];
+    const isPresent = rawVal !== undefined && rawVal !== null && String(rawVal).trim() !== '';
+    const isUnverifiedVal = isPresent && /unconfirmed|unverified|not yet|unknown/i.test(String(rawVal));
+
+    if (!isPresent) {
+      result[field] = {
+        status: 'MISSING',
+        sourceUrl: null,
+        lastVerifiedAt: null,
+        notes: 'Field has no documented record in database',
+      };
+    } else if (isSynthetic || isUnverifiedVal) {
+      result[field] = {
+        status: 'UNVERIFIED',
+        sourceUrl: hotel.official_source_url || null,
+        lastVerifiedAt: hotel.last_verified_at || null,
+        notes: isSynthetic ? 'Synthetic test record' : 'Unconfirmed/unverified field value',
+      };
+    } else {
+      result[field] = {
+        status: 'VERIFIED',
+        sourceUrl: hotel.official_source_url || null,
+        lastVerifiedAt: hotel.last_verified_at || null,
+      };
+    }
+  }
+  return result;
+}
+
 export function evaluateHotelRAG(
   hotel: HotelRecord,
   intent: ParsedTripIntent,
   semanticVibeScore: number = 0.85
-): { matchScore: number; matchReasons: string[]; criteria: MatchCriteriaBreakdown; evaluationDetail: HotelEvaluationDetail } {
+): {
+  matchScore: number;
+  dataCompleteness: number;
+  dataConfidence: number;
+  scoreBreakdown: HotelScoreBreakdown;
+  claimProvenance: Record<string, ClaimProvenance>;
+  matchReasons: string[];
+  criteria: MatchCriteriaBreakdown;
+  evaluationDetail: HotelEvaluationDetail;
+} {
   const evaluationDetail = evaluateMandatoryRequirements(hotel, intent);
   const isSynthetic = evaluationDetail.isSynthetic;
+
+  // Tripartite Calculation: Decoupled Data Completeness & Data Confidence
+  const completenessData = calculateDataCompleteness(hotel);
+  const dataConfidence = calculateDataConfidence(hotel, isSynthetic);
+  const claimProvenance = calculateClaimProvenance(hotel, isSynthetic);
+
   let score = 50; // Baseline candidate score
   const reasons: string[] = [];
   const criteria: MatchCriteriaBreakdown = {
@@ -1878,11 +2033,6 @@ export function evaluateHotelRAG(
   // Add mandatory requirements met to reasons
   if (evaluationDetail.requirementsMet.length > 0) {
     reasons.push(...evaluationDetail.requirementsMet);
-  }
-
-  // If failed mandatory requirements, penalize score heavily
-  if (!evaluationDetail.overallQualified) {
-    score -= 40;
   }
 
   // 1. Kids Club Age Range Evaluation (supports hyphens, en-dashes, em-dashes, 'to', '4+', 'all ages')
@@ -1928,13 +2078,13 @@ export function evaluateHotelRAG(
       const youngerKids = intent.kidsAges.filter(age => age < minAge);
 
       if (eligibleKids.length === intent.kidsAges.length) {
-        score += 20;
+        score += 30;
         criteria.kidsClubMatch = true;
         reasons.push(
           `Kids Club verified for ages ${minAge}–${maxAge} (all children eligible: ${eligibleKids.join(', ')} yrs)`
         );
       } else if (eligibleKids.length > 0) {
-        score += 14;
+        score += 20;
         criteria.kidsClubMatch = true;
         const note = youngerKids.length > 0 ? ` (younger child ${youngerKids.join(', ')} yrs covered by infant care)` : '';
         reasons.push(
@@ -1944,9 +2094,11 @@ export function evaluateHotelRAG(
         score -= 10;
         reasons.push(`Kids Club requires ages ${minAge}–${maxAge} (your children: ${intent.kidsAges.join(', ')} yrs)`);
       }
-    } else if (/none|not|n\/a/i.test(normalizedRange) || !normalizedRange) {
+    } else if (/none|not\s+available|no\s+kids\s+club/i.test(normalizedRange)) {
       score -= 10;
-      reasons.push('No dedicated kids club facility on-site');
+      reasons.push('Kids club verified not available on-site');
+    } else {
+      reasons.push('Kids club age boundaries and supervision are unverified in database');
     }
   }
 
@@ -1960,9 +2112,11 @@ export function evaluateHotelRAG(
       score += 20;
       criteria.infantCareMatch = true;
       reasons.push(`Verified Infant Care: ${hotel.infant_care_status}`);
-    } else {
+    } else if (hasNegative) {
       score -= 25;
       reasons.push('Infant care not officially offered at this property');
+    } else {
+      reasons.push('Infant care facilities are unverified in database records');
     }
   }
 
@@ -1970,10 +2124,11 @@ export function evaluateHotelRAG(
   if (intent.requiresConnectingRooms) {
     const connLower = (hotel.connecting_rooms_status || '').toLowerCase().trim();
     const hasNegative = /not\s+available|not\s+guaranteed|none|unavailable|no\b|unconfirmed/i.test(connLower);
+    const isExplicitlyDenied = /not\s+available|none|unavailable|no\s+connecting/i.test(connLower);
 
-    if (hasNegative) {
+    if (isExplicitlyDenied) {
       score -= 15;
-      reasons.push('Connecting rooms are not offered at this property');
+      reasons.push('Connecting rooms verified not offered at this property');
     } else if (connLower.includes('guarantee') || connLower.includes('confirmed')) {
       score += 15;
       criteria.connectingRoomsMatch = true;
@@ -1982,12 +2137,11 @@ export function evaluateHotelRAG(
       score += 12;
       criteria.connectingRoomsMatch = true;
       reasons.push('Connecting family rooms available upon booking');
-    } else if (connLower.includes('request')) {
+    } else if (connLower.includes('request') || /not\s+guaranteed|unconfirmed/.test(connLower)) {
       score += 6;
       criteria.connectingRoomsMatch = true;
-      reasons.push('Connecting rooms available on request (subject to arrival)');
+      reasons.push('Connecting rooms available on request (subject to arrival, not guaranteed at booking)');
     } else {
-      score -= 10;
       reasons.push('Connecting rooms availability unverified for this property');
     }
   }
@@ -2075,21 +2229,23 @@ export function evaluateHotelRAG(
     }
   }
 
-  // 6. Semantic Rating & Quality Vibe Match
-  const rating = hotel.rating !== undefined && hotel.rating !== null ? Number(hotel.rating) : 0;
-  const ratingBonus = Math.round((rating - 4.0) * 20); // 4.5 -> +10, 4.8 -> +16
-  score += Math.max(0, ratingBonus);
-
-  const reviewCount = Number(hotel.review_count) || 0;
-  if (reviewCount > 2000) {
-    score += 5;
-    reasons.push(`Highly verified (${reviewCount.toLocaleString()} family reviews)`);
-  }
-
+  // 6. Explicit Constraint Fulfillment Score (Star rating and review inflation decoupled)
   const finalScore = Math.min(99, Math.max(20, Math.round(score)));
+
+  const scoreBreakdown: HotelScoreBreakdown = {
+    matchScore: finalScore,
+    dataCompleteness: completenessData.score,
+    dataConfidence: dataConfidence,
+    evaluatedCriteriaCount: completenessData.totalCount,
+    knownCriteriaCount: completenessData.knownCount,
+  };
 
   return {
     matchScore: finalScore,
+    dataCompleteness: completenessData.score,
+    dataConfidence: dataConfidence,
+    scoreBreakdown,
+    claimProvenance,
     matchReasons: reasons.length > 0 ? reasons : [`Top rated family resort in ${hotel.destination || hotel.location || 'the area'}`],
     criteria,
     evaluationDetail,

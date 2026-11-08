@@ -1,10 +1,15 @@
 import OpenAI from 'openai';
 import { ParsedTripIntent, UserFamilyContext } from './types';
 
-const apiKey = process.env.OPENAI_API_KEY;
+const rawKey = process.env.OPENAI_API_KEY;
+const apiKey = rawKey && !rawKey.includes('placeholder') && !rawKey.includes('your-openai-api-key') ? rawKey : '';
 
 export const openaiClient = apiKey
-  ? new OpenAI({ apiKey })
+  ? new OpenAI({
+      apiKey,
+      timeout: 8000,
+      maxRetries: 2,
+    })
   : null;
 
 // Helper: Convert Bengali numerals (০-৯) to Western digits (0-9)

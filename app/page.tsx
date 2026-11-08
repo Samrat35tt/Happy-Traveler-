@@ -15,7 +15,6 @@ import {
 import { HotelData } from "@/components/HotelCard";
 import { HorizontalHotelCard, HorizontalCardHotel } from "@/components/HorizontalHotelCard";
 import { HotelDetailsModal } from "@/components/HotelDetailsModal";
-import { HotelMap } from "@/components/HotelMap";
 import { ProfileView } from "@/components/ProfileView";
 import { EditProfileView } from "@/components/EditProfileView";
 import { MyTripsView } from "@/components/MyTripsView";
@@ -43,8 +42,6 @@ import {
   Check,
   Clock,
   Sparkles,
-  Map as MapIcon,
-  LayoutGrid,
 } from "lucide-react";
 
 export interface ChatMessage {
@@ -226,8 +223,6 @@ export default function HappyTravelerApp() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
   const [selectedHotel, setSelectedHotel] = useState<HotelData | null>(null);
-  const [selectedMapHotelId, setSelectedMapHotelId] = useState<string | null>(null);
-  const [mapViewMode, setMapViewMode] = useState<"both" | "cards" | "map">("both");
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [profileVersion, setProfileVersion] = useState(0);
@@ -1024,161 +1019,71 @@ export default function HappyTravelerApp() {
                       )}
                     </div>
 
-                    {/* Dynamic Hotel Cards & Map Integration from Decision Engine */}
+                    {/* Dynamic Hotel Cards from Decision Engine */}
                     {msg.horizontalHotels && msg.horizontalHotels.length > 0 && (
-                      <div className="w-full sm:pl-12 pt-2 flex flex-col gap-3">
-                        {/* Map & View Controls */}
-                        <div className="flex items-center justify-between gap-2 bg-gray-50/80 px-3 py-1.5 rounded-xl border border-gray-200/80">
-                          <span className="text-xs font-semibold text-gray-700">
-                            Verified Results ({msg.horizontalHotels.length} {msg.horizontalHotels.length === 1 ? "property" : "properties"})
-                          </span>
-
-                          <div className="flex items-center gap-1 bg-white p-0.5 rounded-lg border border-gray-200 shadow-2xs">
-                            <button
-                              type="button"
-                              onClick={() => setMapViewMode("both")}
-                              className={`px-2.5 py-1 text-xs font-medium rounded-md transition-all flex items-center gap-1.5 ${
-                                mapViewMode === "both"
-                                  ? "bg-[#4B5F9B] text-white shadow-2xs font-semibold"
-                                  : "text-gray-600 hover:text-gray-900 hover:bg-gray-50"
-                              }`}
-                              title="Show Cards and Map side-by-side"
-                            >
-                              <LayoutGrid className="w-3.5 h-3.5" />
-                              <span className="hidden sm:inline">Cards & Map</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setMapViewMode("cards")}
-                              className={`px-2.5 py-1 text-xs font-medium rounded-md transition-all flex items-center gap-1.5 ${
-                                mapViewMode === "cards"
-                                  ? "bg-[#4B5F9B] text-white shadow-2xs font-semibold"
-                                  : "text-gray-600 hover:text-gray-900 hover:bg-gray-50"
-                              }`}
-                              title="Show Cards Only"
-                            >
-                              <LayoutGrid className="w-3.5 h-3.5" />
-                              <span>Cards</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setMapViewMode("map")}
-                              className={`px-2.5 py-1 text-xs font-medium rounded-md transition-all flex items-center gap-1.5 ${
-                                mapViewMode === "map"
-                                  ? "bg-[#4B5F9B] text-white shadow-2xs font-semibold"
-                                  : "text-gray-600 hover:text-gray-900 hover:bg-gray-50"
-                              }`}
-                              title="Show Map Only"
-                            >
-                              <MapIcon className="w-3.5 h-3.5" />
-                              <span>Map</span>
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Layout: Split view (cards + sticky map), Cards only, or Map only */}
-                        <div className={`w-full ${
-                          mapViewMode === "both"
-                            ? "grid grid-cols-1 lg:grid-cols-12 gap-4 items-start"
-                            : "flex flex-col gap-4"
-                        }`}>
-                          {/* Cards Grid */}
-                          {(mapViewMode === "both" || mapViewMode === "cards") && (
-                            <div className={`${
-                              mapViewMode === "both"
-                                ? "lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4"
-                                : "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
-                            }`}>
-                              {msg.horizontalHotels.map((hotel) => (
-                                <HorizontalHotelCard
-                                  key={hotel.id}
-                                  hotel={hotel}
-                                  isSelected={selectedMapHotelId === hotel.id}
-                                  onSelectHotel={(id) => setSelectedMapHotelId(id)}
-                                  isSaved={savedHotels.some((h) => h.id === hotel.id)}
-                                  onViewDetails={(selected) => setSelectedHotel(selected)}
-                                  onToggleSave={async (id) => {
-                                    const isAlreadySaved = savedHotels.some((h) => h.id === hotel.id);
-                                    if (isAlreadySaved) {
-                                      // UNSAVE: Remove from state and localStorage
-                                      const updated = savedHotels.filter((h) => h.id !== hotel.id);
-                                      setSavedHotels(updated);
-                                      try {
-                                        localStorage.setItem(LOCAL_SAVED_HOTELS_KEY, JSON.stringify(updated));
-                                      } catch (e) {
-                                        console.warn("Local storage unsave error", e);
-                                      }
-                                      if (currentUser?.id && UUID_REGEX.test(currentUser.id)) {
-                                        try {
-                                          await supabase
-                                            .from("saved_hotels")
-                                            .delete()
-                                            .eq("user_id", currentUser.id)
-                                            .eq("hotel_id", id);
-                                        } catch (e) {
-                                          console.warn("Supabase unsave error", e);
-                                        }
-                                      }
-                                      showToast(`Removed ${hotel.name} from your Saved Hotels!`);
-                                    } else {
-                                      // SAVE: Add to state and prepend to localStorage
-                                      const savedItem = {
-                                        ...hotel,
-                                        tripTag: hotel.location?.toLowerCase().includes("miami") ? "miami" : "orlando",
-                                        notes: `Saved from chat: ${hotel.name}`,
-                                      };
-                                      const updated = [savedItem, ...savedHotels.filter((h) => h.id !== hotel.id)];
-                                      setSavedHotels(updated);
-                                      try {
-                                        localStorage.setItem(LOCAL_SAVED_HOTELS_KEY, JSON.stringify(updated));
-                                      } catch (e) {
-                                        console.warn("Local storage save error", e);
-                                      }
-                                      if (currentUser?.id && UUID_REGEX.test(currentUser.id)) {
-                                        try {
-                                          await supabase.from("saved_hotels").upsert(
-                                            {
-                                              user_id: currentUser.id,
-                                              hotel_id: id,
-                                              notes: "Saved from chat: " + hotel.name,
-                                            },
-                                            { onConflict: "user_id,hotel_id" }
-                                          );
-                                        } catch (e) {
-                                          console.warn("Supabase save error", e);
-                                        }
-                                      }
-                                      showToast(`Saved ${hotel.name} to your Saved Hotels!`);
-                                    }
-                                  }}
-                                />
-                              ))}
-                            </div>
-                          )}
-
-                          {/* Map View */}
-                          {(mapViewMode === "both" || mapViewMode === "map") && (
-                            <div className={`${
-                              mapViewMode === "both"
-                                ? "lg:col-span-5 lg:sticky lg:top-4"
-                                : "w-full"
-                            }`}>
-                              <HotelMap
-                                hotels={msg.horizontalHotels}
-                                selectedHotelId={selectedMapHotelId}
-                                onSelectHotel={(id) => {
-                                  setSelectedMapHotelId(id);
-                                  const cardEl = document.getElementById(`hotel-card-${id}`);
-                                  if (cardEl) {
-                                    cardEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:pl-12 w-full pt-1">
+                        {msg.horizontalHotels.map((hotel) => (
+                          <HorizontalHotelCard
+                            key={hotel.id}
+                            hotel={hotel}
+                            isSaved={savedHotels.some((h) => h.id === hotel.id)}
+                            onViewDetails={(selected) => setSelectedHotel(selected)}
+                            onToggleSave={async (id) => {
+                              const isAlreadySaved = savedHotels.some((h) => h.id === hotel.id);
+                              if (isAlreadySaved) {
+                                // UNSAVE: Remove from state and localStorage
+                                const updated = savedHotels.filter((h) => h.id !== hotel.id);
+                                setSavedHotels(updated);
+                                try {
+                                  localStorage.setItem(LOCAL_SAVED_HOTELS_KEY, JSON.stringify(updated));
+                                } catch (e) {
+                                  console.warn("Local storage unsave error", e);
+                                }
+                                if (currentUser?.id && UUID_REGEX.test(currentUser.id)) {
+                                  try {
+                                    await supabase
+                                      .from("saved_hotels")
+                                      .delete()
+                                      .eq("user_id", currentUser.id)
+                                      .eq("hotel_id", id);
+                                  } catch (e) {
+                                    console.warn("Supabase unsave error", e);
                                   }
-                                }}
-                                onViewDetails={(selected) => setSelectedHotel(selected)}
-                                className={mapViewMode === "both" ? "h-[520px]" : "h-[450px]"}
-                              />
-                            </div>
-                          )}
-                        </div>
+                                }
+                                showToast(`Removed ${hotel.name} from your Saved Hotels!`);
+                              } else {
+                                // SAVE: Add to state and prepend to localStorage
+                                const savedItem = {
+                                  ...hotel,
+                                  tripTag: hotel.location?.toLowerCase().includes("miami") ? "miami" : "orlando",
+                                  notes: `Saved from chat: ${hotel.name}`,
+                                };
+                                const updated = [savedItem, ...savedHotels.filter((h) => h.id !== hotel.id)];
+                                setSavedHotels(updated);
+                                try {
+                                  localStorage.setItem(LOCAL_SAVED_HOTELS_KEY, JSON.stringify(updated));
+                                } catch (e) {
+                                  console.warn("Local storage save error", e);
+                                }
+                                if (currentUser?.id && UUID_REGEX.test(currentUser.id)) {
+                                  try {
+                                    await supabase.from("saved_hotels").upsert(
+                                      {
+                                        user_id: currentUser.id,
+                                        hotel_id: id,
+                                        notes: "Saved from chat: " + hotel.name,
+                                      },
+                                      { onConflict: "user_id,hotel_id" }
+                                    );
+                                  } catch (e) {
+                                    console.warn("Supabase save error", e);
+                                  }
+                                }
+                                showToast(`Saved ${hotel.name} to your Saved Hotels!`);
+                              }
+                            }}
+                          />
+                        ))}
                       </div>
                     )}
                   </div>

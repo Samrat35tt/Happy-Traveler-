@@ -150,9 +150,7 @@ export async function POST(req: NextRequest) {
             if (Array.isArray(result.recommendedHotels)) {
               for (const rh of result.recommendedHotels) {
                 if (!rh.id) continue;
-                const { data: cur } = await supabase.from('hotels').select('queries_count').eq('id', rh.id).single();
-                const nextCnt = (Number(cur?.queries_count) || 0) + 1;
-                await supabase.from('hotels').update({ queries_count: nextCnt }).eq('id', rh.id);
+                await supabase.rpc('increment_hotel_queries_count', { hotel_id: rh.id });
               }
             }
           })

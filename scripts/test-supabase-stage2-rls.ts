@@ -21,6 +21,21 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import * as fs from 'fs';
 import * as path from 'path';
 
+// Load .env.local if present
+const envPath = path.resolve(__dirname, '../.env.local');
+if (fs.existsSync(envPath)) {
+  const envText = fs.readFileSync(envPath, 'utf8');
+  envText.split('\n').forEach(l => {
+    const [k, ...v] = l.split('=');
+    if (k && v.length) {
+      const val = v.join('=').trim().replace(/^['"]|['"]$/g, '');
+      if (!process.env[k.trim()]) {
+        process.env[k.trim()] = val;
+      }
+    }
+  });
+}
+
 // Command line flags
 const isStrictMode = process.argv.includes('--strict') || process.env.STRICT_STAGING_MODE === 'true';
 
@@ -185,6 +200,44 @@ async function runStaticSqlChecks() {
     (sqlContent.includes('REVOKE ALL ON TABLE public.hotels FROM PUBLIC, anon;') &&
      sqlContent.includes('GRANT SELECT ON TABLE public.hotels TO anon;') &&
      sqlContent.includes('GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.hotels TO authenticated;')) ? 'PASS' : 'FAIL');
+
+  recordResult('STATIC_SQL', 'STG2-SQL-13', 'REFERENCES on public.profiles(id) granted to anon and authenticated for foreign key integrity',
+    sqlContent.includes('GRANT REFERENCES (id) ON TABLE public.profiles TO anon, authenticated;') ? 'PASS' : 'FAIL');
+
+  // ─── Migration 2 (TASK-G2-01): Trigram GIN and JSONB Amenities Index Contract Checks ───
+  const trgmSqlPath = path.join(__dirname, '../supabase/migrations/20261108000002_add_trigram_gin_indexes.sql');
+  const trgmExists = fs.existsSync(trgmSqlPath);
+  const trgmSqlContent = trgmExists ? fs.readFileSync(trgmSqlPath, 'utf8') : '';
+
+  recordResult('STATIC_SQL', 'STG2-TRGM-01', 'Trigram GIN migration file exists and is non-empty',
+    (trgmExists && trgmSqlContent.trim().length > 0) ? 'PASS' : 'FAIL');
+
+  recordResult('STATIC_SQL', 'STG2-TRGM-02', 'pg_trgm extension enabled idempotently (CREATE EXTENSION IF NOT EXISTS pg_trgm)',
+    trgmSqlContent.includes('CREATE EXTENSION IF NOT EXISTS pg_trgm;') ? 'PASS' : 'FAIL');
+
+  const hasTrgmDest = /CREATE INDEX IF NOT EXISTS idx_hotels_destination_trgm\s+ON public\.hotels USING gin\s*\(destination gin_trgm_ops\);/i.test(trgmSqlContent);
+  const hasTrgmLoc = /CREATE INDEX IF NOT EXISTS idx_hotels_location_trgm\s+ON public\.hotels USING gin\s*\(location gin_trgm_ops\);/i.test(trgmSqlContent);
+  const hasTrgmName = /CREATE INDEX IF NOT EXISTS idx_hotels_name_trgm\s+ON public\.hotels USING gin\s*\(name gin_trgm_ops\);/i.test(trgmSqlContent);
+
+  recordResult('STATIC_SQL', 'STG2-TRGM-03', 'Trigram GIN indexes created on searchable columns (destination, location, name)',
+    (hasTrgmDest && hasTrgmLoc && hasTrgmName) ? 'PASS' : 'FAIL');
+
+  const hasAmenitiesGin = /CREATE INDEX IF NOT EXISTS idx_hotels_amenities_gin\s+ON public\.hotels USING gin\s*\(amenities\);/i.test(trgmSqlContent);
+
+  recordResult('STATIC_SQL', 'STG2-TRGM-04', 'JSONB GIN index created on amenities column',
+    hasAmenitiesGin ? 'PASS' : 'FAIL');
+
+  const downSqlPath = path.join(__dirname, '../supabase/migrations/20261108000002_add_trigram_gin_indexes.down.sql');
+  const downExists = fs.existsSync(downSqlPath);
+  const downSqlContent = downExists ? fs.readFileSync(downSqlPath, 'utf8') : '';
+
+  const downDropsAll = downSqlContent.includes('DROP INDEX IF EXISTS public.idx_hotels_destination_trgm;') &&
+                       downSqlContent.includes('DROP INDEX IF EXISTS public.idx_hotels_location_trgm;') &&
+                       downSqlContent.includes('DROP INDEX IF EXISTS public.idx_hotels_name_trgm;') &&
+                       downSqlContent.includes('DROP INDEX IF EXISTS public.idx_hotels_amenities_gin;');
+
+  recordResult('STATIC_SQL', 'STG2-TRGM-05', 'Down-migration exists and safely drops all Trigram & JSONB GIN indexes',
+    (downExists && downDropsAll) ? 'PASS' : 'FAIL');
 }
 
 // ─── 2. REAL SUPABASE JWT & DATABASE RLS INTEGRATION TESTS ───────────────────
@@ -207,7 +260,7 @@ async function runLiveJwtRlsTests() {
     'LIVE-RLS-06', 'LIVE-RLS-07', 'LIVE-RLS-08', 'LIVE-RLS-09', 'LIVE-RLS-10',
     'LIVE-RLS-11', 'LIVE-RLS-12', 'LIVE-RLS-13', 'LIVE-RLS-14', 'LIVE-RLS-15',
     'LIVE-RLS-16', 'LIVE-RLS-17', 'LIVE-RLS-18', 'LIVE-RLS-19', 'LIVE-RLS-20',
-    'LIVE-RLS-21', 'LIVE-RLS-22', 'LIVE-TEARDOWN'
+    'LIVE-RLS-21', 'LIVE-RLS-22', 'LIVE-RLS-23', 'LIVE-RLS-24', 'LIVE-TEARDOWN'
   ];
 
   // In strict mode: require explicit staging credentials
@@ -473,12 +526,38 @@ async function runLiveJwtRlsTests() {
     const anonRpcDenied = Boolean(anonRpcErr);
     recordResult('LIVE_JWT_RLS', 'LIVE-RLS-22', 'Anonymous client cannot execute is_admin() (Permission denied)', anonRpcDenied ? 'PASS' : 'FAIL');
 
+    // ─── TEST 17: Anonymous Search Query Insert with Foreign Key Verification ────
+    const testQueryText = `Anon Search Query ${testRunId}`;
+    const { error: anonSearchErr } = await anonClient
+      .from('search_queries')
+      .insert([{
+        query_text: testQueryText,
+        destination: 'Orlando, FL',
+        results_count: 5,
+      }]);
+    const anonSearchPassed = !anonSearchErr;
+    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-23', 'Anonymous client inserts search_queries with FK check on profiles', anonSearchPassed ? 'PASS' : 'FAIL', anonSearchErr ? anonSearchErr.message : undefined);
+
+    // ─── TEST 18: Atomic Hotel Queries Count Counter RPC (PGRST203 Elimination) ──
+    const { data: countBefore } = await serviceClient.from('hotels').select('queries_count').eq('id', 'HT-1002').single();
+    const prevCount = countBefore?.queries_count ?? 0;
+    const { error: rpcErr } = await anonClient.rpc('increment_hotel_queries_count', { hotel_id: 'HT-1002' });
+    const { data: countAfter } = await serviceClient.from('hotels').select('queries_count').eq('id', 'HT-1002').single();
+    const rpcPassed = !rpcErr && (countAfter?.queries_count === prevCount + 1);
+    recordResult('LIVE_JWT_RLS', 'LIVE-RLS-24', 'Anonymous client increments hotel queries_count via single TEXT RPC overload', rpcPassed ? 'PASS' : 'FAIL', rpcErr ? rpcErr.message : undefined);
+
   } catch (err: any) {
     console.error('\n🛑 [LIVE TEST EXECUTION / SETUP ERROR]:', err.message);
     recordResult('LIVE_JWT_RLS', 'LIVE-RLS-ERROR', 'Live Test Suite Execution', 'FAIL', err.message);
   } finally {
     // ─── GUARANTEED TEARDOWN: ALL CREATED ARTIFACTS AND USERS ───────────────────
     console.log('\n  ─── TEARDOWN: Guaranteed Isolated Cleanup ───');
+    try {
+      await serviceClient.from('search_queries').delete().ilike('query_text', `%${testRunId}%`);
+    } catch (e: any) {
+      cleanupErrors.push(`Exception deleting search_queries for run ${testRunId}: ${e.message}`);
+    }
+
     for (const hId of createdHotelIds) {
       try {
         const { error } = await serviceClient.from('hotels').delete().eq('id', hId);
@@ -527,11 +606,17 @@ async function runRegressionSuite() {
 
   const { execSync } = require('child_process');
   try {
-    const outMandatory = execSync('npx tsx scripts/verify-mandatory-matching.ts', { encoding: 'utf8' });
+    const outMandatory = execSync('npx tsx scripts/verify-mandatory-matching.ts', {
+      encoding: 'utf8',
+      maxBuffer: 10 * 1024 * 1024,
+    });
     const matchPass = outMandatory.includes('49/49 Passed (100%)');
     recordResult('REGRESSION', 'REG-01', 'Mandatory Requirement Matching Suite (49/49 assertions)', matchPass ? 'PASS' : 'FAIL');
 
-    const outRag = execSync('npx tsx scripts/verify-rag-engine.ts', { encoding: 'utf8' });
+    const outRag = execSync('npx tsx scripts/verify-rag-engine.ts', {
+      encoding: 'utf8',
+      maxBuffer: 10 * 1024 * 1024,
+    });
     const ragPass = outRag.includes('26 / 26 Passed (100% SUCCESS)');
     recordResult('REGRESSION', 'REG-02', 'Enterprise RAG & Threat Firewall Suite (26/26 assertions)', ragPass ? 'PASS' : 'FAIL');
   } catch (err: any) {

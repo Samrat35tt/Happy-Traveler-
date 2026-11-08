@@ -261,6 +261,31 @@ export interface HotelSearchCriteria {
   preferredCategory?: 'Resort' | 'Hotel' | 'Villa' | 'Boutique' | 'Apartment' | 'All' | null;
   keyAmenities?: string[];
   limit?: number;
+  offset?: number;
+}
+
+/**
+ * Tripartite claim-level verification provenance.
+ */
+export type ClaimVerificationStatus = 'VERIFIED' | 'UNVERIFIED' | 'MISSING' | 'INFERRED';
+
+export interface ClaimProvenance {
+  status: ClaimVerificationStatus;
+  sourceUrl?: string | null;
+  lastVerifiedAt?: string | null;
+  notes?: string;
+}
+
+/**
+ * Decoupled Tripartite Score Breakdown:
+ * Separates explicit constraint match score from catalog completeness and provenance confidence.
+ */
+export interface HotelScoreBreakdown {
+  matchScore: number;         // 0 - 100: how well property satisfies explicit user family constraints
+  dataCompleteness: number;   // 0.0 - 1.0: fraction of required family criteria with known data
+  dataConfidence: number;     // 0.0 - 1.0: reliability/provenance of the evaluated data
+  evaluatedCriteriaCount: number;
+  knownCriteriaCount: number;
 }
 
 /**
@@ -278,6 +303,7 @@ export interface RetrievedHotel extends HotelRecord {
     additionalSourceUrl: string | null;
     lastVerifiedAt: string | null;
   };
+  scoreBreakdown?: HotelScoreBreakdown;
 }
 
 /**
@@ -298,6 +324,11 @@ export interface RetrievalMetadata {
 }
 
 /**
+ * Staged retrieval completeness states.
+ */
+export type RetrievalCompletenessStatus = 'COMPLETE' | 'PARTIAL' | 'INCOMPLETE' | 'FAILED';
+
+/**
  * Pure candidate retrieval result returned to the decision engine.
  * Completely decoupled from mandatory eligibility evaluation.
  */
@@ -305,6 +336,9 @@ export interface HotelRetrievalResult {
   metadata: RetrievalMetadata;
   candidates: RetrievedHotel[];
   missingInformationNotes: string[];
+  retrievalStatus: RetrievalCompletenessStatus;
+  retrievalReason?: string;
+  totalCatalogMatches?: number;
 }
 
 /**
@@ -321,9 +355,13 @@ export interface PreferenceRanking {
 
 export interface RecommendedHotel extends HotelRecord {
   matchScore: number;
+  dataCompleteness: number;
+  dataConfidence: number;
+  scoreBreakdown: HotelScoreBreakdown;
   matchReasons: string[];
   isSynthetic?: boolean;
   evaluationDetail?: HotelEvaluationDetail;
+  claimProvenance?: Record<string, ClaimProvenance>;
 }
 
 export type InputCategory =

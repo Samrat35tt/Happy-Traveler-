@@ -57,6 +57,9 @@ REVOKE ALL ON TABLE public.profiles FROM PUBLIC, anon, authenticated;
 -- Grant SELECT to authenticated and service_role
 GRANT SELECT ON TABLE public.profiles TO authenticated, service_role;
 
+-- Grant REFERENCES on id to allow foreign key verification from child tables (e.g. search_queries)
+GRANT REFERENCES (id) ON TABLE public.profiles TO anon, authenticated;
+
 -- Grant column-level UPDATE strictly on approved non-privileged fields
 -- updated_at, role, is_suspended, email, id are strictly omitted
 GRANT UPDATE (

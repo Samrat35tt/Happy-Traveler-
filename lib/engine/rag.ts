@@ -22,7 +22,13 @@ export function scoreHotelsRAG(
       return {
         ...hotel,
         matchScore: evaluation.matchScore,
+        dataCompleteness: evaluation.dataCompleteness,
+        dataConfidence: evaluation.dataConfidence,
+        scoreBreakdown: evaluation.scoreBreakdown,
+        claimProvenance: evaluation.claimProvenance,
         matchReasons: evaluation.matchReasons,
+        isSynthetic: evaluation.evaluationDetail.isSynthetic,
+        evaluationDetail: evaluation.evaluationDetail,
       };
     })
     .sort((a, b) => b.matchScore - a.matchScore);

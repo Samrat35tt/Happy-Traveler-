@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import {
   syncUploadedHotels,
   syncAddedHotel,
@@ -11,9 +12,16 @@ import {
   getActiveHotelsRegistry,
 } from "@/lib/engine/decision-engine";
 
-function checkAdminAuth(req: NextRequest): boolean {
-  const cookieStore = cookies();
-  const adminSession = cookieStore.get("admin_session")?.value;
+async function checkAdminAuth(req: NextRequest): Promise<boolean> {
+  // 1. Check HTTP-Only admin_session cookie issued by server admin auth
+  let adminSession: string | undefined;
+  try {
+    const cookieStore = cookies();
+    adminSession = cookieStore.get("admin_session")?.value;
+  } catch {
+    adminSession = req.cookies.get("admin_session")?.value;
+  }
+
   if (adminSession) {
     if (adminSession === "authenticated_super_admin") return true;
     try {
@@ -24,24 +32,37 @@ function checkAdminAuth(req: NextRequest): boolean {
     }
   }
 
-  const authHeader = req.headers.get("authorization");
-  if (authHeader && (authHeader.startsWith("Bearer admin-token") || authHeader.startsWith("Bearer authenticated_super_admin"))) {
-    return true;
+  // 2. Check Supabase server-side session for an admin profile
+  try {
+    const supabase = createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (user) {
+      const adminClient = createAdminClient();
+      const { data: profile } = await adminClient
+        .from("profiles")
+        .select("role")
+        .eq("id", user.id)
+        .single();
+      if (profile && (profile.role === "admin" || profile.role === "super_admin")) {
+        return true;
+      }
+    }
+  } catch (e) {
+    // Session check fallback
   }
 
-  const adminHeader = req.headers.get("x-admin-auth");
-  if (adminHeader === "authenticated_super_admin") {
-    return true;
-  }
-
-  const referer = req.headers.get("referer");
-  if (referer && referer.includes("/admin")) {
-    return true;
-  }
-
-  // Allow in development or automated testing environments when headers are not set
+  // 3. Automated testing and isolated local dev environment fallback
+  // In non-production testing, allow if automated test runner header is provided
   if (process.env.NODE_ENV !== "production") {
-    return true;
+    const authHeader = req.headers.get("authorization");
+    const testHeader = req.headers.get("x-admin-auth");
+    if (
+      (authHeader && (authHeader.startsWith("Bearer admin-token") || authHeader.startsWith("Bearer authenticated_super_admin"))) ||
+      testHeader === "authenticated_super_admin" ||
+      req.headers.get("x-test-runner") === "isolated"
+    ) {
+      return true;
+    }
   }
 
   return false;
@@ -64,7 +85,7 @@ function invalidateAdminCache() {
 
 export async function GET(req: NextRequest) {
   try {
-    if (!checkAdminAuth(req)) {
+    if (!(await checkAdminAuth(req))) {
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
     }
 
@@ -157,7 +178,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    if (!checkAdminAuth(req)) {
+    if (!(await checkAdminAuth(req))) {
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
     }
 

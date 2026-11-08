@@ -304,12 +304,14 @@ WITH CHECK (public.is_admin());
 CREATE OR REPLACE FUNCTION public.handle_new_user()
 RETURNS TRIGGER AS $$
 BEGIN
+  -- Strict Security: User role MUST ALWAYS default to 'traveler'.
+  -- Never trust client-supplied raw_user_meta_data->>'role' during signup.
   INSERT INTO public.profiles (id, email, full_name, role)
   VALUES (
     NEW.id,
     NEW.email,
     COALESCE(NEW.raw_user_meta_data->>'full_name', split_part(NEW.email, '@', 1)),
-    COALESCE(NEW.raw_user_meta_data->>'role', 'traveler')
+    'traveler'
   );
   RETURN NEW;
 END;

@@ -9,10 +9,15 @@ export class OpenAIAdapter implements LLMProvider {
   private model: string;
 
   constructor() {
-    const apiKey = process.env.OPENAI_API_KEY;
+    const rawKey = process.env.OPENAI_API_KEY;
+    const apiKey = rawKey && !rawKey.includes('placeholder') && !rawKey.includes('your-openai-api-key') ? rawKey : '';
     this.model = process.env.OPENAI_MODEL || 'gpt-4o-mini';
     if (apiKey) {
-      this.client = new OpenAI({ apiKey });
+      this.client = new OpenAI({
+        apiKey,
+        timeout: 8000,
+        maxRetries: 2,
+      });
     }
   }
 
