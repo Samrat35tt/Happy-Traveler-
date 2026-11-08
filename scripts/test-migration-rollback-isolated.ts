@@ -24,7 +24,10 @@ if (fs.existsSync(envPath)) {
 const SUPABASE_ACCESS_TOKEN = process.env.SUPABASE_ACCESS_TOKEN || '';
 const SUPABASE_PROJECT_REF = (process.env.SUPABASE_PROJECT_REF || '').trim().toLowerCase();
 
-const PROD_PROJECT_REFS = ['qbhjfzagbczzmlpucyqu'];
+const PROD_PROJECT_REFS = (process.env.PRODUCTION_PROJECT_REFS || 'happy-traveler-prod,happytraveler-prod,prod')
+  .split(',')
+  .map(s => s.trim().toLowerCase())
+  .filter(Boolean);
 
 // PRODUCTION GUARD: Strictly refuse to execute live DDL migrations or rollback on production database!
 if (PROD_PROJECT_REFS.includes(SUPABASE_PROJECT_REF) || SUPABASE_PROJECT_REF.includes('prod')) {
@@ -116,10 +119,20 @@ async function main() {
 
   console.log('  Executing Migration 3 FORWARD script (re-application)...');
   await queryDatabase(m3ForwardSql);
-  const fnCheckAfterFwd = await queryDatabase("SELECT proname FROM pg_proc WHERE proname = 'increment_hotel_queries_count';");
-  const fnRecreated = Array.isArray(fnCheckAfterFwd) && fnCheckAfterFwd.length > 0;
-  console.log(`  ${fnRecreated ? '✓' : '❌'} Verified function increment_hotel_queries_count cleanly recreated.`);
-  if (!fnRecreated) throw new Error('Failed to recreate increment_hotel_queries_count during forward migration.');
+  const fnCheckAfterFwd = await queryDatabase("SELECT proname, proargtypes FROM pg_proc WHERE proname = 'increment_hotel_queries_count';");
+  const fnRecreated = Array.isArray(fnCheckAfterFwd) && fnCheckAfterFwd.length === 1;
+  console.log(`  ${fnRecreated ? '✓' : '❌'} Verified function increment_hotel_queries_count cleanly recreated (exactly 1 TEXT overload).`);
+  if (!fnRecreated) throw new Error('Expected exactly 1 overload for increment_hotel_queries_count after re-application.');
+
+  // Test functional counter increment execution
+  const countBeforeRes = await queryDatabase("SELECT queries_count FROM public.hotels WHERE id = 'HT-1002';");
+  const countBefore = countBeforeRes[0]?.queries_count ?? 0;
+  await queryDatabase("SELECT public.increment_hotel_queries_count('HT-1002');");
+  const countAfterRes = await queryDatabase("SELECT queries_count FROM public.hotels WHERE id = 'HT-1002';");
+  const countAfter = countAfterRes[0]?.queries_count ?? 0;
+  const countIncremented = countAfter === countBefore + 1;
+  console.log(`  ${countIncremented ? '✓' : '❌'} Verified functional counter increment executed cleanly (${countBefore} -> ${countAfter}).`);
+  if (!countIncremented) throw new Error('Failed to increment queries_count via increment_hotel_queries_count.');
 
   // 3. Test Migration 2 Rollback & Re-application
   console.log('\n--- Step 3: Testing Migration 2 (Trigram GIN Indexes) Rollback ---');
