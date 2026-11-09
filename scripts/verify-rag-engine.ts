@@ -406,6 +406,9 @@ async function runAllTests() {
       rating: 4.9,
       review_count: 4200,
       starting_price: 310,
+      is_verified_rate: true,
+      price_type: 'VERIFIED_APPLICABLE' as const,
+      room_setup: 'Family Suites (Max occupancy 6 guests)',
       kids_club_age_range: '3–14 years',
       infant_care_status: 'Available (Licensed Daycare)',
       connecting_rooms_status: 'Guaranteed at booking',
@@ -442,6 +445,9 @@ async function runAllTests() {
       category: 'Resort',
       rating: 4.8,
       starting_price: 380,
+      is_verified_rate: true,
+      price_type: 'VERIFIED_APPLICABLE' as const,
+      room_setup: 'Family Suites (Max occupancy 6 guests)',
       kids_club_age_range: 'Ages 3–12',
       infant_care_status: 'Available',
       connecting_rooms_status: 'Guaranteed at booking',
@@ -452,7 +458,8 @@ async function runAllTests() {
       destination: 'Orlando, FL',
     });
 
-    assert.ok(result.recommendedHotels.length > 0);
+    const hasResults = (result.recommendedHotels && result.recommendedHotels.length > 0) || (result.potentialMatches && result.potentialMatches.length > 0);
+    assert.ok(hasResults, 'Should return recommended hotels or potential matches');
     assert.ok(result.reply.length > 20);
     assert.ok(/[\u0980-\u09FF]/.test(result.reply), 'Reply should be in Bengali for a Bengali query');
     assert.ok(result.followUpSuggestions.length > 0);
@@ -464,7 +471,8 @@ async function runAllTests() {
       destination: 'Orlando, FL',
     });
 
-    assert.ok(result.recommendedHotels.length > 0);
+    const hasResults = (result.recommendedHotels && result.recommendedHotels.length > 0) || (result.potentialMatches && result.potentialMatches.length > 0);
+    assert.ok(hasResults, 'Should return recommended hotels or potential matches');
     assert.ok(result.reply.length > 20);
     assert.strictEqual(/[\u0980-\u09FF]/.test(result.reply), false, 'Reply should be in English for an English query');
     assert.ok(result.followUpSuggestions.length > 0);

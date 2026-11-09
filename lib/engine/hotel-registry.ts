@@ -243,15 +243,15 @@ export function normalizeHotelRecord(hotel: any): HotelRecord {
     }
   }
 
-  // Ratings: Never generate default ratings such as 4.7 or 4.5
-  const rawRating = hotel.rating !== undefined && hotel.rating !== null && hotel.rating !== '' ? Number(hotel.rating) : null;
-  const rating = rawRating !== null && !isNaN(rawRating) && rawRating > 0 ? rawRating : null;
-
   // Review counts: Never invent review counts
   const rawReviews = hotel.review_count !== undefined && hotel.review_count !== null && hotel.review_count !== ''
     ? Number(hotel.review_count)
     : (hotel.reviews !== undefined && hotel.reviews !== null ? Number(hotel.reviews) : 0);
   const review_count = !isNaN(rawReviews) && rawReviews >= 0 ? rawReviews : 0;
+
+  // Ratings: Never generate default ratings such as 4.7 or 4.5; require real reviews
+  const rawRating = hotel.rating !== undefined && hotel.rating !== null && hotel.rating !== '' ? Number(hotel.rating) : null;
+  const rating = rawRating !== null && !isNaN(rawRating) && rawRating > 0 && review_count > 0 && !hotel.isSynthetic && !hotel.is_synthetic ? rawRating : null;
 
   // Prices: Never invent starting prices
   const rawPrice = hotel.starting_price !== undefined && hotel.starting_price !== null && hotel.starting_price !== ''
@@ -285,6 +285,11 @@ export function normalizeHotelRecord(hotel: any): HotelRecord {
     rating,
     review_count,
     starting_price,
+    price_type: hotel.price_type || hotel.priceType,
+    verified_rate: hotel.verified_rate !== undefined ? Number(hotel.verified_rate) : undefined,
+    is_verified_rate: Boolean(hotel.is_verified_rate || hotel.isVerifiedRate),
+    indicative_price: hotel.indicative_price !== undefined ? Number(hotel.indicative_price) : undefined,
+    is_indicative: Boolean(hotel.is_indicative || hotel.isIndicative),
     kids_club_age_range: String(hotel.kids_club_age_range || hotel.kids_club || ''),
     infant_care_status: String(hotel.infant_care_status || hotel.infant_care || ''),
     connecting_rooms_status: String(hotel.connecting_rooms_status || hotel.connecting_rooms || ''),

@@ -134,6 +134,8 @@ export interface HotelEvaluationDetail {
   activitySupervisionUnknown?: boolean;
   budgetStatus?: RequirementStatus;
   budgetNotes?: string;
+  priceClassification?: HotelPriceType;
+  overallEligibilityStatus?: 'PASS' | 'FAIL' | 'NEEDS_VERIFICATION';
   shuttleStatus?: RequirementStatus;
   shuttleNotes?: string;
   infantFacilities?: Record<string, AttributeEvaluationResult<string>>;
@@ -212,6 +214,12 @@ export interface ParsedTripIntent {
   phase6?: StructuredTravelRequirementOutput;
 }
 
+export type HotelPriceType =
+  | 'STATIC_SEED'
+  | 'SOURCED_INDICATIVE'
+  | 'VERIFIED_APPLICABLE'
+  | 'LIVE_BOOKABLE';
+
 export interface HotelRecord {
   id: string;
   name: string;
@@ -225,6 +233,16 @@ export interface HotelRecord {
   rating?: number | null;
   review_count?: number | null;
   starting_price?: number | null;
+  price_type?: HotelPriceType;
+  priceType?: HotelPriceType;
+  verified_rate?: number | null;
+  is_verified_rate?: boolean;
+  isVerifiedRate?: boolean;
+  indicative_price?: number | null;
+  is_indicative?: boolean;
+  isIndicative?: boolean;
+  is_live_bookable?: boolean;
+  isLiveBookable?: boolean;
   currency?: string;
   kids_club_age_range?: string;
   infant_care_status?: string;
@@ -439,6 +457,7 @@ export type UnifiedResponseType =
   | 'HOTEL_INFORMATION'
   | 'HOTEL_POLICY_INFORMATION'
   | 'NO_MATCH'
+  | 'NEEDS_VERIFICATION'
   | 'ERROR';
 
 export interface ComparisonMatrixRow {
@@ -468,13 +487,14 @@ export interface EngineDecisionResult {
   requirementSetVersion?: number;
   reply: string;
   recommendedHotels: RecommendedHotel[];
+  potentialMatches?: RecommendedHotel[];
   followUpSuggestions: string[];
   parsedIntent: ParsedTripIntent;
   classification?: InputCategory;
   decision?: DecisionAction;
   comparison?: HotelComparisonData;
   noMatchDetails?: NoMatchDetails;
-  eligibilityStatus?: 'MATCHES_FOUND' | 'POTENTIAL_MATCHES_ONLY' | 'NO_ELIGIBLE_MATCHES' | 'INSUFFICIENT_REQUIREMENTS' | 'UNKNOWN';
+  eligibilityStatus?: 'MATCHES_FOUND' | 'POTENTIAL_MATCHES_ONLY' | 'NO_ELIGIBLE_MATCHES' | 'INSUFFICIENT_REQUIREMENTS' | 'UNKNOWN' | 'NEEDS_VERIFICATION' | 'INSUFFICIENT_INPUT';
   phase6Output?: StructuredTravelRequirementOutput;
   phase7Response?: any;
 }

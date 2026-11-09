@@ -12,7 +12,7 @@ import { extractTravelRequirements, ExtractedTravelRequirements } from './requir
 import { evaluateMissingInformation } from './clarification-engine';
 import { evaluateSearchAuthorization } from './search-authorizer';
 import { validateTravelRequirementOutput } from './schemas/travel-requirement-schema';
-import { mergeConversationalContext, KNOWN_DESTINATION_MAP } from './context-manager';
+import { mergeConversationalContext, isNewSearchRequest, KNOWN_DESTINATION_MAP } from './context-manager';
 
 export interface OrchestrationInput {
   userMessage: string;
@@ -214,12 +214,15 @@ export async function understandTravelRequirements(
   };
 
   // Reconcile destination from: 1) explicit update in current turn, 2) conversationHistory (most recent active destination in conversation), 3) familyContext
+  const isNewSearch = isNewSearchRequest(userMessage);
   if (preClassification.updatedDestination) {
     travelIntent.destination.resolvedDestination = preClassification.updatedDestination;
     travelIntent.destination.certainty = 'CONFIRMED';
-  } else if (!travelIntent.destination.resolvedDestination && history && history.length > 0) {
+  } else if (!isNewSearch && !travelIntent.destination.resolvedDestination && history && history.length > 0) {
     for (let i = history.length - 1; i >= 0; i--) {
-      const msgText = String((history[i] as any).text || (history[i] as any).content || '');
+      const msg = history[i] as any;
+      if (msg && msg.sender && msg.sender !== 'user') continue;
+      const msgText = String(msg.text || msg.content || '');
       for (const [key, dest] of Object.entries(KNOWN_DESTINATION_MAP)) {
         if (msgText.toLowerCase().includes(key)) {
           travelIntent.destination.resolvedDestination = dest;

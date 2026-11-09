@@ -153,17 +153,6 @@ export function validateHotelCardData(hotel: any): ValidatedHotelDisplay {
     hasOwnImage = false;
   }
 
-  // Ratings: Never generate default ratings such as 4.7
-  let rating: number | null = null;
-  let ratingText = NOT_AVAILABLE_TEXT;
-  if (hotel.rating !== undefined && hotel.rating !== null && hotel.rating !== "") {
-    const parsedRating = Number(hotel.rating);
-    if (!isNaN(parsedRating) && parsedRating > 0 && parsedRating <= 5.0) {
-      rating = parsedRating;
-      ratingText = `${parsedRating.toFixed(1)}`;
-    }
-  }
-
   // Review counts: Never invent review counts
   let reviewCount: number | null = null;
   let reviewCountText = NOT_AVAILABLE_TEXT;
@@ -178,6 +167,22 @@ export function validateHotelCardData(hotel: any): ValidatedHotelDisplay {
     }
   }
 
+  // Ratings: Never generate default ratings such as 4.7.
+  // If review_count is 0 or unverified, rating is unbacked by real reviews.
+  let rating: number | null = null;
+  let ratingText = NOT_AVAILABLE_TEXT;
+  if (hotel.rating !== undefined && hotel.rating !== null && hotel.rating !== "") {
+    const parsedRating = Number(hotel.rating);
+    const hasZeroReviews = reviewCount === 0;
+    if (!isNaN(parsedRating) && parsedRating > 0 && parsedRating <= 5.0 && !hasZeroReviews && !hotel.isSynthetic) {
+      rating = parsedRating;
+      ratingText = `${parsedRating.toFixed(1)}`;
+    } else {
+      rating = null;
+      ratingText = NOT_AVAILABLE_TEXT;
+    }
+  }
+
   // Prices: Never invent starting prices
   let startingPrice: number | null = null;
   let priceFormatted: string | null = null;
@@ -188,7 +193,9 @@ export function validateHotelCardData(hotel: any): ValidatedHotelDisplay {
     const parsedPrice = Number(rawPrice);
     if (!isNaN(parsedPrice) && parsedPrice > 0) {
       startingPrice = parsedPrice;
-      priceFormatted = `$${Math.round(parsedPrice)}`;
+      const priceType = hotel.price_type || (hotel as any).priceType || (hotel.evaluationDetail?.priceClassification);
+      const isVerified = priceType === 'VERIFIED_APPLICABLE' || priceType === 'LIVE_BOOKABLE' || hotel.is_verified_rate || (hotel as any).isVerifiedRate;
+      priceFormatted = isVerified ? `$${Math.round(parsedPrice)}` : `~$${Math.round(parsedPrice)} (indicative)`;
     }
   }
 
@@ -403,6 +410,15 @@ export function validateGeneratedResponse(
       errors.push(`Price limit violated: ${topHotel.name} starting price $${topHotel.starting_price} exceeds budget $${intent.maxBudgetPerNight}.`);
     }
 
+    // 3f-2. Budget & Price Verification: AI cannot claim static seed or indicative rates are guaranteed within budget or live bookable
+    const priceClassification = topHotel.evaluationDetail?.priceClassification || (topHotel.price_type || 'STATIC_SEED');
+    if (intent.hasMandatoryBudget && (priceClassification === 'STATIC_SEED' || priceClassification === 'SOURCED_INDICATIVE')) {
+      const claimsGuaranteedBudget = /\b(?:guaranteed\s+(?:to\s+be\s+)?within\s+budget|confirmed\s+(?:under|within)\s+budget|guaranteed\s+rate|bookable\s+at\s+\$[0-9]+)\b/i.test(reply);
+      if (claimsGuaranteedBudget) {
+        errors.push(`Budget misrepresentation: ${topHotel.name} has only an indicative/seed rate and cannot be claimed as guaranteed within budget or bookable.`);
+      }
+    }
+
     // 3g. Kids club & supervision validation: cannot invent kids club facilities or supervision details
     if (topHotel.evaluationDetail?.activitySupervisionUnknown) {
       if (/supervised\s*kids\s*club|dedicated\s*kids\s*club/i.test(reply)) {
@@ -424,6 +440,13 @@ export function validateGeneratedResponse(
       if (/full\s*kitchen/i.test(reply) && !/selected\s*suites?|suites?\s*only/i.test(reply)) {
         errors.push(`Room-specific condition omitted: ${topHotel.name} full kitchen is available only in selected suites, which must be explicitly preserved.`);
       }
+    }
+
+    // 3j. Infant care validation: cannot claim supervised infant care if hotel only has a crib, baby gear, or babysitting
+    const rawInfantStatus = `${topHotel.infant_care_status || ''} ${topHotel.baby_gear || ''}`.toLowerCase();
+    const hasSupervisedInDb = /\b(supervised\s*infant\s*care|infant\s*care\s*center|daycare\s*for\s*infants|licensed\s*daycare|cr[eè]che)\b/i.test(rawInfantStatus);
+    if (/supervised\s*infant\s*care|infant\s*daycare|nursery\s*care/i.test(reply) && !hasSupervisedInDb) {
+      errors.push(`Fabricated infant care: AI claimed supervised infant care for ${topHotel.name}, but database documents: ${topHotel.infant_care_status || 'None'}.`);
     }
   }
 

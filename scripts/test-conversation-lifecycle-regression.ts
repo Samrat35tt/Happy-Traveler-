@@ -80,14 +80,15 @@ async function runRegressionLifecycle() {
         const adults = res.parsedIntent?.adultsCount === 2;
         const kids = res.parsedIntent?.childrenCount === 2;
         const budget = res.parsedIntent?.maxBudgetPerNight === 350;
-        const hasHotels = res.recommendedHotels && res.recommendedHotels.length > 0;
+        const hasResults = (res.recommendedHotels && res.recommendedHotels.length > 0) || (res.responseType === 'NEEDS_VERIFICATION' && res.potentialMatches && res.potentialMatches.length > 0);
         return {
-          passed: isOrlando && adults && kids && budget && hasHotels,
+          passed: isOrlando && adults && kids && budget && hasResults,
           notes: [
             `Destination: ${res.parsedIntent?.destination} (expected Orlando)`,
             `Adults: ${res.parsedIntent?.adultsCount}, Kids: ${res.parsedIntent?.childrenCount}`,
             `Budget: $${res.parsedIntent?.maxBudgetPerNight}`,
             `Hotels returned: ${res.recommendedHotels?.length || 0}`,
+            `Potential matches returned: ${res.potentialMatches?.length || 0}`,
             `ResponseType: ${res.responseType || 'HOTEL_SEARCH_RESULTS'}`
           ]
         };
@@ -103,14 +104,16 @@ async function runRegressionLifecycle() {
         const adults = res.parsedIntent?.adultsCount === 2;
         const kids = res.parsedIntent?.childrenCount === 2;
         const budget = res.parsedIntent?.maxBudgetPerNight === 450;
-        const hasHotels = res.recommendedHotels && res.recommendedHotels.length > 0;
+        const hasResults = (res.recommendedHotels && res.recommendedHotels.length > 0) || (res.responseType === 'NEEDS_VERIFICATION' && res.potentialMatches && res.potentialMatches.length > 0);
         return {
-          passed: isOrlando && adults && kids && budget && hasHotels,
+          passed: isOrlando && adults && kids && budget && hasResults,
           notes: [
             `Destination preserved: ${res.parsedIntent?.destination}`,
             `Budget updated: $${res.parsedIntent?.maxBudgetPerNight} (expected 450)`,
             `Party size preserved: ${res.parsedIntent?.adultsCount} adults, ${res.parsedIntent?.childrenCount} children`,
-            `Hotels returned: ${res.recommendedHotels?.length || 0}`
+            `Hotels returned: ${res.recommendedHotels?.length || 0}`,
+            `Potential matches returned: ${res.potentialMatches?.length || 0}`,
+            `ResponseType: ${res.responseType || 'HOTEL_SEARCH_RESULTS'}`
           ]
         };
       }

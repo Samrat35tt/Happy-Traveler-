@@ -10,6 +10,8 @@ if (fs.existsSync(envPath)) {
     if (k && v.length) process.env[k.trim()] = v.join('=').trim().replace(/^['\"]|['\"]$/g, '');
   });
 }
+// Allow synthetic test records exclusively for this benchmark test suite
+process.env.HAPPYTRAVELER_ALLOW_SYNTHETIC_TEST_DATA = 'true';
 
 import { runHappyTravelerEngine, rankHotelsForFamily, fetchHotelsFromDatabase } from '../lib/engine/decision-engine';
 import {

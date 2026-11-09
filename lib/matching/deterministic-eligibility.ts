@@ -931,18 +931,16 @@ export function evaluateHotelEligibility(
     const userCurrency = requirements.budget.currency || 'USD';
     const budgetDetails = evaluateBudgetClassificationDetails(hotel, maxBudget, userCurrency);
 
-    if (budgetDetails.classification === 'WITHIN_BUDGET') {
-      recordEvaluation(
-        'nightly_budget',
-        'REQ-BUDGET-01',
-        isMandatory,
-        'PASS',
-        `${budgetDetails.hotelCurrency} ${budgetDetails.rawPrice}/night`,
-        `<=${budgetDetails.userCurrency} ${maxBudget}/night`,
-        'Documented starting price <= budget limit',
-        budgetDetails.reason
-      );
-    } else if (budgetDetails.classification === 'ABOVE_BUDGET') {
+    const isReliableApplicablePrice = Boolean(
+      hotel.price_type === 'VERIFIED_APPLICABLE' ||
+      hotel.price_type === 'LIVE_BOOKABLE' ||
+      hotel.is_verified_rate ||
+      hotel.isVerifiedRate ||
+      hotel.is_live_bookable ||
+      (hotel as any).isLiveBookable
+    );
+
+    if (budgetDetails.classification === 'ABOVE_BUDGET') {
       recordEvaluation(
         'nightly_budget',
         'REQ-BUDGET-01',
@@ -950,7 +948,32 @@ export function evaluateHotelEligibility(
         'FAIL',
         `${budgetDetails.hotelCurrency} ${budgetDetails.rawPrice}/night`,
         `<=${budgetDetails.userCurrency} ${maxBudget}/night`,
-        'Documented starting price <= budget limit',
+        'Documented starting price exceeds budget limit',
+        budgetDetails.reason
+      );
+    } else if (isMandatory && !isReliableApplicablePrice) {
+      // Invariant: A static seed price or indicative estimate must not qualify a hotel against a mandatory budget.
+      recordEvaluation(
+        'nightly_budget',
+        'REQ-BUDGET-01',
+        isMandatory,
+        'UNKNOWN',
+        budgetDetails.rawPrice ? `${budgetDetails.hotelCurrency} ${budgetDetails.rawPrice}/night (Static/Indicative)` : 'Price Unknown / Unlisted',
+        `<=${budgetDetails.userCurrency} ${maxBudget}/night`,
+        'Mandatory budget requires verified applicable rate or live rate (static catalog rate requires verification)',
+        budgetDetails.rawPrice
+          ? `Static catalog starting rate of ${budgetDetails.hotelCurrency} ${budgetDetails.rawPrice}/night is unverified for requested dates and room configuration; actual rate requires property confirmation.`
+          : budgetDetails.reason
+      );
+    } else if (budgetDetails.classification === 'WITHIN_BUDGET') {
+      recordEvaluation(
+        'nightly_budget',
+        'REQ-BUDGET-01',
+        isMandatory,
+        'PASS',
+        `${budgetDetails.hotelCurrency} ${budgetDetails.rawPrice}/night`,
+        `<=${budgetDetails.userCurrency} ${maxBudget}/night`,
+        'Verified rate <= budget limit',
         budgetDetails.reason
       );
     } else {

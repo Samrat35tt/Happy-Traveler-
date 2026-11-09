@@ -357,7 +357,12 @@ export async function retrieveHotelsFromDatabase(
         console.warn('[Structured Hotel Retrieval note]: Supabase query error:', dbError.message);
       } else if (dbData) {
         // Synchronize in-memory cache with fresh active records
-        const cleanDbData = (dbData || []).filter((r: any) => !isSyntheticHotelRecord(r));
+        const allowSynthetic = Boolean(
+          (criteria as any).includeSynthetic ||
+          (criteria as any).allowSynthetic ||
+          process.env.HAPPYTRAVELER_ALLOW_SYNTHETIC_TEST_DATA === 'true'
+        );
+        const cleanDbData = (dbData || []).filter((r: any) => allowSynthetic || !isSyntheticHotelRecord(r));
         syncUploadedHotels(cleanDbData);
 
         // Include any fresh in-memory additions matching destination (e.g. from syncAddedHotel)
@@ -366,7 +371,7 @@ export async function retrieveHotelsFromDatabase(
         const localAdditions = activeLocal.filter(h => {
           if (existingIds.has(h.id)) return false;
           if (h.status && h.status !== 'Active') return false;
-          if (isSyntheticHotelRecord(h)) return false;
+          if (!allowSynthetic && isSyntheticHotelRecord(h)) return false;
           if (cleanDest) {
             return matchesDestination(h, cleanDest);
           }
@@ -436,10 +441,15 @@ export async function retrieveHotelsFromDatabase(
     }
   }
 
+  const allowSyntheticFallback = Boolean(
+    (criteria as any).includeSynthetic ||
+    (criteria as any).allowSynthetic ||
+    process.env.HAPPYTRAVELER_ALLOW_SYNTHETIC_TEST_DATA === 'true'
+  );
   const matchedFromCatalog = activeCatalog.filter(h => {
     // Hard invariant: non-active and synthetic records are NEVER returned in production
     if (h.status && h.status !== 'Active') return false;
-    if (isSyntheticHotelRecord(h)) return false;
+    if (!allowSyntheticFallback && isSyntheticHotelRecord(h)) return false;
 
     if (cleanDest) {
       return matchesDestination(h, cleanDest);

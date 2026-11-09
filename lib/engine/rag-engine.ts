@@ -12,6 +12,7 @@ import {
   HotelEvaluationDetail,
   HotelScoreBreakdown,
   ClaimProvenance,
+  HotelPriceType,
 } from './types';
 
 /**
@@ -373,10 +374,14 @@ export function classifyInfantFacilities(hotel: HotelRecord): Record<InfantFacil
     /not\s+available|none|unavailable|no\s+supervised|no\s+infant|no\s+nursery|no\s+daycare|no\b/i.test(rawInfantCare) ||
     /no\s+(?:supervised\s*infant\s*care|infant\s*care|nursery|daycare|cr[eè]che)/i.test(combined);
 
-  const hasSupervisedMention = !hasNegativeSupervised && (
-    /\b(supervised\s*infant\s*care|infant\s*care\s*center|daycare\s*for\s*infants|licensed\s*daycare|cr[eè]che|nursery)\b/i.test(combined) ||
-    (/\b(nursery|infant\s*care)\b/i.test(rawInfantCare) && !isInfantCareUnverified) ||
-    (/\b(infant|available|yes|provided)\b/i.test(rawInfantCare) && !isInfantCareUnverified && !/babysitt/i.test(combined))
+  // CRITICAL: A crib / pack 'n play is baby gear, NOT supervised infant care!
+  // Neither the word "available" nor "crib" in infant_care_status grants supervised infant care.
+  const isCribOnly = /\b(crib|pack\s*['’]?n\s*play|bassinet|cot)\b/i.test(rawInfantCare) &&
+    !/\b(supervised\s*infant\s*care|nursery|daycare|cr[eè]che|licensed\s*daycare)\b/i.test(rawInfantCare);
+
+  const hasSupervisedMention = !hasNegativeSupervised && !isCribOnly && (
+    /\b(supervised\s*(?:infant\s*)?(?:care|nursery|daycare|center)|infant\s*care\s*center|daycare\s*for\s*infants|licensed\s*daycare|cr[eè]che)\b/i.test(combined) ||
+    (/\b(supervised\s*(?:infant\s*)?nursery|supervised\s*infant\s*care|infant\s*daycare)\b/i.test(rawInfantCare) && !isInfantCareUnverified)
   );
 
   if (hasNegativeSupervised) {
@@ -861,6 +866,93 @@ export function detectFieldConflict(
   }
 
   return false;
+}
+
+/**
+ * Resolves hotel price classification and reliability per Enterprise Budget Rules:
+ * 1. STATIC_SEED: Static catalog baseline price (e.g. $350 in seed catalog).
+ *    Never qualifies a mandatory budget.
+ * 2. SOURCED_INDICATIVE: Indicative estimate only (e.g. from generic sources).
+ *    Never qualifies a mandatory budget.
+ * 3. VERIFIED_APPLICABLE: Verified applicable rate for the requested dates and party setup.
+ *    Qualifies mandatory budget evaluation.
+ * 4. LIVE_BOOKABLE: Real-time bookable rate from live booking feed.
+ *    Qualifies mandatory budget evaluation.
+ */
+export function resolveHotelPriceClassification(
+  hotel: HotelRecord,
+  context?: {
+    isRoomConfigKnown?: boolean;
+    hasSpecificDates?: boolean;
+  }
+): {
+  priceType: HotelPriceType;
+  price: number | null;
+  indicativePrice: number | null;
+  isReliableApplicablePrice: boolean;
+  notes: string;
+} {
+  let rawPrice = hotel.verified_rate ?? hotel.starting_price ?? hotel.indicative_price ?? null;
+  if (rawPrice !== null && (isNaN(Number(rawPrice)) || Number(rawPrice) <= 0)) {
+    rawPrice = null;
+  }
+  const numericPrice = rawPrice !== null ? Number(rawPrice) : null;
+
+  const explicitType = hotel.price_type || hotel.priceType;
+  let priceType: HotelPriceType;
+
+  if (explicitType === 'LIVE_BOOKABLE' || (hotel as any).is_live_bookable || (hotel as any).isLiveBookable) {
+    priceType = 'LIVE_BOOKABLE';
+  } else if (
+    explicitType === 'VERIFIED_APPLICABLE' ||
+    hotel.is_verified_rate ||
+    hotel.isVerifiedRate
+  ) {
+    priceType = 'VERIFIED_APPLICABLE';
+  } else if (
+    explicitType === 'SOURCED_INDICATIVE' ||
+    hotel.is_indicative ||
+    hotel.isIndicative ||
+    hotel.indicative_price !== undefined
+  ) {
+    priceType = 'SOURCED_INDICATIVE';
+  } else {
+    priceType = 'STATIC_SEED';
+  }
+
+  const isRoomConfigUnknown = context?.isRoomConfigKnown === false;
+  let isReliableApplicablePrice = false;
+  let notes = '';
+
+  if (numericPrice === null) {
+    priceType = explicitType || 'STATIC_SEED';
+    isReliableApplicablePrice = false;
+    notes = 'Nightly price is unlisted or missing in property catalog.';
+  } else if (isRoomConfigUnknown) {
+    isReliableApplicablePrice = false;
+    notes = `Nightly price ($${numericPrice}) is recorded, but room configuration for family party is unknown; actual rate requires room confirmation.`;
+  } else if (priceType === 'LIVE_BOOKABLE') {
+    isReliableApplicablePrice = true;
+    notes = `Live bookable rate confirmed: $${numericPrice}/night.`;
+  } else if (priceType === 'VERIFIED_APPLICABLE') {
+    isReliableApplicablePrice = true;
+    notes = `Verified applicable rate for requested stay: $${numericPrice}/night.`;
+  } else if (priceType === 'SOURCED_INDICATIVE') {
+    isReliableApplicablePrice = false;
+    notes = `Indicative estimate only: ~$${numericPrice}/night (unverified for specific dates/room configuration; requires property confirmation).`;
+  } else {
+    // STATIC_SEED
+    isReliableApplicablePrice = false;
+    notes = `Static catalog baseline price: ~$${numericPrice}/night (unverified for live dates/room setup; cannot guarantee budget compliance).`;
+  }
+
+  return {
+    priceType,
+    price: numericPrice,
+    indicativePrice: numericPrice,
+    isReliableApplicablePrice,
+    notes,
+  };
 }
 
 export function evaluateMandatoryRequirements(
@@ -1383,30 +1475,46 @@ export function evaluateMandatoryRequirements(
     }
   }
 
-  // 8. Budget Cap
+  // 8. Budget Cap & Price Reliability Evaluation
   let budgetStatus: RequirementStatus = 'PASS';
   let budgetNotes = 'Budget requirement met or not constrained.';
-  const hasMandatoryBudget = Boolean(intent.hasMandatoryBudget || (typeof intent.maxBudgetPerNight === 'number' && intent.maxBudgetPerNight > 0));
+  const hasMandatoryBudget = Boolean(
+    intent.hasMandatoryBudget ||
+    (typeof intent.maxBudgetPerNight === 'number' && intent.maxBudgetPerNight > 0)
+  );
+
+  // Check if room configuration is known from capacity evaluation
+  const isRoomConfigUnknown = Boolean(
+    hasMandatoryCapacity && (documentedCapacity === null || documentedCapacity <= 0)
+  );
+  const isRoomConfigKnown = !isRoomConfigUnknown;
+
+  const priceClassification = resolveHotelPriceClassification(hotel, {
+    isRoomConfigKnown,
+  });
 
   if (hasMandatoryBudget) {
-    const rawPrice = hotel.starting_price;
-    const isUnverifiedPrice = rawPrice === null || rawPrice === undefined || Number(rawPrice) <= 0 || isNaN(Number(rawPrice));
+    const maxBudget = intent.maxBudgetPerNight;
 
-    if (isUnverifiedPrice) {
+    if (priceClassification.price === null) {
       budgetStatus = 'UNKNOWN';
-      budgetNotes = 'Starting price is unverified in database.';
-      requirementsUnknown.push('Budget (Starting price is unverified)');
-    } else {
-      const price = Number(rawPrice);
-      if (typeof intent.maxBudgetPerNight === 'number' && price <= intent.maxBudgetPerNight) {
-        budgetStatus = 'PASS';
-        budgetNotes = `Starting price $${price} is within your budget of $${intent.maxBudgetPerNight}.`;
-        requirementsMet.push(`Budget ($${price}/night <= $${intent.maxBudgetPerNight})`);
-      } else if (typeof intent.maxBudgetPerNight === 'number') {
-        budgetStatus = 'FAIL';
-        budgetNotes = `Starting price $${price} exceeds your maximum budget of $${intent.maxBudgetPerNight}.`;
-        requirementsNotMet.push(`Budget ($${price}/night > $${intent.maxBudgetPerNight})`);
-      }
+      budgetNotes = 'Nightly price is unlisted or missing in property catalog.';
+      requirementsUnknown.push('Budget (Price unlisted/unknown)');
+    } else if (typeof maxBudget === 'number' && priceClassification.price > maxBudget) {
+      budgetStatus = 'FAIL';
+      budgetNotes = `${priceClassification.isReliableApplicablePrice ? 'Verified applicable rate' : 'Catalog starting rate'} $${priceClassification.price}/night exceeds your maximum budget of $${maxBudget}.`;
+      requirementsNotMet.push(`Budget ($${priceClassification.price}/night > $${maxBudget})`);
+    } else if (!priceClassification.isReliableApplicablePrice) {
+      // Invariant: A static seed price or indicative estimate must not qualify a hotel against a mandatory budget.
+      budgetStatus = 'UNKNOWN';
+      budgetNotes = `${priceClassification.notes} Actual bookable rate must be confirmed.`;
+      requirementsUnknown.push(
+        `Budget (${priceClassification.priceType === 'SOURCED_INDICATIVE' ? 'Indicative estimate' : 'Static catalog baseline'} ~$${priceClassification.price}/night requires rate confirmation)`
+      );
+    } else if (typeof maxBudget === 'number') {
+      budgetStatus = 'PASS';
+      budgetNotes = `Verified applicable rate $${priceClassification.price}/night is within your budget of $${maxBudget}.`;
+      requirementsMet.push(`Budget (Verified $${priceClassification.price}/night <= $${maxBudget})`);
     }
   }
 
@@ -1755,17 +1863,33 @@ export function evaluateMandatoryRequirements(
   if (hasMandatoryKidsClub && isMandatory('kids_club')) activeChecks.push({ name: 'Kids Club', status: kidsClubStatus });
   if (hasMandatoryPool && isMandatory('pool')) activeChecks.push({ name: 'Pool', status: poolStatus });
   if (hasMandatoryActivities && isMandatory('activities')) activeChecks.push({ name: "Children's Activities / Family Activity Program", status: activitiesStatus });
-  if (hasMandatoryBudget && isMandatory('budget')) activeChecks.push({ name: 'Budget Cap', status: budgetStatus });
+  const isBudgetMand = intent.hasMandatoryBudget || (hasMandatoryBudget && isMandatory('budget'));
+  if (isBudgetMand) activeChecks.push({ name: 'Budget Cap', status: budgetStatus });
   if (intent.requiresShuttle && isMandatory('shuttle')) activeChecks.push({ name: 'Theme Park Shuttle', status: shuttleStatus });
   if (intent.requiresCarSeat && isMandatory('car_seat')) activeChecks.push({ name: 'Airport Car Seats', status: airportCarSeatStatus });
   if (intent.requiresAllergyDining && isMandatory('allergy_dining')) activeChecks.push({ name: 'Dietary & Allergy Support', status: dietaryAllergyStatus });
 
   let overallQualified = true;
+  let overallEligibilityStatus: 'PASS' | 'FAIL' | 'NEEDS_VERIFICATION' = 'PASS';
+  let hasFailedMandatory = false;
+  let hasUnknownMandatory = false;
+
   for (const check of activeChecks) {
-    if (check.status !== 'PASS') {
+    if (check.status === 'FAIL') {
+      hasFailedMandatory = true;
       overallQualified = false;
-      break;
+    } else if (check.status === 'UNKNOWN' || check.status === 'CONFLICT') {
+      hasUnknownMandatory = true;
+      overallQualified = false;
     }
+  }
+
+  if (hasFailedMandatory) {
+    overallEligibilityStatus = 'FAIL';
+  } else if (hasUnknownMandatory) {
+    overallEligibilityStatus = 'NEEDS_VERIFICATION';
+  } else {
+    overallEligibilityStatus = 'PASS';
   }
 
   const evidenceVerification = isSynthetic
@@ -1820,6 +1944,8 @@ export function evaluateMandatoryRequirements(
     activitySupervisionUnknown,
     budgetStatus,
     budgetNotes,
+    priceClassification: priceClassification.priceType,
+    overallEligibilityStatus,
     shuttleStatus,
     shuttleNotes,
     airportCarSeatStatus,
@@ -2106,11 +2232,17 @@ export function evaluateHotelRAG(
     }
   }
 
-  // 2. Infant Care Verification (Strict: check negative indicators first!)
+  // 2. Infant Care Verification (Strict: cribs / baby gear do NOT qualify as infant care)
   if (intent.requiresInfantCare) {
     const statusLower = (hotel.infant_care_status || '').toLowerCase().trim();
-    const hasNegative = /not\s+available|none|unavailable|no\b/i.test(statusLower);
-    const hasPositive = /yes\b|available|provided|included|offered|on\s*request|upon\s*request|certified|nanny|babysit|nursery|daycare|infant|creche|crèche/i.test(statusLower);
+    const isCribOnly = /\b(crib|pack\s*['’]?n\s*play|bassinet|cot)\b/i.test(statusLower) &&
+      !/\b(supervised|daycare|nursery|cr[eè]che|nanny|infant\s*care\s*(?:center|service|facility))\b/i.test(statusLower);
+    const hasNegative = /not\s+available|none|unavailable|no\b/i.test(statusLower) || isCribOnly;
+    const hasPositive = !isCribOnly && (
+      /\b(supervised\s*infant\s*care|infant\s*care\s*center|daycare\s*for\s*infants|licensed\s*daycare|cr[eè]che|nursery|nanny)\b/i.test(statusLower) ||
+      (/\b(available|provided|included|offered|on\s*request|upon\s*request)\b/i.test(statusLower) && /\b(supervised|nursery|daycare|cr[eè]che|nanny|infant\s*care)\b/i.test(statusLower)) ||
+      statusLower === 'yes' || statusLower.startsWith('yes')
+    );
 
     if (hasPositive && !hasNegative) {
       score += 20;
@@ -2118,7 +2250,7 @@ export function evaluateHotelRAG(
       reasons.push(`Verified Infant Care: ${hotel.infant_care_status}`);
     } else if (hasNegative) {
       score -= 25;
-      reasons.push('Infant care not officially offered at this property');
+      reasons.push(isCribOnly ? 'Infant care not officially offered (crib is baby gear, not supervised infant care)' : 'Infant care not officially offered at this property');
     } else {
       reasons.push('Infant care facilities are unverified in database records');
     }

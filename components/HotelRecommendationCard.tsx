@@ -72,8 +72,10 @@ export function HotelRecommendationCard({
 
   const provenance = getProvenanceBadge();
 
-  // Match score (normalized 0-100)
-  const matchScore = hotel.matchStatus === "matches" ? 95 : hotel.matchStatus === "most" ? 82 : 68;
+  // Match score (strictly requires verified numeric match score; never invent default 95 or 82)
+  const rawScore = typeof hotel.matchScore === "number" && !isNaN(hotel.matchScore)
+    ? hotel.matchScore
+    : (typeof (evalDetail as any)?.matchScore === "number" && !isNaN((evalDetail as any).matchScore) ? (evalDetail as any).matchScore : null);
 
   // Image placeholder
   const neutralPlaceholder =
@@ -177,13 +179,7 @@ export function HotelRecommendationCard({
               </div>
             </div>
 
-            {/* Score Ring / Pill */}
-            <div className="flex flex-col items-end shrink-0">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-100 text-indigo-700 font-bold text-xs">
-                <Sparkles className="w-3 h-3 text-indigo-600" />
-                {matchScore}% Match
-              </span>
-            </div>
+            {/* Match pill suppressed: heuristic additive score is not a defensible probability percentage */}
           </div>
 
           {/* Pricing & Ratings */}
@@ -207,19 +203,16 @@ export function HotelRecommendationCard({
             </div>
 
             <div className="text-right">
-              {hotel.pricePerNight ? (
+              {hotel.pricePerNight || validated.priceFormatted ? (
                 <div>
                   <span className="font-bold text-gray-900 text-sm">
-                    {hotel.pricePerNight}
+                    {hotel.pricePerNight || validated.priceFormatted}
                   </span>
                   <span className="text-[10px] text-gray-500"> / night</span>
-                  <span className="block text-[9px] text-gray-400">
-                    *indicative price
-                  </span>
                 </div>
               ) : (
                 <span className="text-gray-400 text-[11px] italic">
-                  Price: {NOT_AVAILABLE_TEXT}
+                  Price: Not available in database
                 </span>
               )}
             </div>

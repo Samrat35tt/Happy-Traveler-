@@ -21,6 +21,7 @@ export interface HotelData {
   imageUrl?: string;
   matchStatus: "matches" | "most" | "worth";
   matchLabel: string;
+  matchScore?: number | null;
   rating?: number | null;
   reviewCount?: string | number | null;
   kidsClub?: {

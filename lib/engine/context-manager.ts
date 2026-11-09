@@ -150,7 +150,14 @@ export function detectPriorityUpgrade(message: string): {
  */
 export function isNewSearchRequest(message: string): boolean {
   const lower = (message || '').toLowerCase();
-  return /\b(?:start\s+(?:a\s+)?new\s+search|new\s+search\s+for|fresh\s+search|start\s+over|different\s+trip|reset\s+(?:my\s+)?search)\b/i.test(lower);
+  if (/\b(?:start\s+(?:a\s+)?new\s+search|new\s+search\s+for|fresh\s+search|start\s+over|different\s+trip|reset\s+(?:my\s+)?search)\b/i.test(lower)) {
+    return true;
+  }
+  // Complete independent search request specifying both "find / search hotels in [destination]" AND family party
+  if (/\b(?:find|search|look(?:ing)?\s+for)\s+hotels\s+in\b/i.test(lower) && /\b(?:adults?|kids?|children|baby|infant)\b/i.test(lower)) {
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -191,6 +198,16 @@ export function mergeConversationalContext(
 
   if (history.length === 0 && !userMessage) {
     return baseIntent;
+  }
+
+  // Truncate history scanning at the most recent independent search boundary
+  let effectiveHistory = history;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const rawText = String(history[i]?.text || (history[i] as any)?.content || '');
+    if (history[i]?.sender === 'user' && isNewSearchRequest(rawText)) {
+      effectiveHistory = history.slice(i);
+      break;
+    }
   }
 
   const retraction = detectRetraction(userMsgText);
@@ -305,9 +322,13 @@ export function mergeConversationalContext(
     }
   }
 
-  // 3. Multi-Turn History Merge (Most recent -> oldest)
-  for (let i = history.length - 1; i >= 0; i--) {
-    const msg = history[i] || {};
+  // 3. Multi-Turn History Merge (Most recent -> oldest within active search scope)
+  for (let i = effectiveHistory.length - 1; i >= 0; i--) {
+    const msg = effectiveHistory[i] || {};
+    // CRITICAL HARD RULE: Only user messages define family requirements, budgets, destinations, and party sizes.
+    // Assistant messages contain hotel prices (e.g. "$350/night") and candidate comparisons which must NEVER pollute user intent.
+    if (msg.sender && msg.sender !== 'user') continue;
+
     const rawText = String(msg.text || (msg as any).content || '').trim();
     const text = rawText.toLowerCase();
 

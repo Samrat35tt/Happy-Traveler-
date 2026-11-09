@@ -56,6 +56,7 @@ export interface ChatMessage {
   text: string;
   timestamp: string;
   horizontalHotels?: HorizontalCardHotel[];
+  potentialMatches?: HorizontalCardHotel[];
   phase6Output?: any;
   phase7Response?: any;
   responseType?: string;
@@ -724,6 +725,7 @@ export default function HappyTravelerApp() {
         responseType: data.data?.responseType || (horizontalHotels && horizontalHotels.length > 0 ? 'HOTEL_SEARCH_RESULTS' : 'GENERAL_MESSAGE'),
         comparison: data.data?.comparison,
         noMatchDetails: data.data?.noMatchDetails,
+        potentialMatches: mapApiHotelsToHorizontal(data.data?.potentialMatches || []),
       };
 
       const finalMessages = [...newMessages, assistantMsg];
@@ -1169,9 +1171,11 @@ export default function HappyTravelerApp() {
                     </div>
 
                     {/* Dynamic Hotel Cards from Decision Engine (Phase 8 Results View) */}
-                    {((msg.horizontalHotels && msg.horizontalHotels.length > 0) ||
-                      msg.phase7Response?.status === "NO_ELIGIBLE_MATCHES" ||
-                      msg.responseType === "NO_MATCH") && (
+                    {msg.responseType !== "HOTEL_COMPARISON" &&
+                      ((msg.horizontalHotels && msg.horizontalHotels.length > 0) ||
+                        msg.phase7Response?.status === "NO_ELIGIBLE_MATCHES" ||
+                        msg.responseType === "NO_MATCH" ||
+                        msg.responseType === "NEEDS_VERIFICATION") && (
                       <div className="sm:pl-12 w-full pt-1">
                         <RecommendationResultsView
                           status={
