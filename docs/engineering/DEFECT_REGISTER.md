@@ -51,3 +51,27 @@
 - **Root Cause**: Missing fallback to `req.cookies.get("admin_session")`.
 - **Fix**: Wrapped `cookies()` in try/catch and fell back to `req.cookies.get("admin_session")`.
 - **Status**: CLOSED (Verified via unit test).
+
+### DEF-007: Trigram & Non-Comma Destination Tokenization (TASK-G2-02)
+- **Severity**: High
+- **Component**: `lib/engine/hotel-retriever.ts`, `lib/engine/hotel-registry.ts`
+- **Symptom**: Non-comma city-state inputs (e.g. "Orlando Florida") or curated landmark queries ("Magic Kingdom") failed to resolve canonical destination.
+- **Root Cause**: Destination extractor was coupled directly to comma splitting and missed curated landmark aliases.
+- **Fix**: Separated destination resolution into a 2-stage pipeline: curated alias lookup (`CURATED_DESTINATION_ALIASES`) followed by non-comma city-state tokenization and fuzzy matching, preserving destination isolation during retrieval.
+- **Status**: CLOSED (Verified via `RET-11`, `RET-12`, and `scripts/test-phase4-verification.ts`).
+
+### DEF-008: Premature Candidate Truncation (TASK-G2-04)
+- **Severity**: High
+- **Component**: `lib/engine/hotel-retriever.ts`
+- **Symptom**: Fixed limit of 50 candidates sorted by rating prematurely truncated low-rated hotels with mandatory features.
+- **Root Cause**: Static query limit of 50 applied before mandatory constraint evaluation.
+- **Fix**: Implemented adaptive candidate retrieval expanding `effectiveLimit` to 100 when mandatory family constraints are present in both live database and fallback catalogs.
+- **Status**: CLOSED (Verified via `ADAPT-01` in `scripts/test-phase4-verification.ts`).
+
+### DEF-009: Address Column Allowlist in PostgREST Filter (TASK-G2-05)
+- **Severity**: Medium
+- **Component**: `lib/engine/hotel-retriever.ts`
+- **Symptom**: `address` column was excluded from PostgREST safe filter allowlist regex, preventing address-based search.
+- **Root Cause**: `ALLOWED_COLUMNS = ['name', 'destination', 'location']` omitted `address`.
+- **Fix**: Added `address` to `ALLOWED_COLUMNS` allowlist and grammar regex with strict injection defense.
+- **Status**: CLOSED (Verified via `RET-ADDR-01` in `scripts/test-phase4-verification.ts`).

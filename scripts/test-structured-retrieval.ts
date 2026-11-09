@@ -165,6 +165,18 @@ async function runTestSuite() {
   const handlesEmpty = emptyResult.candidates.length === 0 && emptyResult.metadata.totalCandidatesRetrieved === 0;
   assertTest('RETRIEVAL', 'RET-10', 'Non-existent destination returns empty candidate list without synthesizing fake hotels', handlesEmpty);
 
+  // RET-11: Curated Landmark Alias Resolution
+  const magicKingdomClean = extractCleanDestination('Magic Kingdom');
+  const disneyWorldClean = extractCleanDestination('Walt Disney World');
+  const aliasResolved = magicKingdomClean === 'Orlando' && disneyWorldClean === 'Orlando';
+  assertTest('RETRIEVAL', 'RET-11', 'Curated landmark aliases deterministically resolve to canonical destinations', aliasResolved, `Magic Kingdom -> ${magicKingdomClean}, Disney -> ${disneyWorldClean}`);
+
+  // RET-12: Non-Comma City-State Tokenization Resolution
+  const orlandoFloridaClean = extractCleanDestination('Orlando Florida');
+  const sanDiegoCalClean = extractCleanDestination('San Diego California');
+  const nonCommaResolved = orlandoFloridaClean === 'Orlando' && sanDiegoCalClean === 'San Diego';
+  assertTest('RETRIEVAL', 'RET-12', 'Non-comma city-state terms correctly isolate primary city without comma', nonCommaResolved, `Orlando Florida -> ${orlandoFloridaClean}, San Diego California -> ${sanDiegoCalClean}`);
+
   // ─── 2. MANDATORY MATCHING INVIOLABILITY TESTS ─────────────────────────────
   console.log('\n--- Section 2: Deterministic Mandatory Eligibility Invariants ---');
 

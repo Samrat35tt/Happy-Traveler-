@@ -147,8 +147,8 @@ export function parseCapacity(roomSetup?: string): number | null {
   const lower = roomSetup.toLowerCase().trim();
 
   // Explicit capacity patterns:
-  // "synthetic capacity 6", "capacity 6", "capacity: 6", "sleeps up to 6", "max occupancy: 6"
-  const capRegex = /(?:synthetic\s*capacity|capacity\s*:?|sleeps(?:\s*up\s*to)?|accommodates(?:\s*up\s*to)?|max(?:\s*room)?\s*occupancy\s*:?|for|up\s*to|lists?\s*up\s*to)\s*([0-9]{1,2})(?:\s*guests?|\s*people)?/i;
+  // "synthetic capacity 6", "capacity 6", "capacity: 6", "sleeps up to 6", "max 6 guests", "max occupancy: 6"
+  const capRegex = /(?:synthetic\s*capacity|capacity\s*:?|sleeps(?:\s*up\s*to)?|accommodates(?:\s*up\s*to)?|max(?:\s*room)?(?:\s*occupancy)?\s*:?|for|up\s*to|lists?\s*up\s*to)\s*([0-9]{1,2})(?:\s*guests?|\s*people|\s*adults?)?/i;
   const match = lower.match(capRegex);
   if (match && match[1]) {
     const num = parseInt(match[1], 10);
@@ -229,8 +229,20 @@ export function classifyInfantFacilities(hotel: HotelRecord): Record<InfantFacil
 
   // 1. Crib
   let cribResult: AttributeEvaluationResult<string>;
+  const hasNegativeCrib = combined.includes('no cribs') || combined.includes('cribs not available') || combined.includes('no crib');
   const hasCribMention = /\b(cribs?|wooden\s*crib|full[- ]size\s*crib)\b/i.test(combined);
-  if (hasCribMention && !rawBabyGear.toLowerCase().includes('crib/infant equipment details not yet verified')) {
+
+  if (hasNegativeCrib) {
+    cribResult = {
+      value: 'Crib',
+      status: 'FAIL',
+      isRequestOnly: false,
+      isUnverified: false,
+      notes: 'Cribs explicitly not available at property.',
+      source,
+      lastVerifiedAt,
+    };
+  } else if (hasCribMention && !rawBabyGear.toLowerCase().includes('crib/infant equipment details not yet verified')) {
     const reqOnly = isRequestOnly(rawBabyGear);
     cribResult = {
       value: reqOnly ? 'Crib (request-only)' : 'Crib',
@@ -238,16 +250,6 @@ export function classifyInfantFacilities(hotel: HotelRecord): Record<InfantFacil
       isRequestOnly: reqOnly,
       isUnverified: false,
       notes: `${reqOnly ? 'Crib (request-only)' : 'Crib'} verified in database.`,
-      source,
-      lastVerifiedAt,
-    };
-  } else if (combined.includes('no cribs') || combined.includes('cribs not available')) {
-    cribResult = {
-      value: 'Crib',
-      status: 'FAIL',
-      isRequestOnly: false,
-      isUnverified: false,
-      notes: 'Cribs explicitly not available at property.',
       source,
       lastVerifiedAt,
     };
@@ -540,8 +542,20 @@ export function classifyAccessibilityFeatures(hotel: HotelRecord): Record<Access
 
   // 1. Elevator access
   let elevatorResult: AttributeEvaluationResult<string>;
+  const hasNegativeElevator = lowerAcc.includes('no elevator') || lowerAcc.includes('stairs only') || lowerAcc.includes('walk-up only');
   const hasElevatorMention = /\b(elevators?|lifts?)\b/i.test(lowerAcc);
-  if (hasElevatorMention && !lowerAcc.includes('elevator access not yet verified')) {
+
+  if (hasNegativeElevator) {
+    elevatorResult = {
+      value: 'Elevator access',
+      status: 'FAIL',
+      isRequestOnly: false,
+      isUnverified: false,
+      notes: 'Elevator access not available (stairs only).',
+      source,
+      lastVerifiedAt,
+    };
+  } else if (hasElevatorMention && !lowerAcc.includes('elevator access not yet verified')) {
     const reqOnly = isRequestOnly(rawAcc);
     elevatorResult = {
       value: reqOnly ? 'Elevator access (request-only)' : 'Elevator access',
@@ -549,16 +563,6 @@ export function classifyAccessibilityFeatures(hotel: HotelRecord): Record<Access
       isRequestOnly: reqOnly,
       isUnverified: false,
       notes: `${reqOnly ? 'Elevator access (request-only)' : 'Elevator access'} verified in database.`,
-      source,
-      lastVerifiedAt,
-    };
-  } else if (lowerAcc.includes('no elevator') || lowerAcc.includes('stairs only') || lowerAcc.includes('walk-up only')) {
-    elevatorResult = {
-      value: 'Elevator access',
-      status: 'FAIL',
-      isRequestOnly: false,
-      isUnverified: false,
-      notes: 'Elevator access not available (stairs only).',
       source,
       lastVerifiedAt,
     };

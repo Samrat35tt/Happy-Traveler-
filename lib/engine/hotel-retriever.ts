@@ -25,6 +25,7 @@ import {
   normalizeHotelRecord,
   getActiveHotelsRegistry,
   syncUploadedHotels,
+  matchesDestination,
   REGISTRY_CACHE_TTL_MS,
 } from './hotel-registry';
 
@@ -50,6 +51,39 @@ export const CANONICAL_AMENITIES_MAP: Record<string, string> = {
   'family suites': 'Family Suites',
 };
 
+/**
+ * Curated landmark-to-destination resolution dictionary.
+ * Prevents LLM hallucination and enables deterministic lookup.
+ */
+export const CURATED_DESTINATION_ALIASES: Record<string, string> = {
+  'magic kingdom': 'Orlando',
+  'walt disney world': 'Orlando',
+  'disney world': 'Orlando',
+  'disneyland': 'Anaheim',
+  'universal studios orlando': 'Orlando',
+  'universal orlando': 'Orlando',
+  'universal studios': 'Orlando',
+  'lake buena vista': 'Orlando',
+  'international drive': 'Orlando',
+  'south beach': 'Miami Beach',
+  'french quarter': 'New Orleans',
+  'the strip': 'Las Vegas',
+  'strip': 'Las Vegas',
+  'waikiki': 'Honolulu',
+  'mission bay': 'San Diego',
+};
+
+const COMMON_US_STATES = new Set([
+  'alabama', 'alaska', 'arizona', 'arkansas', 'california', 'colorado', 'connecticut',
+  'delaware', 'florida', 'georgia', 'hawaii', 'idaho', 'illinois', 'indiana', 'iowa',
+  'kansas', 'kentucky', 'louisiana', 'maine', 'maryland', 'massachusetts', 'michigan',
+  'minnesota', 'mississippi', 'missouri', 'montana', 'nebraska', 'nevada', 'new hampshire',
+  'new jersey', 'new mexico', 'new york', 'north carolina', 'north dakota', 'ohio',
+  'oklahoma', 'oregon', 'pennsylvania', 'rhode island', 'south carolina', 'south dakota',
+  'tennessee', 'texas', 'utah', 'vermont', 'virginia', 'washington', 'west virginia',
+  'wisconsin', 'wyoming', 'fl', 'ca', 'ny', 'tx', 'nv', 'hi', 'co', 'az', 'il', 'wa', 'nc', 'sc', 'ga'
+]);
+
 function getSupabaseClient(): SupabaseClient | null {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
   const isPlaceholderUrl = !supabaseUrl || supabaseUrl.includes('placeholder-project');
@@ -69,12 +103,37 @@ function getSupabaseClient(): SupabaseClient | null {
 /**
  * Extracts a clean primary destination term while preserving Unicode characters
  * and strictly stripping SQL/PostgREST injection characters (quotes, backslashes, semicolons, brackets).
+ * Resolves curated aliases and non-comma city-state terms (e.g. "Orlando Florida" -> "Orlando").
  */
 export function extractCleanDestination(destination: string): string {
   if (!destination || typeof destination !== 'string') return '';
-  return destination
-    .split(',')[0]
-    .trim()
+  
+  const rawTrimmed = destination.trim().toLowerCase();
+  if (CURATED_DESTINATION_ALIASES[rawTrimmed]) {
+    return CURATED_DESTINATION_ALIASES[rawTrimmed];
+  }
+
+  // Split at comma if comma is present
+  let primary = destination.split(',')[0].trim();
+
+  // If no comma was present, check for non-comma city + state pattern (e.g. "Orlando Florida" or "San Diego California")
+  if (!destination.includes(',')) {
+    const words = primary.split(/\s+/);
+    if (words.length >= 2) {
+      const lastWord = words[words.length - 1].toLowerCase();
+      if (COMMON_US_STATES.has(lastWord)) {
+        primary = words.slice(0, words.length - 1).join(' ').trim();
+      }
+    }
+  }
+
+  // Check alias again for the normalized primary term
+  const primaryLower = primary.toLowerCase();
+  if (CURATED_DESTINATION_ALIASES[primaryLower]) {
+    return CURATED_DESTINATION_ALIASES[primaryLower];
+  }
+
+  return primary
     .replace(/[^\p{L}\p{M}\p{N}\s-]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -86,7 +145,7 @@ export function extractCleanDestination(destination: string): string {
  * Protection measures against PostgREST/SQL injection and AST manipulation:
  * 1. Strips all structural operators: parentheses, commas, dots, quotes, backslashes, colons, wildcards.
  * 2. Only permits safe Unicode alphanumeric characters, combining marks, spaces, and hyphens.
- * 3. Validates against a strict column allowlist (destination, location, name).
+ * 3. Validates against a strict column allowlist (destination, location, name, address).
  * 4. Fails closed (returns null) if the sanitized term is too short or if the constructed expression
  *    does not match the strict PostgREST clause grammar.
  */
@@ -96,12 +155,12 @@ export function buildSafePostgrestOrFilter(
 ): string | null {
   if (!rawTerm || typeof rawTerm !== 'string') return null;
 
-  const ALLOWED_COLUMNS = new Set(['destination', 'location', 'name']);
+  const ALLOWED_COLUMNS = new Set(['destination', 'location', 'name', 'address']);
   const validCols = columns.filter(c => ALLOWED_COLUMNS.has(c));
   if (validCols.length === 0) return null;
 
-  // Split at comma to focus on primary geographical term and eliminate any injected commas
-  const primary = rawTerm.split(',')[0].trim();
+  // Extract clean primary term (handling aliases and non-comma state tokens)
+  const primary = extractCleanDestination(rawTerm);
 
   // Strip any characters that could act as PostgREST operators, delimiters, or control characters.
   // Strictly allow Unicode letters (\p{L}), combining marks (\p{M}), numbers (\p{N}), spaces, and hyphens.
@@ -121,7 +180,7 @@ export function buildSafePostgrestOrFilter(
 
   // Structural grammar check: ensure no comma/paren/operator breakout
   // Each clause must strictly be: <allowed_col>.ilike.%<safe_term>%
-  const clauseRegex = /^(?:destination|location|name)\.ilike\.%[\p{L}\p{M}\p{N}\s-]+%$/u;
+  const clauseRegex = /^(?:destination|location|name|address)\.ilike\.%[\p{L}\p{M}\p{N}\s-]+%$/u;
   const allClausesValid = clauses.every(cl => clauseRegex.test(cl));
 
   if (!allClausesValid) {
@@ -234,6 +293,21 @@ export async function retrieveHotelsFromDatabase(
     executionTimeMs: 0,
   };
 
+  const hasMandatoryConstraints = Boolean(
+    criteria.requiresAccessibleRoom ||
+    criteria.requiresKitchen ||
+    criteria.requiresInSuiteLaundry ||
+    criteria.requiresConnectingRooms ||
+    (criteria.minRoomCapacity && criteria.minRoomCapacity > 4) ||
+    criteria.requiresInfantCare ||
+    (criteria.mandatoryRequirements && criteria.mandatoryRequirements.length > 0)
+  );
+
+  // Adaptive Candidate Retrieval (TASK-G2-04 / Gate 4.3):
+  // When mandatory family constraints exist, expand candidate retrieval limit to prevent rating-based exclusion
+  const baseLimit = criteria.limit || 50;
+  const effectiveLimit = (hasMandatoryConstraints && !criteria.limit) ? 100 : baseLimit;
+
   if (!cleanDest || cleanDest.length < 2) {
     retrievalStatus = 'INCOMPLETE';
     retrievalReason = 'Destination term is empty or insufficient for indexed location filtering.';
@@ -257,11 +331,10 @@ export async function retrieveHotelsFromDatabase(
         .eq('status', 'Active')
         .or(orFilter);
 
-      const limit = criteria.limit || 50;
       if (typeof criteria.offset === 'number' && criteria.offset > 0) {
-        query = query.range(criteria.offset, criteria.offset + limit - 1);
+        query = query.range(criteria.offset, criteria.offset + effectiveLimit - 1);
       } else {
-        query = query.limit(limit);
+        query = query.limit(effectiveLimit);
       }
 
       const { data: dbData, error: dbError } = await query.order('rating', { ascending: false, nullsFirst: false });
@@ -280,11 +353,7 @@ export async function retrieveHotelsFromDatabase(
           if (existingIds.has(h.id)) return false;
           if (h.status && h.status !== 'Active') return false;
           if (cleanDest) {
-            const hDest = (h.destination || '').toLowerCase();
-            const hLoc = (h.location || '').toLowerCase();
-            const hName = (h.name || '').toLowerCase();
-            const target = cleanDest.toLowerCase();
-            return hDest.includes(target) || hLoc.includes(target) || hName.includes(target);
+            return matchesDestination(h, cleanDest);
           }
           return true;
         });
@@ -292,7 +361,7 @@ export async function retrieveHotelsFromDatabase(
         const combinedRows = [...localAdditions, ...dbData];
         combinedRows.sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0));
 
-        const selectedRows = combinedRows.slice(0, limit);
+        const selectedRows = combinedRows.slice(0, effectiveLimit);
         for (const row of selectedRows) {
           const enriched = enrichRetrievedHotel(row, criteria.maxBudgetPerNight);
           candidates.push(enriched);
@@ -305,9 +374,9 @@ export async function retrieveHotelsFromDatabase(
           }
         }
 
-        if (candidates.length >= limit) {
+        if (candidates.length >= effectiveLimit) {
           retrievalStatus = 'PARTIAL';
-          retrievalReason = `Candidate pool reached limit of ${limit} properties; additional catalog listings may exist.`;
+          retrievalReason = `Candidate pool reached limit of ${effectiveLimit} properties; additional catalog listings may exist.`;
         } else if (retrievalStatus !== 'INCOMPLETE') {
           retrievalStatus = 'COMPLETE';
         }
@@ -357,21 +426,14 @@ export async function retrieveHotelsFromDatabase(
     if (h.status && h.status !== 'Active') return false;
 
     if (cleanDest) {
-      const hDest = (h.destination || '').toLowerCase();
-      const hLoc = (h.location || '').toLowerCase();
-      const hName = (h.name || '').toLowerCase();
-      const target = cleanDest.toLowerCase();
-      if (!hDest.includes(target) && !hLoc.includes(target) && !hName.includes(target)) {
-        return false;
-      }
+      return matchesDestination(h, cleanDest);
     }
 
     // Invariant: Category is NOT hard-filtered here; it is evaluated during ranking
     return true;
   });
 
-  const limit = criteria.limit || 50;
-  const paginatedCatalog = matchedFromCatalog.slice(criteria.offset || 0, (criteria.offset || 0) + limit);
+  const paginatedCatalog = matchedFromCatalog.slice(criteria.offset || 0, (criteria.offset || 0) + effectiveLimit);
 
   for (const row of paginatedCatalog) {
     const enriched = enrichRetrievedHotel(row, criteria.maxBudgetPerNight);
@@ -380,6 +442,13 @@ export async function retrieveHotelsFromDatabase(
     if (!enriched.priceClassification.isKnown) {
       missingInformationNotes.push(`Hotel "${enriched.name}" (${enriched.id}) has unlisted starting price.`);
     }
+  }
+
+  if (candidates.length >= effectiveLimit) {
+    retrievalStatus = 'PARTIAL';
+    retrievalReason = `Candidate pool reached limit of ${effectiveLimit} properties; additional catalog listings may exist.`;
+  } else if (!hasDbError && supabase && retrievalStatus !== 'INCOMPLETE' && retrievalStatus !== 'FAILED') {
+    retrievalStatus = 'COMPLETE';
   }
 
   metadata.totalCandidatesRetrieved = candidates.length;

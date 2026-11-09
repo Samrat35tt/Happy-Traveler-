@@ -3,13 +3,6 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import {
-  AvatarSamrat,
-  AvatarSpouse,
-  AvatarChild1,
-  AvatarChild2,
-  AvatarInfant,
-} from "./FamilyAvatars";
-import {
   KidsClubIcon,
   InfantCareIcon,
   ConnectingRoomsIcon,
@@ -28,6 +21,14 @@ import {
   LogIn,
   UserPlus,
   Plus,
+  ShieldCheck,
+  ShieldAlert,
+  Baby,
+  Bed,
+  CheckCircle2,
+  Clock,
+  Trash2,
+  AlertTriangle,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
@@ -49,6 +50,7 @@ export function ProfileView({
     email: string;
     location: string;
     travelStyle: string;
+    accountStatus: string;
     isGuest: boolean;
   }>(() => {
     if (typeof window !== "undefined") {
@@ -64,6 +66,7 @@ export function ProfileView({
             email: parsed?.email || sessionUser?.email || "",
             location: parsed?.location || sessionUser?.location || "Not set",
             travelStyle: parsed?.travelStyle || sessionUser?.travelStyle || "Family Leisure",
+            accountStatus: parsed?.accountStatus || "ACTIVE",
             isGuest: false,
           };
         }
@@ -74,12 +77,26 @@ export function ProfileView({
       email: "",
       location: "Global",
       travelStyle: "Family Leisure",
+      accountStatus: "ACTIVE",
       isGuest: false,
     };
   });
 
+  // Multiple Families state (§4)
+  const [families, setFamilies] = useState<any[]>([]);
+  const [selectedFamilyId, setSelectedFamilyId] = useState<string | null>(null);
+
   const [familyMembers, setFamilyMembers] = useState<
-    { id: string; name: string; relationship: string; age: number }[]
+    {
+      id: string;
+      name: string;
+      relationship: string;
+      age?: number;
+      category?: string;
+      ageBand?: string;
+      accommodationRequirements?: string[];
+      accessibilityRequirements?: string[];
+    }[]
   >(() => {
     if (typeof window !== "undefined") {
       try {
@@ -120,6 +137,10 @@ export function ProfileView({
   });
 
   const [isLoading, setIsLoading] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [deletionSuccessMsg, setDeletionSuccessMsg] = useState<string | null>(null);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deletionReason, setDeletionReason] = useState("");
 
   useEffect(() => {
     let isMounted = true;
@@ -130,11 +151,12 @@ export function ProfileView({
 
         if (user && isMounted) {
           // Parallel background revalidation without blocking UI
-          const [profileRes, membersRes, tripsRes, savedRes] = await Promise.allSettled([
+          const [profileRes, membersRes, tripsRes, savedRes, familiesRes] = await Promise.allSettled([
             supabase.from("profiles").select("*").eq("id", user.id).single(),
             supabase.from("family_members").select("*").eq("user_id", user.id),
             supabase.from("trips").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(1),
             supabase.from("saved_hotels").select("*, hotels(*)").eq("user_id", user.id).order("created_at", { ascending: false }).limit(1),
+            fetch("/api/family").then(res => res.json()).catch(() => null),
           ]);
 
           if (!isMounted) return;
@@ -147,11 +169,29 @@ export function ProfileView({
               email: user.email || profile.email || prev.email,
               location: profile.location || prev.location || "Not set",
               travelStyle: profile.travel_style || prev.travelStyle || "Family Leisure",
+              accountStatus: profile.account_status || "ACTIVE",
               isGuest: false,
             }));
           }
 
-          if (membersRes.status === "fulfilled" && membersRes.value.data && membersRes.value.data.length > 0) {
+          if (familiesRes.status === "fulfilled" && familiesRes.value?.success && Array.isArray(familiesRes.value.families)) {
+            const famList = familiesRes.value.families;
+            setFamilies(famList);
+            if (famList.length > 0) {
+              setSelectedFamilyId(famList[0].id);
+              if (famList[0].travelers && famList[0].travelers.length > 0) {
+                setFamilyMembers(famList[0].travelers.map((t: any) => ({
+                  id: t.id,
+                  name: t.displayName || t.name || "Traveler",
+                  relationship: t.relationship || t.category?.toLowerCase() || "member",
+                  category: t.category,
+                  ageBand: t.ageBand,
+                  accommodationRequirements: t.accommodationRequirements || [],
+                  accessibilityRequirements: t.accessibilityRequirements || [],
+                })));
+              }
+            }
+          } else if (membersRes.status === "fulfilled" && membersRes.value.data && membersRes.value.data.length > 0) {
             setFamilyMembers(membersRes.value.data);
             try {
               localStorage.setItem("happytraveler_family_members_v1", JSON.stringify(membersRes.value.data));
@@ -178,6 +218,53 @@ export function ProfileView({
     };
   }, []);
 
+  // Family selector handler
+  const handleFamilyChange = (famId: string) => {
+    setSelectedFamilyId(famId);
+    const chosen = families.find((f) => f.id === famId);
+    if (chosen && Array.isArray(chosen.travelers)) {
+      setFamilyMembers(chosen.travelers.map((t: any) => ({
+        id: t.id,
+        name: t.displayName || t.name || "Traveler",
+        relationship: t.relationship || t.category?.toLowerCase() || "member",
+        category: t.category,
+        ageBand: t.ageBand,
+        accommodationRequirements: t.accommodationRequirements || [],
+        accessibilityRequirements: t.accessibilityRequirements || [],
+      })));
+    }
+  };
+
+  // Handle Account Deletion Request (§13)
+  const handleRequestDeletion = async () => {
+    setIsDeleting(true);
+    try {
+      const res = await fetch("/api/user/account", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: deletionReason }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setDeletionSuccessMsg("Account deletion requested. A 30-day grace period is active before permanent removal.");
+        setUserProfile((prev) => ({ ...prev, accountStatus: "DELETION_REQUESTED" }));
+        setShowDeleteModal(false);
+      } else {
+        alert(data.error || "Failed to submit deletion request.");
+      }
+    } catch (err: any) {
+      alert("Error requesting deletion: " + err.message);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  // Calculate Family Composition summary
+  const adultsCount = familyMembers.filter(m => m.relationship === "partner" || m.category === "ADULT" || (m.age && m.age >= 18)).length || 1;
+  const childrenCount = familyMembers.filter(m => m.relationship === "child" || m.category === "CHILD" || (m.age && m.age >= 2 && m.age < 18)).length;
+  const infantsCount = familyMembers.filter(m => m.relationship === "infant" || m.category === "INFANT" || (m.age && m.age < 2)).length;
+  const totalOccupancy = adultsCount + childrenCount + infantsCount;
+
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-12 animate-in fade-in duration-200">
       {/* 1. HERO BANNER */}
@@ -192,7 +279,7 @@ export function ProfileView({
             My Profile
           </h1>
           <p className="mt-2 text-sm sm:text-[15px] text-white/90 max-w-md leading-relaxed font-normal">
-            Manage your family, trips, and saved hotel stays for a more personalized experience.
+            Manage your family, trips, and privacy-protected traveler information for verified hotel stays.
           </p>
         </div>
       </div>
@@ -216,9 +303,22 @@ export function ProfileView({
           </div>
 
           <div>
-            <h2 className="text-xl sm:text-[22px] font-bold text-gray-900 tracking-tight">
-              {userProfile.fullName}
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-xl sm:text-[22px] font-bold text-gray-900 tracking-tight">
+                {userProfile.fullName}
+              </h2>
+              {/* Account Status Badge (§3) */}
+              {userProfile.accountStatus === "DELETION_REQUESTED" ? (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
+                  <Clock className="w-3 h-3" /> Deletion Pending (30d Grace)
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/60">
+                  <ShieldCheck className="w-3 h-3" /> Active Account
+                </span>
+              )}
+            </div>
+
             <div className="mt-1 space-y-0.5 text-xs sm:text-sm text-gray-600">
               {userProfile.email ? (
                 <div className="flex items-center gap-2">
@@ -266,25 +366,71 @@ export function ProfileView({
         </div>
       </div>
 
-      {/* 3. MY FAMILY SECTION */}
-      <div className="bg-white rounded-3xl border border-gray-200/90 p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
-        <div className="flex items-center justify-between pb-4 border-b border-gray-100">
-          <div className="flex items-center gap-2 text-gray-900 font-bold text-[16px]">
-            <Users className="w-5 h-5 text-[#4B5F9B]" />
-            <span>My Family</span>
+      {deletionSuccessMsg && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-800 px-4 py-3 rounded-2xl text-xs sm:text-sm flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600" />
+          <span>{deletionSuccessMsg}</span>
+        </div>
+      )}
+
+      {/* 3. MY FAMILY SECTION (§4, §5, §6) */}
+      <div className="bg-white rounded-3xl border border-gray-200/90 p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-4 border-b border-gray-100 gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 text-gray-900 font-bold text-[16px]">
+              <Users className="w-5 h-5 text-[#4B5F9B]" />
+              <span>Family Profiles</span>
+            </div>
+            {/* Multi-family selector if multiple exist */}
+            {families.length > 1 && (
+              <select
+                value={selectedFamilyId || ""}
+                onChange={(e) => handleFamilyChange(e.target.value)}
+                className="text-xs bg-[#ECF1F9] border border-[#d4deec] rounded-xl px-2.5 py-1 text-gray-800 font-semibold focus:outline-none"
+              >
+                {families.map((fam) => (
+                  <option key={fam.id} value={fam.id}>
+                    {fam.displayName}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
-          <button
-            onClick={onEditProfile}
-            className="text-xs font-semibold text-[#4B5F9B] hover:underline"
-          >
-            {familyMembers.length > 0 ? "Edit Family" : "+ Add Family"}
-          </button>
+
+          <div className="flex items-center gap-3">
+            {/* Composition Quick Badges (§6) */}
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-gray-600">
+              <span className="px-2 py-0.5 bg-gray-100 rounded-lg">
+                {adultsCount} Adult{adultsCount !== 1 ? 's' : ''}
+              </span>
+              {childrenCount > 0 && (
+                <span className="px-2 py-0.5 bg-blue-50 text-blue-700 rounded-lg">
+                  {childrenCount} Kid{childrenCount !== 1 ? 's' : ''}
+                </span>
+              )}
+              {infantsCount > 0 && (
+                <span className="px-2 py-0.5 bg-purple-50 text-purple-700 rounded-lg">
+                  {infantsCount} Infant{infantsCount !== 1 ? 's' : ''}
+                </span>
+              )}
+              <span className="px-2 py-0.5 bg-gray-100 rounded-lg font-semibold text-gray-700">
+                Occupancy: {totalOccupancy}
+              </span>
+            </div>
+
+            <button
+              onClick={onEditProfile}
+              className="text-xs font-semibold text-[#4B5F9B] hover:underline"
+            >
+              {familyMembers.length > 0 ? "Edit Family" : "+ Add Family"}
+            </button>
+          </div>
         </div>
 
         {familyMembers.length === 0 ? (
           <div className="pt-6 pb-4 text-center">
             <p className="text-sm text-gray-500 max-w-sm mx-auto">
-              Add your family members (kids and partner ages) so our AI can accurately match certified kids clubs and connecting rooms.
+              Add your family travelers with age bands so our verified database matching accurately evaluates kids clubs, cribs, and connecting rooms.
             </p>
             <button
               onClick={onEditProfile}
@@ -295,23 +441,68 @@ export function ProfileView({
             </button>
           </div>
         ) : (
-          <div className="pt-5 flex items-center gap-6 overflow-x-auto pb-1">
+          <div className="pt-2 flex items-stretch gap-4 overflow-x-auto pb-2">
             {familyMembers.map((member) => (
-              <div key={member.id} className="flex flex-col items-center text-center shrink-0">
-                <div className="w-13 h-13 rounded-full bg-[#ECF1F9] text-[#4B5F9B] font-bold text-lg flex items-center justify-center shadow-xs">
+              <div
+                key={member.id}
+                className="flex flex-col items-center text-center shrink-0 w-36 p-3 rounded-2xl bg-gray-50/70 border border-gray-100 hover:border-[#4B5F9B]/30 transition-all shadow-2xs"
+              >
+                <div className="w-12 h-12 rounded-full bg-[#ECF1F9] text-[#4B5F9B] font-bold text-base flex items-center justify-center shadow-xs">
                   {member.name.charAt(0).toUpperCase()}
                 </div>
-                <div className="text-xs font-bold text-gray-800 mt-2">{member.name}</div>
-                <div className="text-[11px] text-gray-500 capitalize">
-                  {member.relationship} (Age {member.age})
+                <div className="text-xs font-bold text-gray-800 mt-2 truncate w-full">
+                  {member.name}
                 </div>
+                <div className="text-[11px] text-gray-500 capitalize">
+                  {member.relationship}
+                </div>
+                {/* Age band badge (§5) */}
+                <div className="mt-1 text-[10px] font-semibold px-2 py-0.5 bg-white border border-gray-200 rounded-full text-[#4B5F9B]">
+                  {member.ageBand ? member.ageBand.replace(/_/g, ' ') : member.age !== undefined ? `Age ${member.age}` : 'Age UNKNOWN'}
+                </div>
+
+                {/* Accommodations & Accessibility badges */}
+                {member.accommodationRequirements && member.accommodationRequirements.length > 0 && (
+                  <div className="mt-1 flex flex-wrap gap-0.5 justify-center">
+                    {member.accommodationRequirements.slice(0, 2).map((req, i) => (
+                      <span key={i} className="text-[9px] bg-amber-50 text-amber-700 px-1.5 py-0.2 rounded">
+                        {req}
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
             ))}
           </div>
         )}
       </div>
 
-      {/* 4. MY TRIPS & SAVED HOTELS PREVIEWS */}
+      {/* 4. PRIVACY, CONSENT & ACCOUNT CONTROL (§13) */}
+      <div className="bg-white rounded-3xl border border-gray-200/90 p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <div className="flex items-center gap-2 text-gray-900 font-bold text-sm">
+            <ShieldCheck className="w-4 h-4 text-[#4B5F9B]" />
+            <span>Privacy & Data Sovereignty</span>
+          </div>
+          <p className="text-xs text-gray-500 max-w-xl">
+            We follow strict privacy minimization. Passports, legal IDs, and exact child birthdates are never required or stored. You have full right to erasure with an auditable 30-day grace period.
+          </p>
+        </div>
+
+        <div className="flex items-center gap-3 shrink-0">
+          {userProfile.accountStatus === "ACTIVE" && (
+            <button
+              onClick={() => setShowDeleteModal(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold transition-colors"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Request Account Deletion</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* 5. MY TRIPS & SAVED HOTELS PREVIEWS */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Card A: My Trips */}
         <div className="bg-white rounded-3xl border border-gray-200/90 p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
@@ -346,7 +537,7 @@ export function ProfileView({
                   </h4>
                   <div className="flex items-center gap-1.5 text-xs text-gray-600 mt-1">
                     <Calendar className="w-3.5 h-3.5 text-gray-500 shrink-0" />
-                    <span>{latestTrip.start_date} ({latestTrip.nights || 5} nights)</span>
+                    <span>{latestTrip.start_date || latestTrip.startDate} ({latestTrip.nights || 5} nights)</span>
                   </div>
                   <div className="flex items-center gap-1.5 text-[11.5px] text-gray-500 mt-0.5 truncate">
                     <MapPin className="w-3.5 h-3.5 text-gray-400 shrink-0" />
@@ -423,6 +614,53 @@ export function ProfileView({
           )}
         </div>
       </div>
+
+      {/* Account Deletion Request Modal */}
+      {showDeleteModal && (
+        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-gray-200 p-6 max-w-md w-full shadow-2xl space-y-4">
+            <div className="flex items-center gap-2.5 text-red-600 pb-2 border-b border-gray-100">
+              <AlertTriangle className="w-5 h-5 shrink-0" />
+              <h3 className="text-base font-bold text-gray-900">Request Account Deletion</h3>
+            </div>
+
+            <p className="text-xs text-gray-600 leading-relaxed">
+              In accordance with privacy standards (§13), your account will enter a <strong>30-day grace period</strong> before permanent deletion. During this period, your profile and traveler data are marked <em>DELETION_REQUESTED</em>. You may cancel this request at any time prior to purge.
+            </p>
+
+            <div>
+              <label className="block text-xs font-semibold text-gray-700 mb-1">
+                Reason for leaving (optional):
+              </label>
+              <textarea
+                value={deletionReason}
+                onChange={(e) => setDeletionReason(e.target.value)}
+                rows={2}
+                placeholder="Let us know how we can improve..."
+                className="w-full px-3 py-2 text-xs rounded-xl border border-gray-300 focus:outline-none focus:border-red-400"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowDeleteModal(false)}
+                className="px-4 py-2 rounded-xl border border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeleting}
+                onClick={handleRequestDeletion}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold shadow-xs disabled:opacity-50"
+              >
+                {isDeleting ? "Submitting..." : "Confirm Deletion Request"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

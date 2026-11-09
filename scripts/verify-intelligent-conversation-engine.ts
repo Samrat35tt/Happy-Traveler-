@@ -1,3 +1,16 @@
+import * as fs from 'fs';
+import * as path from 'path';
+
+// Load .env.local if present
+const envPath = path.resolve(__dirname, '../.env.local');
+if (fs.existsSync(envPath)) {
+  const envText = fs.readFileSync(envPath, 'utf8');
+  envText.split('\n').forEach(l => {
+    const [k, ...v] = l.split('=');
+    if (k && v.length) process.env[k.trim()] = v.join('=').trim().replace(/^['\"]|['\"]$/g, '');
+  });
+}
+
 import { runHappyTravelerEngine } from '../lib/engine/decision-engine';
 import { classifyUserMessage } from '../lib/engine/input-classifier';
 import { ChatHistoryMessage } from '../lib/engine/types';

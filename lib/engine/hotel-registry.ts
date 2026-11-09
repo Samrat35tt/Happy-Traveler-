@@ -38,7 +38,7 @@ export function extractCleanDestinationTerm(rawDest: string): string {
  */
 export function matchesDestination(hotel: HotelRecord, searchDest: string): boolean {
   if (!searchDest) return true;
-  const target = `${hotel.destination || ''} ${hotel.location || ''} ${hotel.name || ''}`.toLowerCase();
+  const target = `${hotel.destination || ''} ${hotel.location || ''} ${hotel.name || ''} ${hotel.address || ''}`.toLowerCase();
   const search = searchDest.toLowerCase().trim();
   if (target.includes(search)) return true;
 

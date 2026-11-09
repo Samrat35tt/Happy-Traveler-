@@ -41,7 +41,9 @@ export type LaundryClassification =
   | 'In-Suite Washer and Dryer'
   | 'Shared Guest Laundry'
   | 'Laundry Service'
-  | 'No Laundry Facilities';
+  | 'No Laundry Facilities'
+  | 'Shared Self-Service Laundry'
+  | 'No Laundry';
 
 export type InfantFacilityType =
   | 'Crib'
@@ -204,9 +206,10 @@ export interface ParsedTripIntent {
   preferenceRequirements?: string[];
   isClarificationNeeded?: boolean;
   clarificationPrompt?: string;
-  preferredCategory: 'Resort' | 'Hotel' | 'Villa' | 'Boutique' | 'All' | null;
+  preferredCategory: 'Resort' | 'Hotel' | 'Villa' | 'Boutique' | 'Apartment' | 'All' | null;
   keyAmenities: string[];
   summaryOfIntent: string;
+  phase6?: StructuredTravelRequirementOutput;
 }
 
 export interface HotelRecord {
@@ -249,6 +252,9 @@ export interface HotelRecord {
   distance?: string;
   source?: string;
   verification_status?: string;
+  pool_details?: string;
+  images?: string[];
+  star_rating?: number;
 }
 
 /**
@@ -260,6 +266,13 @@ export interface HotelSearchCriteria {
   hasMandatoryBudget?: boolean;
   preferredCategory?: 'Resort' | 'Hotel' | 'Villa' | 'Boutique' | 'Apartment' | 'All' | null;
   keyAmenities?: string[];
+  requiresAccessibleRoom?: boolean;
+  requiresKitchen?: boolean;
+  requiresInSuiteLaundry?: boolean;
+  requiresConnectingRooms?: boolean;
+  minRoomCapacity?: number | null;
+  requiresInfantCare?: boolean;
+  mandatoryRequirements?: string[];
   limit?: number;
   offset?: number;
 }
@@ -420,4 +433,388 @@ export interface EngineDecisionResult {
   parsedIntent: ParsedTripIntent;
   classification?: InputCategory;
   decision?: DecisionAction;
+  phase6Output?: StructuredTravelRequirementOutput;
+  phase7Response?: any;
+}
+
+// =============================================================================
+// PHASE 6: AI TRAVEL REQUIREMENT UNDERSTANDING ENGINE CONTRACTS
+// =============================================================================
+
+/**
+ * Section 5: Fine-Grained Intent Classification Taxonomy
+ */
+export type Phase6Intent =
+  | 'NEW_TRAVEL_SEARCH'
+  | 'FOLLOW_UP_SEARCH'
+  | 'FOLLOW_UP_TRAVEL_REQUEST'
+  | 'DESTINATION_CHANGE'
+  | 'DATE_CHANGE'
+  | 'FAMILY_COMPOSITION_CHANGE'
+  | 'REQUIREMENT_CHANGE'
+  | 'BUDGET_CHANGE'
+  | 'HOTEL_INFORMATION_QUERY'
+  | 'HOTEL_POLICY_QUERY'
+  | 'HOTEL_POLICY_QUESTION'
+  | 'TRAVELER_EXPERIENCE_QUERY'
+  | 'RESULT_COMPARISON'
+  | 'RESULT_EXPLANATION'
+  | 'GENERAL_TRAVEL_QUESTION'
+  | 'GENERAL_CONVERSATION'
+  | 'CLARIFICATION_RESPONSE'
+  | 'CORRECTION'
+  | 'RETRACTION'
+  | 'SEARCH_RESULTS_REQUEST'
+  | 'UNSUPPORTED_REQUEST'
+  | 'UNCLEAR_INTENT';
+
+/**
+ * Section 7: Requirement Priority Classification
+ */
+export type RequirementPriority = 'MANDATORY' | 'PREFERRED' | 'OPTIONAL' | 'NOT_SPECIFIED';
+
+/**
+ * Section 8: Requirement Value and Certainty Model
+ */
+export type RequirementCertainty = 'CONFIRMED' | 'INFERRED' | 'UNKNOWN' | 'CONFLICT' | 'SUPERSEDED';
+
+/**
+ * Section 13: Missing Information Categorization
+ */
+export type MissingInformationCategory =
+  | 'REQUIRED_FOR_NEXT_ACTION'
+  | 'USEFUL_BUT_OPTIONAL'
+  | 'UNKNOWN_BUT_SEARCHABLE'
+  | 'CONTRADICTORY'
+  | 'NOT_APPLICABLE';
+
+/**
+ * Section 10: Downstream Orchestration Action
+ */
+export type OrchestrationNextAction =
+  | 'DIRECT_RESPONSE'
+  | 'ANSWER'
+  | 'GREET'
+  | 'EXTRACT_REQUIREMENTS'
+  | 'UPDATE_CONTEXT'
+  | 'REQUEST_CLARIFICATION'
+  | 'CLARIFY'
+  | 'SEARCH_HOTELS'
+  | 'RETRIEVE_HOTEL_EVIDENCE'
+  | 'COMPARE_RESULTS'
+  | 'EXPLAIN_RESULTS'
+  | 'HANDLE_CORRECTION'
+  | 'SAFE_REFUSAL';
+
+/**
+ * Granular requirement item with full provenance and certainty
+ */
+export interface RequirementMetadataItem {
+  requirementId: string;
+  attributeKey: string;
+  value: any;
+  dataType: 'string' | 'number' | 'boolean' | 'array' | 'object' | 'range' | 'date';
+  priority: RequirementPriority;
+  certainty: RequirementCertainty;
+  sourceMessageReference?: string;
+  sourceContext?: string;
+  extractionTimestamp: string;
+  lastUpdatedTimestamp: string;
+  supersededBy?: string;
+  correctionHistory?: {
+    previousValue: any;
+    changedAt: string;
+    reason: string;
+  }[];
+}
+
+/**
+ * Extracted Travel Dates
+ */
+export interface TravelDatesRequirement {
+  checkInDate: string | null;           // ISO format YYYY-MM-DD
+  checkOutDate: string | null;          // ISO format YYYY-MM-DD
+  isFlexible: boolean;
+  approximatePeriod?: string | null;     // e.g. "summer", "next month", "spring break"
+  isWeekendTravel?: boolean;
+  isHolidayTravel?: boolean;
+  certainty: RequirementCertainty;
+}
+
+/**
+ * Extracted Family Composition & Age Bands
+ */
+export interface FamilyCompositionRequirement {
+  adultsCount: number | null;
+  childrenCount: number | null;
+  infantsCount: number | null;
+  totalGuests: number | null;
+  kidsAges: number[];
+  ageBands: {
+    infants: number;      // 0-2
+    toddlers: number;     // 3-4
+    children: number;     // 5-12
+    teens: number;        // 13-17
+    adults: number;       // 18+
+  };
+  familyStructureNotes?: string;
+  certainty: RequirementCertainty;
+}
+
+/**
+ * Extracted Budget
+ */
+export interface BudgetRequirement {
+  minBudget: number | null;
+  maxBudget: number | null;
+  approximateNightly: number | null;
+  totalTripBudget: number | null;
+  budgetType: 'NIGHTLY' | 'TOTAL_STAY' | 'TOTAL_TRIP' | 'UNKNOWN';
+  currency: string;                      // ISO code e.g. "USD", "BDT", "EUR"
+  isFlexible: boolean;
+  isExact: boolean;
+  certainty: RequirementCertainty;
+}
+
+/**
+ * Extracted Accommodation Requirements
+ */
+export interface AccommodationRequirement {
+  hotelCategory: 'Resort' | 'Hotel' | 'Villa' | 'Boutique' | 'Apartment' | 'All' | null;
+  numberOfRooms: number | null;
+  numberOfBedrooms: number | null;
+  bedConfiguration?: string | null;
+  minCapacity: number | null;
+  connectingRooms: {
+    requested: boolean;
+    guaranteedRequired: boolean;
+    priority: RequirementPriority;
+    certainty: RequirementCertainty;
+  };
+  suitePreference?: boolean;
+  separateSleepingAreas?: boolean;
+}
+
+/**
+ * Extracted Kitchen Requirements
+ */
+export interface KitchenRequirement {
+  type: 'FULL_KITCHEN' | 'KITCHENETTE' | 'MICROWAVE_ONLY' | 'MINI_FRIDGE_ONLY' | 'REFRIGERATOR' | 'ANY_COOKING' | 'NONE' | 'UNKNOWN';
+  priority: RequirementPriority;
+  certainty: RequirementCertainty;
+  requested?: boolean;
+  rawMention?: string;
+}
+
+/**
+ * Extracted Laundry Requirements
+ */
+export interface LaundryRequirement {
+  type: 'IN_SUITE_WASHER_DRYER' | 'IN_ROOM_LAUNDRY' | 'SHARED_GUEST_LAUNDRY' | 'LAUNDRY_SERVICE' | 'DRY_CLEANING' | 'ANY_LAUNDRY' | 'NONE' | 'UNKNOWN';
+  priority: RequirementPriority;
+  certainty: RequirementCertainty;
+  requested?: boolean;
+  rawMention?: string;
+}
+
+/**
+ * Extracted Kids Facilities Requirements
+ */
+export interface KidsFacilitiesRequirement {
+  kidsClub: {
+    requested: boolean;
+    priority: RequirementPriority;
+    certainty: RequirementCertainty;
+  };
+  teenActivities: {
+    requested: boolean;
+    priority: RequirementPriority;
+    certainty: RequirementCertainty;
+  };
+  pool: {
+    requested: boolean;
+    kidsPoolRequired: boolean;
+    priority: RequirementPriority;
+    certainty: RequirementCertainty;
+  };
+  playground?: boolean;
+  supervisedActivities?: boolean;
+}
+
+/**
+ * Extracted Infant & Childcare Requirements
+ */
+export interface InfantCareRequirement {
+  infantCare: {
+    requested: boolean;
+    supervisedRequired: boolean;
+    priority: RequirementPriority;
+    certainty: RequirementCertainty;
+  };
+  babysitting: {
+    requested: boolean;
+    priority: RequirementPriority;
+    certainty: RequirementCertainty;
+  };
+  cribOrCot: {
+    requested: boolean;
+    type: 'CRIB' | 'PACK_AND_PLAY' | 'ANY' | 'NONE';
+    priority: RequirementPriority;
+    certainty: RequirementCertainty;
+  };
+  highChair?: boolean;
+  bottleWarming?: boolean;
+  babyFoodPrep?: boolean;
+}
+
+/**
+ * Extracted Accessibility Requirements
+ */
+export interface AccessibilityRequirement {
+  wheelchairAccessible: boolean;
+  stepFreeAccess: boolean;
+  accessibleRoom: boolean;
+  accessibleBathroom: boolean;           // roll-in shower, grab bars
+  elevatorRequired: boolean;
+  priority: RequirementPriority;
+  certainty: RequirementCertainty;
+  notes?: string;
+}
+
+/**
+ * Extracted Dining & Allergy Requirements
+ */
+export interface DiningAllergyRequirement {
+  dietaryRestrictions: string[];         // e.g. "halal", "kosher", "vegetarian", "vegan", "gluten-free"
+  allergies: string[];                   // e.g. "peanuts", "dairy", "seafood"
+  childFriendlyDining: boolean;
+  priority: RequirementPriority;
+  certainty: RequirementCertainty;
+}
+
+/**
+ * Extracted Transportation Requirements
+ */
+export interface TransportationRequirement {
+  airportTransfer: boolean;
+  shuttleRequired: boolean;
+  shuttleType?: 'THEME_PARK' | 'AIRPORT' | 'LOCAL_ATTRACTION' | 'ANY';
+  carRentalNeeded: boolean;
+  childCarSeatRequired: boolean;
+  publicTransitAccess: boolean;
+  priority: RequirementPriority;
+  certainty: RequirementCertainty;
+}
+
+/**
+ * Missing Information Evaluation Item
+ */
+export interface MissingInfoItem {
+  field: string;
+  category: MissingInformationCategory;
+  reason: string;
+  impactOnSearch: 'BLOCKS_SEARCH' | 'DEGRADES_QUALITY' | 'NO_IMPACT';
+  suggestedPrompt?: string;
+}
+
+/**
+ * Search Authorization Outcome
+ */
+export interface SearchAuthorizationOutcome {
+  isSearchAuthorized: boolean;
+  searchBlockReason?: string;
+  requiredDataAvailable: boolean;
+  retrievalScope: 'DESTINATION_DISCOVERY' | 'TARGETED_HOTEL_SEARCH' | 'EVIDENCE_RETRIEVAL' | 'NONE';
+  clarificationRequired: boolean;
+  clarificationPrompt?: string;
+}
+
+/**
+ * Section 9: Complete Master Structured Travel Requirement Output Contract
+ */
+export interface StructuredTravelRequirementOutput {
+  contractVersion: '1.0.0';
+  timestamp: string;
+  familyComposition?: FamilyCompositionRequirement;
+
+  // A. Message Classification
+  classification: {
+    messageType: InputCategory;
+    intent: Phase6Intent;
+    confidence: number;
+    reasoning: string;
+    detectedLanguage: 'en' | 'bn' | 'hi' | 'mixed' | 'unknown';
+  };
+
+  // B. Conversation Action
+  conversationAction: {
+    nextAction: OrchestrationNextAction;
+    contextChange: 'NEW' | 'UPDATE' | 'CORRECTION' | 'RETRACTION' | 'NONE';
+    correctionDetails?: {
+      field: string;
+      oldValue: any;
+      newValue: any;
+      reason: string;
+    }[];
+    affectedEntities: string[];
+    invalidatedRetrievalScopes: ('DESTINATION' | 'FAMILY_ELIGIBILITY' | 'BUDGET' | 'ALL' | 'NONE')[];
+  };
+
+  // C. Travel Intent (Core Extracted Entities)
+  travelIntent: {
+    destination: {
+      resolvedDestination: string | null;
+      city?: string | null;
+      stateOrRegion?: string | null;
+      country?: string | null;
+      areaOrNeighborhood?: string | null;
+      rawMention?: string | null;
+      alternatives?: string[];
+      isMultiple: boolean;
+      certainty: RequirementCertainty;
+    };
+    dates: TravelDatesRequirement;
+    familyComposition: FamilyCompositionRequirement;
+    budget: BudgetRequirement;
+    accommodation: AccommodationRequirement;
+    kitchen: KitchenRequirement;
+    laundry: LaundryRequirement;
+    kidsFacilities: KidsFacilitiesRequirement;
+    infantCare: InfantCareRequirement;
+    accessibility: AccessibilityRequirement;
+    dining: DiningAllergyRequirement;
+    transportation: TransportationRequirement;
+    additionalConstraints: string[];
+  };
+
+  // D. Requirement Metadata Registry (id -> item)
+  requirementsRegistry: Record<string, RequirementMetadataItem>;
+
+  // E. Missing Information
+  missingInformation: {
+    items: MissingInfoItem[];
+    hasCriticalMissing: boolean;
+    clarificationRequired: boolean;
+    clarificationPrompt?: string;
+    clarificationOptions?: string[];
+  };
+
+  // F. Search Authorization
+  searchAuthorization: SearchAuthorizationOutcome;
+
+  // G. Context Metadata
+  contextMetadata: {
+    contextVersion: number;
+    familyProfileId?: string;
+    tripId?: string;
+    activeRequirementIds: string[];
+    supersededRequirementIds: string[];
+  };
+
+  // H. Validation Status
+  validationStatus: {
+    isValid: boolean;
+    validationErrors: string[];
+    schemaVersion: string;
+  };
 }

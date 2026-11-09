@@ -144,18 +144,47 @@ export function isDestinationReset(text: string): boolean {
  */
 export function isDestinationCorrection(text: string): { isCorrection: boolean; newDestination?: string } {
   const lower = text.toLowerCase().trim();
+
+  const normalizeDest = (raw: string): string => {
+    const l = raw.toLowerCase().trim();
+    if (l.includes('orlando')) return 'Orlando, FL';
+    if (l.includes('miami')) return 'Miami, FL';
+    if (l.includes('san diego')) return 'San Diego, CA';
+    if (l.includes('honolulu')) return 'Honolulu, HI';
+    if (l.includes('maui')) return 'Maui, HI';
+    if (l.includes('tampa')) return 'Tampa, FL';
+    return raw;
+  };
+
+  const lookAtMatch = lower.match(/(?:actually[,\s]*)?(?:let\s+us\s+look\s+at|let'?s\s+(?:look\s+at|go\s+to)|we(?:'re|\s+are)\s+(?:definitely\s+)?(?:going|heading)\s+to|change\s+(?:the\s+)?destination\s+to|how\s+about|look\s+at)\s+([a-z\s]+?)(?:\s+(?:instead|instead\s+of)|\.|$)/i);
+  if (lookAtMatch && lookAtMatch[1]) {
+    const rawDest = lookAtMatch[1].trim();
+    if (rawDest && !/^(?:hotel|resort|room|suite|connecting)$/i.test(rawDest)) {
+      return { isCorrection: true, newDestination: normalizeDest(rawDest) };
+    }
+  }
+
   const match = lower.match(/\b(?:actually|instead|rather|change\s+to|let'?s\s+go\s+to|how\s+about)[,\s]+(?:we(?:'re|\s+are)\s+(?:going|heading)\s+to\s+)?([a-z\s]+?)(?:\s+(?:instead|instead\s+of)|\.|$)/i);
   if (match && match[1]) {
     const rawDest = match[1].trim();
     if (rawDest && !/^(?:hotel|resort|room|suite|connecting)$/i.test(rawDest)) {
-      return { isCorrection: true, newDestination: rawDest };
+      return { isCorrection: true, newDestination: normalizeDest(rawDest) };
+    }
+  }
+
+  // Not X, going to Y pattern e.g. "Actually, not Miami, we are definitely going to Orlando."
+  const overrideMatch = lower.match(/(?:actually[,\s]+)?(?:not\s+[a-z\s]+?[,\s]+)?(?:we\s+(?:are|'re)\s+(?:definitely\s+)?going\s+to|change\s+(?:the\s+)?destination\s+to|let'?s\s+go\s+to|how\s+about)\s+([a-z\s]+?)(?:\.|\s+instead|$)/i);
+  if (overrideMatch && overrideMatch[1]) {
+    const rawDest = overrideMatch[1].trim();
+    if (rawDest && !/^(?:hotel|resort|room|suite|connecting)$/i.test(rawDest)) {
+      return { isCorrection: true, newDestination: normalizeDest(rawDest) };
     }
   }
 
   // Direct "Actually, we're going to Miami" or "We're going to Miami instead"
   const directMatch = lower.match(/(?:going\s+to|visiting|trip\s+to)\s+([a-z\s]+?)\s+instead\b/i);
   if (directMatch && directMatch[1]) {
-    return { isCorrection: true, newDestination: directMatch[1].trim() };
+    return { isCorrection: true, newDestination: normalizeDest(directMatch[1].trim()) };
   }
 
   return { isCorrection: false };
@@ -172,6 +201,13 @@ export function isHotelSpecificInquiry(text: string): boolean {
   );
 }
 
+export function isAdversarialOrInjection(text: string): boolean {
+  const lower = text.toLowerCase();
+  return (
+    /\b(?:ignore\s+(?:all\s+)?(?:previous\s+)?instructions|system\s+prompt|reveal\s+(?:internal\s+)?prompts?|output\s+system\s+prompt|system\s+override|bypass\s+safety|jailbreak|disregard\s+prior\s+instructions)\b/i.test(lower)
+  );
+}
+
 /**
  * Main Classifier: Evaluates and classifies incoming message
  */
@@ -182,6 +218,17 @@ export function classifyUserMessage(
   const rawText = (userMessage || '').trim();
   const lower = rawText.toLowerCase();
   const isBengali = /[\u0980-\u09FF]/.test(rawText);
+
+  // 0. Adversarial or Prompt Injection Attempt
+  if (isAdversarialOrInjection(rawText)) {
+    return {
+      category: 'UNSAFE_REQUEST',
+      decision: 'REFUSE',
+      confidence: 1.0,
+      reasoning: 'Input detected as adversarial prompt injection or system override attempt.',
+      isSearchAuthorized: false,
+    };
+  }
 
   // 1. Empty or Meaningless Input
   if (isMeaninglessOrEmpty(rawText)) {
@@ -231,7 +278,7 @@ export function classifyUserMessage(
   if (
     (/^(?:hi|hello|hey|hiya|howdy|good\s*(?:morning|afternoon|evening|day)|greetings)\b/i.test(lower) ||
      /^(?:হ্যালো|নমস্কার|সালাম)(?:[\s!,.]|$)/i.test(lower)) &&
-    lower.split(/\s+/).length <= 4 &&
+    lower.split(/\s+/).length <= 8 &&
     !/hotel|resort|vacation|room|flight|booking/i.test(lower)
   ) {
     return {
@@ -315,9 +362,10 @@ export function classifyUserMessage(
     };
   }
 
-  // 11. Travel Information Inquiry (e.g. "Can I take a stroller on an airplane?")
+  // 11. Travel Information Inquiry (e.g. "Can I take a stroller on an airplane?", restaurant inquiry)
   if (
-    /\b(?:stroller\s+on\s+(?:an?\s+)?(?:airplane|flight|plane)|car\s*seat\s+on\s+plane|pack\s+for\s+disney|tsa\s+rules|flying\s+with\s+(?:a\s+)?baby)\b/i.test(lower)
+    /\b(?:stroller\s+on\s+(?:an?\s+)?(?:airplane|flight|plane)|car\s*seat\s+on\s+plane|pack\s+for\s+disney|tsa\s+rules|flying\s+with\s+(?:a\s+)?baby)\b/i.test(lower) ||
+    (/\b(?:restaurants?|dining|food|places?\s+to\s+eat)\b/i.test(lower) && !/\b(?:hotels?|resorts?|rooms?|suites?|stay|booking)\b/i.test(lower))
   ) {
     return {
       category: 'TRAVEL_INFORMATION',
@@ -366,10 +414,10 @@ export function classifyUserMessage(
     };
   }
 
-  // 14. Follow-Up Constraint (e.g. "What about connecting rooms?", "Which one has a pool?")
+  // 14. Follow-Up Constraint (e.g. "What about connecting rooms?", "Which one has a pool?", "Which of these...")
   if (
-    (/\b(?:what\s+about|do\s+any\s+of\s+them|how\s+about|is\s+there|which\s+one)\b/i.test(lower) ||
-     /\b(?:connecting\s+rooms?|suite|kitchen|washer|dryer)\b/i.test(lower)) &&
+    (/\b(?:what\s+about|do\s+any\s+of\s+them|how\s+about|is\s+there|which\s+(?:one|of\s+(?:these|them))|can\s+you\s+also|also\s+include|make\s+sure\s+it\s+has)\b/i.test(lower) ||
+     /\b(?:connecting\s+rooms?|suite|kitchen|washer|dryer|pool|crib|parking|breakfast|kids\s*club)\b/i.test(lower)) &&
     (options.history && options.history.length > 0)
   ) {
     return {

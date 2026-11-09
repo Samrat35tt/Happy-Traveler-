@@ -1,10 +1,12 @@
-import { ParsedTripIntent, RecommendedHotel, EngineDecisionResult, UserFamilyContext, HotelRecord, HotelRetrievalResult } from './types';
+import { ParsedTripIntent, RecommendedHotel, EngineDecisionResult, UserFamilyContext, HotelRecord, HotelRetrievalResult, ChatHistoryMessage } from './types';
 import { parseUserIntentWithOpenAI, openaiClient } from './openai';
 import { evaluateHotelRAG, isSyntheticHotel } from './rag-engine';
 import { mergeConversationalContext } from './context-manager';
 import { validateGeneratedResponse, validateHotelCardData } from './hotel-validator';
 import { classifyUserMessage, generateNonSearchResponse } from './input-classifier';
 import { retrieveHotelsFromDatabase } from './hotel-retriever';
+import { understandTravelRequirements } from './orchestrator';
+import { executeMatchingEngine } from '../matching/matching-engine';
 import {
   normalizeHotelRecord as registryNormalizeHotelRecord,
   synchronizedHotelRegistry,
@@ -43,10 +45,18 @@ function getSupabaseClient() {
  */
 export async function runHappyTravelerEngine(
   userMessage: string,
-  familyContext?: UserFamilyContext
+  familyContext?: UserFamilyContext,
+  conversationHistory?: ChatHistoryMessage[]
 ): Promise<EngineDecisionResult> {
   const isBengali = /[\u0980-\u09FF]/.test(userMessage);
-  const history = familyContext?.conversationHistory || [];
+  const history = conversationHistory || familyContext?.conversationHistory || [];
+
+  // Phase 6: Requirement Understanding Pipeline
+  const orchestration = await understandTravelRequirements({
+    userMessage,
+    familyContext,
+    conversationHistory: history,
+  });
 
   // 1. INPUT VALIDATION & CLASSIFICATION (UNDERSTAND → CLASSIFY)
   const preClassification = classifyUserMessage(userMessage, {
@@ -78,6 +88,7 @@ export async function runHappyTravelerEngine(
         keyAmenities: [],
         summaryOfIntent: userMessage,
         preferredCategory: null,
+        phase6: orchestration.output,
       },
       [],
       isBengali
@@ -97,14 +108,36 @@ export async function runHappyTravelerEngine(
         keyAmenities: [],
         summaryOfIntent: userMessage,
         preferredCategory: null,
+        phase6: orchestration.output,
       },
       classification: preClassification.category,
       decision: preClassification.decision,
+      phase6Output: orchestration.output,
     };
   }
 
   // 2. EXTRACT CONTEXT & INTENT
   let parsedIntent = await parseUserIntentWithOpenAI(userMessage, familyContext);
+  parsedIntent.phase6 = orchestration.output;
+
+  // Reconcile with Phase 6 structured understanding (prioritizing Phase 6 validated profile overrides)
+  if (orchestration.parsedIntent) {
+    if (orchestration.parsedIntent.adultsCount !== null && orchestration.parsedIntent.adultsCount !== undefined) {
+      parsedIntent.adultsCount = orchestration.parsedIntent.adultsCount;
+    }
+    if (orchestration.parsedIntent.childrenCount !== null && orchestration.parsedIntent.childrenCount !== undefined) {
+      parsedIntent.childrenCount = orchestration.parsedIntent.childrenCount;
+    }
+    if (orchestration.parsedIntent.totalGuests !== null && orchestration.parsedIntent.totalGuests !== undefined) {
+      parsedIntent.totalGuests = orchestration.parsedIntent.totalGuests;
+    }
+    if (orchestration.parsedIntent.kidsAges && orchestration.parsedIntent.kidsAges.length >= 0) {
+      parsedIntent.kidsAges = orchestration.parsedIntent.kidsAges;
+    }
+    if (orchestration.parsedIntent.destination) {
+      parsedIntent.destination = orchestration.parsedIntent.destination;
+    }
+  }
 
   if (preClassification.updatedDestination) {
     parsedIntent.destination = preClassification.updatedDestination;
@@ -116,6 +149,7 @@ export async function runHappyTravelerEngine(
   // Merge conversational context across turns if history is present
   if (history.length > 0) {
     parsedIntent = mergeConversationalContext(parsedIntent, history, userMessage);
+    parsedIntent.phase6 = orchestration.output;
   }
 
   // Re-classify with merged intent (now that destination and full context are resolved)
@@ -140,6 +174,7 @@ export async function runHappyTravelerEngine(
       parsedIntent,
       classification: classification.category,
       decision: classification.decision,
+      phase6Output: orchestration.output,
     };
   }
 
@@ -158,6 +193,7 @@ export async function runHappyTravelerEngine(
       parsedIntent,
       classification: classification.category,
       decision: classification.decision,
+      phase6Output: orchestration.output,
     };
   }
 
@@ -178,6 +214,7 @@ export async function runHappyTravelerEngine(
       parsedIntent,
       classification: classification.category,
       decision: 'CLARIFY',
+      phase6Output: orchestration.output,
     };
   }
 
@@ -293,6 +330,7 @@ export async function runHappyTravelerEngine(
       parsedIntent,
       classification: classification.category,
       decision: classification.decision,
+      phase6Output: orchestration.output,
     };
   }
 
@@ -312,6 +350,17 @@ export async function runHappyTravelerEngine(
   // 6. Intelligent follow-up suggestions (matches user query language)
   const followUpSuggestions = generateFollowUpSuggestions(parsedIntent, recommendedHotels, isBengali);
 
+  let phase7Response: any = null;
+  try {
+    phase7Response = await executeMatchingEngine({
+      phase6Output: orchestration.output,
+      legacyIntent: parsedIntent,
+      familyContext,
+    });
+  } catch (mErr) {
+    console.warn('Phase 7 matching engine background integration warning:', mErr);
+  }
+
   return {
     reply,
     recommendedHotels,
@@ -319,6 +368,8 @@ export async function runHappyTravelerEngine(
     parsedIntent,
     classification: classification.category,
     decision: classification.decision,
+    phase6Output: orchestration.output,
+    phase7Response,
   };
 }
 

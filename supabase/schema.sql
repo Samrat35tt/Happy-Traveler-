@@ -322,3 +322,102 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
   AFTER INSERT ON auth.users
   FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
+
+-- ==============================================================================
+-- PHASE 5: FAMILY, TRAVELER, PREFERENCES, CONSENT & DELETION REQUESTS
+-- ==============================================================================
+
+-- Profiles Extensions
+ALTER TABLE IF EXISTS public.profiles 
+  ADD COLUMN IF NOT EXISTS account_status TEXT DEFAULT 'ACTIVE' 
+    CHECK (account_status IN ('ACTIVE', 'INACTIVE', 'SUSPENDED', 'DELETION_REQUESTED', 'DELETED')),
+  ADD COLUMN IF NOT EXISTS preferred_language TEXT DEFAULT 'en',
+  ADD COLUMN IF NOT EXISTS country_or_region TEXT,
+  ADD COLUMN IF NOT EXISTS timezone TEXT DEFAULT 'UTC';
+
+-- Families Table
+CREATE TABLE IF NOT EXISTS public.families (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    owner_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    display_name TEXT NOT NULL,
+    family_status TEXT DEFAULT 'ACTIVE' CHECK (family_status IN ('ACTIVE', 'ARCHIVED', 'DELETED')),
+    default_preferences JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_families_owner ON public.families(owner_id);
+CREATE INDEX IF NOT EXISTS idx_families_status ON public.families(family_status);
+
+-- Family Memberships
+CREATE TABLE IF NOT EXISTS public.family_memberships (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    family_id UUID NOT NULL REFERENCES public.families(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    role TEXT DEFAULT 'FAMILY_MEMBER' 
+      CHECK (role IN ('FAMILY_OWNER', 'FAMILY_ADMIN', 'FAMILY_MEMBER', 'FAMILY_VIEWER')),
+    created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
+    UNIQUE(family_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_family_memberships_user ON public.family_memberships(user_id);
+CREATE INDEX IF NOT EXISTS idx_family_memberships_family ON public.family_memberships(family_id);
+
+-- Travelers Table
+CREATE TABLE IF NOT EXISTS public.travelers (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    family_id UUID NOT NULL REFERENCES public.families(id) ON DELETE CASCADE,
+    category TEXT NOT NULL CHECK (category IN ('adult', 'child', 'infant', 'senior', 'ADULT', 'CHILD', 'INFANT', 'SENIOR')),
+    display_name TEXT,
+    age_band TEXT CHECK (age_band IN ('infant_0_2', 'toddler_2_4', 'child_4_12', 'teen_13_17', 'adult_18_64', 'senior_65_plus', 'unknown')),
+    current_age INTEGER CHECK (current_age >= 0 AND current_age <= 120),
+    birth_year_month TEXT,
+    relationship TEXT,
+    accommodation_requirements JSONB DEFAULT '[]'::jsonb,
+    accessibility_requirements JSONB DEFAULT '[]'::jsonb,
+    status TEXT DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+    created_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
+    updated_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_travelers_family ON public.travelers(family_id);
+CREATE INDEX IF NOT EXISTS idx_travelers_category ON public.travelers(category);
+
+-- Trips Extensions
+ALTER TABLE IF EXISTS public.trips
+  ADD COLUMN IF NOT EXISTS family_id UUID REFERENCES public.families(id) ON DELETE SET NULL,
+  ADD COLUMN IF NOT EXISTS traveler_ids JSONB DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS budget_per_night NUMERIC(10,2),
+  ADD COLUMN IF NOT EXISTS trip_preferences JSONB DEFAULT '{}'::jsonb,
+  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL;
+
+-- User Consents
+CREATE TABLE IF NOT EXISTS public.user_consents (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    consent_type TEXT NOT NULL,
+    granted BOOLEAN NOT NULL DEFAULT TRUE,
+    policy_version TEXT DEFAULT '1.0',
+    ip_address TEXT,
+    granted_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
+    revoked_at TIMESTAMPTZ
+);
+
+-- Account Deletion Requests
+CREATE TABLE IF NOT EXISTS public.account_deletion_requests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+    status TEXT DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'PROCESSING', 'COMPLETED', 'CANCELLED')),
+    reason TEXT,
+    requested_at TIMESTAMPTZ DEFAULT TIMEZONE('utc'::text, NOW()) NOT NULL,
+    scheduled_for TIMESTAMPTZ NOT NULL DEFAULT (TIMEZONE('utc'::text, NOW()) + INTERVAL '30 DAYS'),
+    completed_at TIMESTAMPTZ
+);
+
+-- RLS Enablement
+ALTER TABLE public.families ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.family_memberships ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.travelers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.user_consents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.account_deletion_requests ENABLE ROW LEVEL SECURITY;

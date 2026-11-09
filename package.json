@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start -p ${PORT:-10000}",
     "lint": "next lint",
-    "test": "npx tsx scripts/automated-hotel-qa-and-regression.ts && npx tsx scripts/verify-mandatory-matching.ts && npx tsx scripts/verify-rag-engine.ts && npx tsx scripts/verify-google-maps-integration.ts",
+    "test": "npx tsx scripts/automated-hotel-qa-and-regression.ts && npx tsx scripts/verify-mandatory-matching.ts && npx tsx scripts/verify-rag-engine.ts && npx tsx scripts/verify-google-maps-integration.ts && npx tsx scripts/verify-phase5-family-traveler.ts",
+    "test:phase5": "npx tsx scripts/verify-phase5-family-traveler.ts",
     "test:qa": "npx tsx scripts/automated-hotel-qa-and-regression.ts",
     "test:mandatory": "npx tsx scripts/verify-mandatory-matching.ts",
     "test:e2e": "node scripts/test-runner.js"

@@ -1,23 +1,41 @@
-import { ParsedTripIntent, ChatHistoryMessage, RecommendedHotel } from './types';
+import {
+  ParsedTripIntent,
+  ChatHistoryMessage,
+  RecommendedHotel,
+  StructuredTravelRequirementOutput,
+  RequirementMetadataItem,
+} from './types';
 
 /**
- * Enterprise Conversational Context Manager
- * Merges progressive multi-turn user constraints across conversational dialogue.
- * E.g., Turn 1 specifies destination & kids ages. Turn 2 narrows down price. Turn 3 asks for comparison.
+ * Enterprise Conversational Context Manager & Memory Engine
+ * Implements Section 11 & Section 12: Context Management, Merging, Corrections & Invalidation.
+ *
+ * Guarantees:
+ * 1. Preserves multi-turn state across conversational turns.
+ * 2. Applies explicit corrections & retractions without corrupting unaffected fields.
+ * 3. Tracks context versions and invalidated retrieval scopes.
+ * 4. Maintains full backward compatibility with ParsedTripIntent consumers.
  */
 
-export interface ConversationContextState {
+export interface ConversationalContextState {
+  contextVersion: number;
   currentIntent: ParsedTripIntent;
   lastRecommendedHotels: RecommendedHotel[];
   turnCount: number;
+  activeRequirementIds: string[];
+  supersededRequirementIds: string[];
+  supersededRequirements: Record<string, { previousValue: any; supersededAt: string; reason: string }>;
+  invalidatedScopes: ('DESTINATION' | 'FAMILY_ELIGIBILITY' | 'BUDGET' | 'ALL' | 'NONE')[];
 }
 
 const KNOWN_DESTINATION_MAP: Record<string, string> = {
   'orlando': 'Orlando, FL',
   'অরল্যান্ডো': 'Orlando, FL',
+  'ऑरलैंडो': 'Orlando, FL',
   'miami': 'Miami, FL',
   'মায়ামি': 'Miami, FL',
   'মায়ামি': 'Miami, FL',
+  'मियामी': 'Miami, FL',
   'tampa': 'Tampa, FL',
   'ট্যাম্পা': 'Tampa, FL',
   'new york': 'New York, NY',
@@ -26,17 +44,17 @@ const KNOWN_DESTINATION_MAP: Record<string, string> = {
   'hawaii': 'Hawaii',
   'হাওয়াই': 'Hawaii',
   'হাওয়াই': 'Hawaii',
+  'honolulu': 'Honolulu, HI',
+  'হনুলুলু': 'Honolulu, HI',
   'cancun': 'Cancun, Mexico',
   'কানকুন': 'Cancun, Mexico',
   'ক্যানকুন': 'Cancun, Mexico',
   'paris': 'Paris, France',
-  'প্যারিস': 'Paris, France',
   'london': 'London, UK',
-  'লন্ডন': 'London, UK',
   'anaheim': 'Anaheim, CA',
-  'অ্যানাহেইম': 'Anaheim, CA',
   'san diego': 'San Diego, CA',
   'সান দিয়েগো': 'San Diego, CA',
+  'সান দিয়েগো': 'San Diego, CA',
   'san francisco': 'San Francisco, CA',
   'cox\'s bazar': 'Cox\'s Bazar',
   'কক্সবাজার': 'Cox\'s Bazar',
@@ -45,45 +63,219 @@ const KNOWN_DESTINATION_MAP: Record<string, string> = {
   'dubai': 'Dubai, UAE',
   'দুবাই': 'Dubai, UAE',
   'bali': 'Bali, Indonesia',
-  'বালি': 'Bali, Indonesia',
+  'goa': 'Goa, India',
 };
 
-const STOP_WORDS = new Set(['a resort', 'resort', 'a hotel', 'hotel', 'villa', 'vacation', 'family resort', 'trip', 'place', 'room', 'stay']);
+const STOP_WORDS = new Set([
+  'a resort', 'resort', 'a hotel', 'hotel', 'villa', 'vacation', 'family resort',
+  'trip', 'place', 'room', 'stay', 'booking', 'arrival', 'flight'
+]);
 
-export function mergeConversationalContext(
-  newIntent: ParsedTripIntent,
-  history: ChatHistoryMessage[] = [],
-  userMessage?: string
-): ParsedTripIntent {
-  if (history.length === 0) {
-    return newIntent;
+/**
+ * Checks whether user message explicitly requested retraction or removal of a requirement.
+ */
+export function detectRetraction(message: string): {
+  isRetraction: boolean;
+  retractedField?: 'kitchen' | 'laundry' | 'babysitting' | 'infant_care' | 'connecting_rooms' | 'budget' | 'pool' | 'destination';
+  reason?: string;
+} {
+  const lower = message.toLowerCase();
+
+  // Destination retraction
+  if (/\b(?:forget|clear|remove|drop|reset|delete)\s+(?:the\s+)?(?:previous\s+)?destination\b/i.test(lower) ||
+      /\b(?:forget|clear)\s+(?:where\s+we\s+are\s+going|the\s+city)\b/i.test(lower) ||
+      /(?:আগের\s+গন্তব্য\s+ভুলে\s+যাও|গন্তব্য\s+বাতিল\s+কর)/i.test(lower)) {
+    return { isRetraction: true, retractedField: 'destination', reason: 'User cleared destination.' };
   }
 
-  const merged: ParsedTripIntent = {
+  // Kitchen retraction: "We no longer need a kitchen", "Ignore kitchen", "No kitchen needed", "Cancel the kitchen", "Forget the kitchen"
+  if (/\b(?:forget|no\s+longer\s+need|don'?t\s+need|ignore|cancel|remove|skip|drop)\s+(?:the\s+|a\s+|my\s+)?(?:proper\s+|full\s+)?(?:kitchen|cooking)\b/i.test(lower) ||
+      /\b(?:without|no)\s+kitchen\b/i.test(lower)) {
+    return { isRetraction: true, retractedField: 'kitchen', reason: 'User retracted kitchen requirement.' };
+  }
+
+  // Laundry retraction
+  if (/\b(?:no\s+longer\s+need|don'?t\s+need|ignore|cancel|remove|skip)\s+(?:the\s+|a\s+|my\s+)?(?:laundry|washer|dryer)\b/i.test(lower)) {
+    return { isRetraction: true, retractedField: 'laundry', reason: 'User retracted laundry requirement.' };
+  }
+
+  // Babysitting / Infant care retraction
+  if (/\b(?:no\s+longer\s+need|don'?t\s+need|ignore|cancel|remove|skip)\s+(?:the\s+|a\s+|my\s+)?(?:babysitt(?:ing|er)|infant\s*care|nursery|daycare)\b/i.test(lower)) {
+    return { isRetraction: true, retractedField: 'babysitting', reason: 'User retracted babysitting requirement.' };
+  }
+
+  // Connecting rooms retraction
+  if (/\b(?:no\s+longer\s+need|don'?t\s+need|ignore|cancel|remove|skip)\s+(?:the\s+|a\s+)?connecting\s*rooms?\b/i.test(lower)) {
+    return { isRetraction: true, retractedField: 'connecting_rooms', reason: 'User retracted connecting rooms requirement.' };
+  }
+
+  // Budget retraction: "Ignore my previous budget", "No budget limit", "Any price is fine"
+  if (/\b(?:ignore\s+(?:my\s+)?(?:previous\s+)?budget|no\s+budget\s*(?:limit)?|flexible\s+on\s+budget|forget\s+the\s+budget)\b/i.test(lower)) {
+    return { isRetraction: true, retractedField: 'budget', reason: 'User retracted budget constraint.' };
+  }
+
+  return { isRetraction: false };
+}
+
+/**
+ * Checks whether user message is upgrading a requirement to mandatory.
+ * e.g., "Actually, laundry is mandatory too", "The kitchen is strictly required"
+ */
+export function detectPriorityUpgrade(message: string): {
+  isUpgrade: boolean;
+  upgradedField?: 'laundry' | 'kitchen' | 'connecting_rooms' | 'pool' | 'accessible_room' | 'infant_care';
+} {
+  const lower = message.toLowerCase();
+  const mandTerms = /\b(mandatory|strictly|must|must\s*have|required|non[- ]negotiable|dealbreaker)\b/i;
+
+  if (mandTerms.test(lower)) {
+    if (/\blaundry|washer|dryer\b/i.test(lower)) return { isUpgrade: true, upgradedField: 'laundry' };
+    if (/\bkitchen|cooking\b/i.test(lower)) return { isUpgrade: true, upgradedField: 'kitchen' };
+    if (/\bconnecting\s*rooms?\b/i.test(lower)) return { isUpgrade: true, upgradedField: 'connecting_rooms' };
+    if (/\bpool|swimming\b/i.test(lower)) return { isUpgrade: true, upgradedField: 'pool' };
+    if (/\baccessibility|accessible|wheelchair\b/i.test(lower)) return { isUpgrade: true, upgradedField: 'accessible_room' };
+    if (/\binfant\s*care|nursery\b/i.test(lower)) return { isUpgrade: true, upgradedField: 'infant_care' };
+  }
+
+  return { isUpgrade: false };
+}
+
+/**
+ * Enhanced Conversational Context Merging.
+ * Preserves multi-turn state, handles corrections/retractions, and records invalidations.
+ */
+export function mergeConversationalContext(
+  newIntent: Partial<ParsedTripIntent>,
+  historyOrMsg?: ChatHistoryMessage[] | string,
+  userMessageOrHistory?: string | ChatHistoryMessage[]
+): ParsedTripIntent {
+  const history: ChatHistoryMessage[] = Array.isArray(historyOrMsg)
+    ? historyOrMsg
+    : (Array.isArray(userMessageOrHistory) ? userMessageOrHistory : []);
+  const userMessage: string = typeof historyOrMsg === 'string'
+    ? historyOrMsg
+    : (typeof userMessageOrHistory === 'string' ? userMessageOrHistory : '');
+
+  const baseIntent: ParsedTripIntent = {
+    destination: null,
+    maxBudgetPerNight: null,
+    minRating: null,
+    kidsAges: [],
+    requiresInfantCare: false,
+    requiresConnectingRooms: false,
+    preferredCategory: null,
+    keyAmenities: [],
+    summaryOfIntent: '',
     ...newIntent,
-    kidsAges: [...(newIntent.kidsAges || [])],
-    keyAmenities: [...(newIntent.keyAmenities || [])],
-    mandatoryRequirements: [...(newIntent.mandatoryRequirements || [])],
   };
 
-  // Check if destination was explicitly cleared in current intent/message
-  const textToCheck = ((userMessage || '') + ' ' + (newIntent.summaryOfIntent || '')).toLowerCase();
-  const isDestReset = /\b(?:forget|clear|remove|drop|reset|delete)\s+(?:the\s+)?(?:previous\s+)?destination\b/i.test(textToCheck) ||
-                      /\b(?:forget|clear)\s+(?:where\s+we\s+are\s+going|the\s+city)\b/i.test(textToCheck) ||
-                      /(?:আগের\s+গন্তব্য\s+ভুলে\s+যাও|গন্তব্য\s+বাতিল\s+কর)/i.test(textToCheck);
-
-  if (isDestReset) {
-    merged.destination = null;
+  if (history.length === 0 && !userMessage) {
+    return baseIntent;
   }
 
-  // Traverse history from most recent to oldest
+  const userMsgText = userMessage || '';
+  const retraction = detectRetraction(userMsgText);
+  const upgrade = detectPriorityUpgrade(userMsgText);
+
+  const mergedMandatory = [...(baseIntent.mandatoryRequirements || [])];
+  const mergedPreference = [...(baseIntent.preferenceRequirements || [])];
+
+  const merged: ParsedTripIntent = {
+    ...baseIntent,
+    kidsAges: [...(baseIntent.kidsAges || [])],
+    keyAmenities: [...(baseIntent.keyAmenities || [])],
+    mandatoryRequirements: mergedMandatory,
+    preferenceRequirements: mergedPreference,
+  };
+
+  // 1. Handle Explicit Retractions
+  if (retraction.isRetraction) {
+    if (retraction.retractedField === 'destination') {
+      merged.destination = null;
+    } else if (retraction.retractedField === 'kitchen') {
+      merged.requiresKitchen = false;
+      merged.requiresKitchenette = false;
+      merged.requiresFullKitchen = false;
+      merged.requiresFullKitchenOnly = false;
+      merged.requiresKitchenetteOrFull = false;
+      merged.mandatoryRequirements = mergedMandatory.filter(r => !['kitchen', 'full_kitchen', 'kitchenette'].includes(r));
+      merged.preferenceRequirements = mergedPreference.filter(r => !['kitchen', 'full_kitchen', 'kitchenette'].includes(r));
+    } else if (retraction.retractedField === 'laundry') {
+      merged.requiresLaundry = false;
+      merged.requiresInSuiteLaundry = false;
+      merged.requiresInSuiteWasherDryer = false;
+      merged.requiresSharedGuestLaundry = false;
+      merged.requiresLaundryService = false;
+      merged.mandatoryRequirements = mergedMandatory.filter(r => !['laundry', 'in_suite_laundry', 'shared_laundry'].includes(r));
+      merged.preferenceRequirements = mergedPreference.filter(r => !['laundry', 'in_suite_laundry', 'shared_laundry'].includes(r));
+    } else if (retraction.retractedField === 'babysitting') {
+      merged.requiresBabysitting = false;
+      merged.requiresInfantCareOrBabysitting = false;
+      merged.mandatoryRequirements = mergedMandatory.filter(r => !['babysitting', 'infant_care_or_babysitting'].includes(r));
+    } else if (retraction.retractedField === 'connecting_rooms') {
+      merged.requiresConnectingRooms = false;
+      merged.requiresGuaranteedConnectingRooms = false;
+      merged.mandatoryRequirements = mergedMandatory.filter(r => !['connecting_rooms', 'guaranteed_connecting_rooms'].includes(r));
+    } else if (retraction.retractedField === 'budget') {
+      merged.maxBudgetPerNight = null;
+      merged.hasMandatoryBudget = false;
+      merged.mandatoryRequirements = mergedMandatory.filter(r => r !== 'budget');
+    }
+  }
+
+  // 1b. Handle Explicit Destination Correction in userMessage
+  if (userMsgText && /\b(?:actually|instead|not\s+[a-z\s]+?,\s*(?:we(?:'re|\s+are)\s+)?going\s+to|change\s+(?:the\s+)?destination\s+to|let'?s\s+go\s+to)\b/i.test(userMsgText)) {
+    const destMatch = userMsgText.match(/(?:actually[,\s]+)?(?:not\s+[a-z\s]+?[,\s]+)?(?:we\s+(?:are|'re)\s+(?:definitely\s+)?going\s+to|change\s+(?:the\s+)?destination\s+to|let'?s\s+go\s+to|how\s+about)\s+([a-z\s]+?)(?:\.|\s+instead|$)/i);
+    if (destMatch && destMatch[1]) {
+      const cand = destMatch[1].trim().toLowerCase();
+      for (const [key, dest] of Object.entries(KNOWN_DESTINATION_MAP)) {
+        if (cand.includes(key)) {
+          merged.destination = dest;
+          break;
+        }
+      }
+    }
+  }
+
+  // 2. Handle Explicit Priority Upgrades
+  if (upgrade.isUpgrade && upgrade.upgradedField) {
+    const f = upgrade.upgradedField;
+    const currentMand = merged.mandatoryRequirements || [];
+    const currentPref = merged.preferenceRequirements || [];
+    if (f === 'laundry') {
+      merged.requiresLaundry = true;
+      if (!currentMand.includes('laundry')) currentMand.push('laundry');
+      merged.preferenceRequirements = currentPref.filter(r => r !== 'laundry');
+      merged.mandatoryRequirements = currentMand;
+    } else if (f === 'kitchen') {
+      merged.requiresKitchen = true;
+      if (!currentMand.includes('kitchen')) currentMand.push('kitchen');
+      merged.preferenceRequirements = currentPref.filter(r => r !== 'kitchen');
+      merged.mandatoryRequirements = currentMand;
+    } else if (f === 'connecting_rooms') {
+      merged.requiresConnectingRooms = true;
+      merged.requiresGuaranteedConnectingRooms = true;
+      if (!currentMand.includes('guaranteed_connecting_rooms')) currentMand.push('guaranteed_connecting_rooms');
+      merged.mandatoryRequirements = currentMand;
+    } else if (f === 'pool') {
+      merged.requiresPool = true;
+      if (!currentMand.includes('pool')) currentMand.push('pool');
+      merged.mandatoryRequirements = currentMand;
+    } else if (f === 'accessible_room') {
+      merged.requiresAccessibleRoom = true;
+      if (!currentMand.includes('accessible_room')) currentMand.push('accessible_room');
+      merged.mandatoryRequirements = currentMand;
+    }
+  }
+
+  // 3. Multi-Turn History Merge (Most recent -> oldest)
   for (let i = history.length - 1; i >= 0; i--) {
     const msg = history[i] || {};
     const rawText = String(msg.text || (msg as any).content || '').trim();
     const text = rawText.toLowerCase();
 
-    // 1. Preserve Destination if not present in new turn and not explicitly reset
-    if (!merged.destination && !isDestReset) {
+    // Preserve Destination if not present in new turn and not explicitly reset
+    if (!merged.destination && retraction.retractedField !== 'destination') {
       for (const [key, dest] of Object.entries(KNOWN_DESTINATION_MAP)) {
         if (text.includes(key)) {
           merged.destination = dest;
@@ -91,7 +283,6 @@ export function mergeConversationalContext(
         }
       }
 
-      // Bengali SOV check in history
       if (!merged.destination && rawText) {
         const bMatch = rawText.match(/([\u0980-\u09FFA-Za-z\s]+?)(?:ে|তে|র)?\s*(?:যাব|যেতে চাই|ভ্রমণ|ট্যুর|ঘুরতে)/i);
         if (bMatch && bMatch[1]) {
@@ -113,8 +304,8 @@ export function mergeConversationalContext(
       }
     }
 
-    // 2. Preserve Budget if not specified in new turn
-    if (!merged.maxBudgetPerNight) {
+    // Preserve Budget if not specified and not retracted
+    if (!merged.maxBudgetPerNight && retraction.retractedField !== 'budget') {
       const budgetMatch = text.match(/(?:under|below|budget|max|less than|\$)\s*\$?([0-9]+)/i);
       if (budgetMatch && budgetMatch[1]) {
         const parsedBudget = parseInt(budgetMatch[1], 10);
@@ -124,7 +315,7 @@ export function mergeConversationalContext(
       }
     }
 
-    // 3. Preserve Family Occupancy (Adults, Children, Infants, Total Guests)
+    // Preserve Adults Count
     if (!merged.adultsCount) {
       const aMatch = text.match(/\b([0-9]{1,2}|one|two|three|four|five|six)\s*adults?\b/i);
       if (aMatch && aMatch[1]) {
@@ -133,6 +324,7 @@ export function mergeConversationalContext(
       }
     }
 
+    // Preserve Children Count
     if (!merged.childrenCount) {
       const cMatch = text.match(/\b([0-9]{1,2}|one|two|three|four|five|six)\s*(?:kids?|children)\b/i);
       if (cMatch && cMatch[1]) {
@@ -141,6 +333,7 @@ export function mergeConversationalContext(
       }
     }
 
+    // Preserve Infants Count
     if (!merged.infantsCount) {
       if (/\b(?:a\s+baby|an?\s+infant|one\s+infant|one\s+baby)\b/i.test(text)) {
         merged.infantsCount = 1;
@@ -153,6 +346,7 @@ export function mergeConversationalContext(
       }
     }
 
+    // Preserve Total Guests
     if (!merged.totalGuests) {
       const famMatch = text.match(/\bfamily\s+of\s*([0-9]{1,2})\b/i);
       if (famMatch && famMatch[1]) {
@@ -167,56 +361,63 @@ export function mergeConversationalContext(
       merged.hasMandatoryCapacity = true;
     }
 
-    // 4. Preserve Infant Care & Babysitting Requirements
-    if (!merged.requiresInfantCare) {
-      if (/infant|baby|nanny|babysit|nursery|daycare|crib|stroller|নবজাতক|শিশু|বেবিসিটিং|ন্যানি|কোলের\s*বাচ্চা/i.test(text)) {
+    // Preserve Infant Care if not retracted
+    if (!merged.requiresInfantCare && retraction.retractedField !== 'infant_care') {
+      if (/infant|baby|nanny|babysit|nursery|daycare|crib|stroller/i.test(text)) {
         merged.requiresInfantCare = true;
       }
     }
-    if (!merged.requiresCrib && /crib|pack\s*['’n\s-]*play|pack-and-play|pack\s*and\s*play|bassinet/i.test(text)) {
+    if (!merged.requiresCrib && /crib|pack\s*['’n\s-]*play|pack-and-play/i.test(text)) {
       merged.requiresCrib = true;
     }
-    if (!merged.requiresBabysitting && /babysitt|babysit|বেবিসিটিং/i.test(text)) {
+    if (!merged.requiresBabysitting && retraction.retractedField !== 'babysitting' && /babysitt|babysit/i.test(text)) {
       merged.requiresBabysitting = true;
     }
-    if (!merged.requiresInfantCareOrBabysitting && (/infant\s*care\s*or\s*babysitt|babysitt\s*or\s*infant\s*care/i.test(text) || (merged.requiresInfantCare && merged.requiresBabysitting))) {
-      merged.requiresInfantCareOrBabysitting = true;
-    }
 
-    // 5. Preserve Accessibility Requirements
+    // Preserve Accessibility
     if (!merged.requiresElevator && /elevator|lift\s*access|lift\b/i.test(text)) {
       merged.requiresElevator = true;
     }
-    if (!merged.requiresStepFreeAccess && /step-free|step\s*free|wheelchair\s*accessible\s*public|ramp\s*access/i.test(text)) {
+    if (!merged.requiresStepFreeAccess && /step-free|step\s*free|ramp\s*access/i.test(text)) {
       merged.requiresStepFreeAccess = true;
     }
     if (!merged.requiresAccessibleRoom && /accessible\s*(?:family\s*)?room|accessible\s*suite|roll-in\s*shower/i.test(text)) {
       merged.requiresAccessibleRoom = true;
     }
 
-    // 6. Preserve Connecting Rooms requirement
-    if (!merged.requiresConnectingRooms) {
-      if (/connecting|adjoining|2\s*bedroom|two\s*bedroom|interconnected|family\s*suite|side-by-side|কানেক্টিং/i.test(text)) {
+    // Preserve Connecting Rooms if not retracted
+    if (!merged.requiresConnectingRooms && retraction.retractedField !== 'connecting_rooms') {
+      if (/connecting|adjoining|2\s*bedroom|two\s*bedroom|interconnected|family\s*suite/i.test(text)) {
         merged.requiresConnectingRooms = true;
       }
     }
 
-    // 7. Preserve Kitchen & Laundry
-    if (!merged.requiresKitchen && /kitchen|kitchenette|in-room\s*cooking/i.test(text)) {
-      merged.requiresKitchen = true;
-      merged.requiresKitchenetteOrFull = true;
+    // Preserve Kitchen if not retracted
+    if (!merged.requiresKitchen && retraction.retractedField !== 'kitchen') {
+      if (/kitchen|kitchenette|in-room\s*cooking/i.test(text)) {
+        merged.requiresKitchen = true;
+        merged.requiresKitchenetteOrFull = true;
+      }
     }
-    if (!merged.requiresFullKitchenOnly && /full\s*kitchen\s*only|strictly\s*full\s*kitchen/i.test(text)) {
-      merged.requiresFullKitchenOnly = true;
-    }
-    if (!merged.requiresLaundry && /laundry|washer|dryer|washing\s*machine/i.test(text)) {
-      merged.requiresLaundry = true;
-    }
-    if (!merged.requiresInSuiteLaundry && /in-suite\s*(?:washer|laundry)|in-unit\s*washer/i.test(text)) {
-      merged.requiresInSuiteLaundry = true;
+    if (!merged.requiresFullKitchenOnly && retraction.retractedField !== 'kitchen') {
+      if (/full\s*kitchen\s*only|strictly\s*full\s*kitchen/i.test(text)) {
+        merged.requiresFullKitchenOnly = true;
+      }
     }
 
-    // 8. Preserve Kids Ages if not specified in new turn
+    // Preserve Laundry if not retracted
+    if (!merged.requiresLaundry && retraction.retractedField !== 'laundry') {
+      if (/laundry|washer|dryer|washing\s*machine/i.test(text)) {
+        merged.requiresLaundry = true;
+      }
+    }
+    if (!merged.requiresInSuiteLaundry && retraction.retractedField !== 'laundry') {
+      if (/in-suite\s*(?:washer|laundry)|in-unit\s*washer/i.test(text)) {
+        merged.requiresInSuiteLaundry = true;
+      }
+    }
+
+    // Preserve Kids Ages
     if (merged.kidsAges.length === 0) {
       const extractedAges: number[] = [];
       const ageMatches = text.match(/\b([0-9]{1,2})\s*(?:year|yr|old|yo|মাস|বছর)/gi);
@@ -226,33 +427,29 @@ export function mergeConversationalContext(
           if (!isNaN(n) && n >= 0 && n <= 18 && !extractedAges.includes(n)) extractedAges.push(n);
         });
       }
-
-      const multiAgeMatch = text.match(/(?:ages?|aged|kids?|children)\s*(?:of|are|:)?\s*([0-9]{1,2})(?:\s*(?:and|&|,|ও|এবং)\s*([0-9]{1,2}))?(?:\s*(?:and|&|,|ও|এবং)\s*([0-9]{1,2}))?/i);
-      if (multiAgeMatch) {
-        for (let j = 1; j <= 3; j++) {
-          if (multiAgeMatch[j]) {
-            const a = parseInt(multiAgeMatch[j], 10);
-            if (!isNaN(a) && a >= 0 && a <= 18 && !extractedAges.includes(a)) {
-              extractedAges.push(a);
-            }
+      const agesListMatch = text.match(/\b(?:ages?|aged)\s*([0-9]{1,2})(?:\s*(?:and|&|,)\s*([0-9]{1,2}))?(?:\s*(?:and|&|,)\s*([0-9]{1,2}))?\b/i);
+      if (agesListMatch) {
+        [agesListMatch[1], agesListMatch[2], agesListMatch[3]].forEach(v => {
+          if (v) {
+            const n = parseInt(v, 10);
+            if (!isNaN(n) && n >= 0 && n <= 18 && !extractedAges.includes(n)) extractedAges.push(n);
           }
-        }
+        });
       }
-
       if (extractedAges.length > 0) {
         merged.kidsAges = extractedAges;
       }
     }
 
-    // 9. Preserve Preferred Category
+    // Preserve Category
     if (!merged.preferredCategory) {
-      if (text.includes('resort') || text.includes('রিসোর্ট')) merged.preferredCategory = 'Resort';
-      else if (text.includes('villa') || text.includes('ভিল্লা')) merged.preferredCategory = 'Villa';
-      else if (text.includes('hotel') || text.includes('হোটেল')) merged.preferredCategory = 'Hotel';
+      if (text.includes('resort')) merged.preferredCategory = 'Resort';
+      else if (text.includes('villa')) merged.preferredCategory = 'Villa';
+      else if (text.includes('hotel')) merged.preferredCategory = 'Hotel';
       else if (text.includes('boutique')) merged.preferredCategory = 'Boutique';
     }
 
-    // 10. Accumulate Key Amenities
+    // Accumulate Amenities
     const amenityCheckers: [RegExp, string][] = [
       [/pool|সুইমিং\s*পুল/i, 'Pool'],
       [/water\s*park|পানি\s*পার্ক/i, 'Water Park'],
@@ -269,27 +466,31 @@ export function mergeConversationalContext(
     }
   }
 
-  // If any child is infant age (<= 2) or infant count > 0, enforce infant care requirement
-  if ((merged.infantsCount && merged.infantsCount > 0) || merged.kidsAges.some(age => age <= 2)) {
+  // Enforce infant care if any infant age or infant count
+  if (((merged.infantsCount && merged.infantsCount > 0) || merged.kidsAges.some(age => age <= 2)) && retraction.retractedField !== 'infant_care') {
     merged.requiresInfantCare = true;
   }
 
   // Re-sync mandatory requirements list
   const mandatories = new Set(merged.mandatoryRequirements || []);
   if (merged.minRoomCapacity && merged.minRoomCapacity > 0) mandatories.add('occupancy');
-  if (merged.requiresCrib) mandatories.add('crib');
-  if (merged.requiresInfantCareOrBabysitting) mandatories.add('infant_care_or_babysitting');
+  if (merged.requiresCrib && retraction.retractedField !== 'infant_care') mandatories.add('crib');
+  if (merged.requiresInfantCareOrBabysitting && retraction.retractedField !== 'babysitting') mandatories.add('infant_care_or_babysitting');
   else {
-    if (merged.requiresInfantCare) mandatories.add('infant_care');
-    if (merged.requiresBabysitting) mandatories.add('babysitting');
+    if (merged.requiresInfantCare && retraction.retractedField !== 'infant_care') mandatories.add('infant_care');
+    if (merged.requiresBabysitting && retraction.retractedField !== 'babysitting') mandatories.add('babysitting');
   }
   if (merged.requiresElevator) mandatories.add('elevator');
   if (merged.requiresStepFreeAccess) mandatories.add('step_free');
   if (merged.requiresAccessibleRoom) mandatories.add('accessible_room');
-  if (merged.requiresFullKitchenOnly) mandatories.add('full_kitchen');
-  else if (merged.requiresKitchen) mandatories.add('kitchen');
-  if (merged.requiresInSuiteLaundry) mandatories.add('in_suite_laundry');
-  else if (merged.requiresLaundry) mandatories.add('laundry');
+  if (retraction.retractedField !== 'kitchen') {
+    if (merged.requiresFullKitchenOnly) mandatories.add('full_kitchen');
+    else if (merged.requiresKitchen && (merged.mandatoryRequirements || []).includes('kitchen')) mandatories.add('kitchen');
+  }
+  if (retraction.retractedField !== 'laundry') {
+    if (merged.requiresInSuiteLaundry) mandatories.add('in_suite_laundry');
+    else if (merged.requiresLaundry && (merged.mandatoryRequirements || []).includes('laundry')) mandatories.add('laundry');
+  }
 
   merged.mandatoryRequirements = Array.from(mandatories);
 

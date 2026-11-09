@@ -25,6 +25,9 @@ import {
   Sliders,
   X,
   Trash2,
+  ShieldCheck,
+  Sparkles,
+  Bed,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 
@@ -37,7 +40,12 @@ interface FamilyMemberItem {
   id: string;
   name: string;
   relationship: "partner" | "child" | "infant" | "other";
+  category?: "ADULT" | "CHILD" | "INFANT" | "SENIOR";
   age: number;
+  ageBand?: string;
+  birthYearMonth?: string;
+  accommodationRequirements?: string[];
+  accessibilityRequirements?: string[];
 }
 
 export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
@@ -48,16 +56,22 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [location, setLocation] = useState("");
+  const [preferredLanguage, setPreferredLanguage] = useState("en");
   const [isSaving, setIsSaving] = useState(false);
 
-  // Dynamic Family Members State
+  // Dynamic Family Members State (§5)
   const [familyMembers, setFamilyMembers] = useState<FamilyMemberItem[]>([]);
   const [isAddMemberOpen, setIsAddMemberOpen] = useState(false);
   const [newMemberName, setNewMemberName] = useState("");
   const [newMemberRole, setNewMemberRole] = useState<"partner" | "child" | "infant" | "other">("child");
+  const [newMemberCategory, setNewMemberCategory] = useState<"ADULT" | "CHILD" | "INFANT" | "SENIOR">("CHILD");
+  const [newMemberAgeBand, setNewMemberAgeBand] = useState<string>("child_4_12");
+  const [newMemberBirthYM, setNewMemberBirthYM] = useState<string>("");
   const [newMemberAge, setNewMemberAge] = useState<number>(6);
+  const [newMemberAccommodations, setNewMemberAccommodations] = useState<string[]>([]);
+  const [newMemberAccessibility, setNewMemberAccessibility] = useState<string[]>([]);
 
-  // Travel Preferences Toggle State
+  // Travel Preferences Toggle State with Priority Levels (§7)
   const [selectedPrefs, setSelectedPrefs] = useState<{ [key: string]: boolean }>({
     kidsClub: true,
     infantCare: true,
@@ -67,8 +81,20 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
     pool: false,
   });
 
+  const [prefLevels, setPrefLevels] = useState<{ [key: string]: 'MANDATORY' | 'PREFERRED' | 'OPTIONAL' }>({
+    kidsClub: 'PREFERRED',
+    infantCare: 'MANDATORY',
+    connectingRooms: 'PREFERRED',
+    kitchen: 'PREFERRED',
+    laundry: 'OPTIONAL',
+  });
+
   const togglePref = (key: string) => {
     setSelectedPrefs((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const setPrefLevel = (key: string, level: 'MANDATORY' | 'PREFERRED' | 'OPTIONAL') => {
+    setPrefLevels((prev) => ({ ...prev, [key]: level }));
   };
 
   // Travel Interests State
@@ -122,6 +148,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
           if (profile) {
             setFullName(profile.full_name || user.user_metadata?.full_name || "");
             setLocation(profile.location || "");
+            if (profile.preferred_language) setPreferredLanguage(profile.preferred_language);
             if (profile.travel_style) {
               const style = profile.travel_style.toLowerCase();
               if (style.includes("relax")) setSelectedStyle("relaxed");
@@ -182,6 +209,11 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
       id: `member-${Date.now()}`,
       name: newMemberName.trim(),
       relationship: newMemberRole,
+      category: newMemberCategory,
+      ageBand: newMemberAgeBand,
+      birthYearMonth: newMemberBirthYM || undefined,
+      accommodationRequirements: newMemberAccommodations,
+      accessibilityRequirements: newMemberAccessibility,
       age: Number(newMemberAge) || 5,
     };
 
@@ -202,6 +234,9 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
 
     setNewMemberName("");
     setNewMemberAge(6);
+    setNewMemberBirthYM("");
+    setNewMemberAccommodations([]);
+    setNewMemberAccessibility([]);
     setIsAddMemberOpen(false);
   };
 
@@ -299,7 +334,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
               Edit Profile
             </h1>
             <p className="text-xs sm:text-sm text-gray-500 mt-0.5 font-normal">
-              Update your personal details, family members, and travel preferences.
+              Update personal details, family travelers, and verified preference priorities.
             </p>
           </div>
         </div>
@@ -381,17 +416,17 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
           </div>
         </div>
 
-        {/* Card 2: My Family */}
+        {/* Card 2: My Family (§4, §5) */}
         <div className="bg-white rounded-3xl border border-gray-200/90 p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between pb-2">
               <div>
                 <div className="flex items-center gap-2 text-gray-900 font-bold text-[16px]">
                   <Users className="w-5 h-5 text-[#4B5F9B]" />
-                  <span>My Family</span>
+                  <span>Family Travelers</span>
                 </div>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  Add kids and partner details for precise amenity matching.
+                  Privacy-first: Nicknames and age bands for accurate hotel matching.
                 </p>
               </div>
 
@@ -401,18 +436,18 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                 className="flex items-center gap-1.5 rounded-xl border border-[#4B5F9B] text-[#4B5F9B] hover:bg-[#ECF1F9] px-3 py-1.5 text-xs font-semibold transition-colors"
               >
                 <Plus className="w-3.5 h-3.5 stroke-[2.4]" />
-                <span>Add Member</span>
+                <span>Add Traveler</span>
               </button>
             </div>
 
             {familyMembers.length === 0 ? (
               <div className="py-8 text-center text-xs text-gray-400">
-                No family members added yet. Click "+ Add Member" to specify children ages.
+                No travelers added yet. Click "+ Add Traveler" to configure child age bands.
               </div>
             ) : (
               <div className="pt-4 flex items-center gap-4 overflow-x-auto pb-1">
                 {familyMembers.map((member) => (
-                  <div key={member.id} className="flex flex-col items-center text-center relative group shrink-0">
+                  <div key={member.id} className="flex flex-col items-center text-center relative group shrink-0 w-28">
                     <div className="relative">
                       <div className="w-13 h-13 rounded-full bg-[#ECF1F9] text-[#4B5F9B] font-bold text-lg flex items-center justify-center shadow-xs">
                         {member.name.charAt(0).toUpperCase()}
@@ -425,10 +460,15 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                         <X className="w-3 h-3" />
                       </button>
                     </div>
-                    <div className="text-xs font-bold text-gray-800 mt-2">{member.name}</div>
+                    <div className="text-xs font-bold text-gray-800 mt-2 truncate w-full">{member.name}</div>
                     <div className="text-[11px] text-gray-500 capitalize">
                       {member.relationship} ({member.age}y)
                     </div>
+                    {member.ageBand && (
+                      <span className="text-[10px] text-[#4B5F9B] bg-blue-50 px-1.5 py-0.2 rounded mt-0.5">
+                        {member.ageBand.replace(/_/g, ' ')}
+                      </span>
+                    )}
                   </div>
                 ))}
               </div>
@@ -439,92 +479,112 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
 
       {/* SECTION 2: TRAVEL PREFERENCES & INTERESTS */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Reusable Family Preferences (§7) */}
         <div className="bg-white rounded-3xl border border-gray-200/90 p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
           <div>
             <div className="flex items-center gap-2 text-gray-900 font-bold text-[16px]">
               <SlidersHorizontal className="w-5 h-5 text-[#4B5F9B]" />
-              <span>Travel Preferences</span>
+              <span>Family Preferences & Priority Levels</span>
             </div>
             <p className="text-xs text-gray-500 mt-0.5 pb-4">
-              Select verification priorities for your family stays.
+              Set priority: Mandatory (hard filter) or Preferred (boost score).
             </p>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <button
-                type="button"
-                onClick={() => togglePref("kidsClub")}
-                className={`p-3 rounded-2xl border text-left flex items-start justify-between transition-all ${
-                  selectedPrefs.kidsClub
-                    ? "bg-[#ECF1F9] border-[#d4deec] text-gray-900"
-                    : "bg-white border-gray-200 hover:border-gray-300 text-gray-700"
-                }`}
-              >
-                <div className="flex items-start gap-2.5">
-                  <div className="shrink-0 mt-0.5">
+            <div className="space-y-3">
+              {/* Kids Club Preference */}
+              <div className="p-3 rounded-2xl border border-gray-200 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="shrink-0">
                     <KidsClubIcon />
                   </div>
-                  <div className="text-xs font-medium leading-snug">
-                    Kids club /<br />Kids activities
+                  <div>
+                    <div className="text-xs font-bold text-gray-900">Kids Club</div>
+                    <div className="text-[11px] text-gray-500">Supervised activities</div>
                   </div>
                 </div>
-                {selectedPrefs.kidsClub && (
-                  <div className="w-4.5 h-4.5 rounded-full bg-[#4B5F9B] text-white flex items-center justify-center shrink-0 mt-0.5">
-                    <Check className="w-3 h-3 stroke-[3]" />
-                  </div>
-                )}
-              </button>
 
-              <button
-                type="button"
-                onClick={() => togglePref("infantCare")}
-                className={`p-3 rounded-2xl border text-left flex items-start justify-between transition-all ${
-                  selectedPrefs.infantCare
-                    ? "bg-[#ECF1F9] border-[#d4deec] text-gray-900"
-                    : "bg-white border-gray-200 hover:border-gray-300 text-gray-700"
-                }`}
-              >
-                <div className="flex items-start gap-2.5">
-                  <div className="shrink-0 mt-0.5 scale-90">
+                <div className="flex items-center gap-1">
+                  {(['MANDATORY', 'PREFERRED', 'OPTIONAL'] as const).map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => setPrefLevel('kidsClub', lvl)}
+                      className={`px-2.5 py-1 text-[10px] font-bold rounded-lg transition-colors ${
+                        prefLevels.kidsClub === lvl
+                          ? 'bg-[#4B5F9B] text-white'
+                          : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                      }`}
+                    >
+                      {lvl.charAt(0) + lvl.slice(1).toLowerCase()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Infant Care Preference */}
+              <div className="p-3 rounded-2xl border border-gray-200 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="shrink-0 scale-90">
                     <InfantCareIcon />
                   </div>
-                  <div className="text-xs font-medium leading-snug">
-                    Infant care /<br />Babysitting
+                  <div>
+                    <div className="text-xs font-bold text-gray-900">Infant Care</div>
+                    <div className="text-[11px] text-gray-500">Cribs & babysitting</div>
                   </div>
                 </div>
-                {selectedPrefs.infantCare && (
-                  <div className="w-4.5 h-4.5 rounded-full bg-[#4B5F9B] text-white flex items-center justify-center shrink-0 mt-0.5">
-                    <Check className="w-3 h-3 stroke-[3]" />
-                  </div>
-                )}
-              </button>
 
-              <button
-                type="button"
-                onClick={() => togglePref("connectingRooms")}
-                className={`p-3 rounded-2xl border text-left flex items-start justify-between transition-all ${
-                  selectedPrefs.connectingRooms
-                    ? "bg-[#ECF1F9] border-[#d4deec] text-gray-900"
-                    : "bg-white border-gray-200 hover:border-gray-300 text-gray-700"
-                }`}
-              >
-                <div className="flex items-start gap-2.5">
-                  <div className="shrink-0 mt-0.5 scale-90">
+                <div className="flex items-center gap-1">
+                  {(['MANDATORY', 'PREFERRED', 'OPTIONAL'] as const).map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => setPrefLevel('infantCare', lvl)}
+                      className={`px-2.5 py-1 text-[10px] font-bold rounded-lg transition-colors ${
+                        prefLevels.infantCare === lvl
+                          ? 'bg-[#4B5F9B] text-white'
+                          : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                      }`}
+                    >
+                      {lvl.charAt(0) + lvl.slice(1).toLowerCase()}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Connecting Rooms Preference */}
+              <div className="p-3 rounded-2xl border border-gray-200 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="shrink-0 scale-90">
                     <ConnectingRoomsIcon />
                   </div>
-                  <div className="text-xs font-medium leading-snug">
-                    Connecting<br />Rooms
+                  <div>
+                    <div className="text-xs font-bold text-gray-900">Connecting Rooms</div>
+                    <div className="text-[11px] text-gray-500">Direct adjoining door</div>
                   </div>
                 </div>
-                {selectedPrefs.connectingRooms && (
-                  <div className="w-4.5 h-4.5 rounded-full bg-[#4B5F9B] text-white flex items-center justify-center shrink-0 mt-0.5">
-                    <Check className="w-3 h-3 stroke-[3]" />
-                  </div>
-                )}
-              </button>
+
+                <div className="flex items-center gap-1">
+                  {(['MANDATORY', 'PREFERRED', 'OPTIONAL'] as const).map((lvl) => (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => setPrefLevel('connectingRooms', lvl)}
+                      className={`px-2.5 py-1 text-[10px] font-bold rounded-lg transition-colors ${
+                        prefLevels.connectingRooms === lvl
+                          ? 'bg-[#4B5F9B] text-white'
+                          : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                      }`}
+                    >
+                      {lvl.charAt(0) + lvl.slice(1).toLowerCase()}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         </div>
 
+        {/* Travel Style */}
         <div className="bg-white rounded-3xl border border-gray-200/90 p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col justify-between">
           <div>
             <div className="flex items-center gap-2 text-gray-900 font-bold text-[16px]">
@@ -600,12 +660,15 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
         </div>
       </div>
 
-      {/* Add Family Member Modal */}
+      {/* Add Family Member Modal (§5) */}
       {isAddMemberOpen && (
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl border border-gray-200 p-6 max-w-sm w-full shadow-2xl space-y-4">
+          <div className="bg-white rounded-3xl border border-gray-200 p-6 max-w-md w-full shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-gray-100">
-              <h3 className="text-base font-bold text-gray-900">Add Family Member</h3>
+              <div>
+                <h3 className="text-base font-bold text-gray-900">Add Family Traveler</h3>
+                <p className="text-[11px] text-gray-500">Legal names are not required — use nicknames or Child 1.</p>
+              </div>
               <button
                 onClick={() => setIsAddMemberOpen(false)}
                 className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-100"
@@ -614,50 +677,121 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
               </button>
             </div>
 
-            <form onSubmit={handleAddMember} className="space-y-3">
+            <form onSubmit={handleAddMember} className="space-y-3.5">
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Name
+                  Nickname or Identifier
                 </label>
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Maya"
+                  placeholder="e.g. Maya or Child 1"
                   value={newMemberName}
                   onChange={(e) => setNewMemberName(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Relationship
-                </label>
-                <select
-                  value={newMemberRole}
-                  onChange={(e) => setNewMemberRole(e.target.value as any)}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
-                >
-                  <option value="child">Child</option>
-                  <option value="infant">Infant (under 2)</option>
-                  <option value="partner">Partner / Spouse</option>
-                  <option value="other">Grandparent / Other</option>
-                </select>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Traveler Category
+                  </label>
+                  <select
+                    value={newMemberCategory}
+                    onChange={(e) => {
+                      const cat = e.target.value as any;
+                      setNewMemberCategory(cat);
+                      if (cat === "INFANT") setNewMemberAgeBand("infant_0_2");
+                      else if (cat === "CHILD") setNewMemberAgeBand("child_4_12");
+                      else if (cat === "ADULT") setNewMemberAgeBand("adult_18_64");
+                      else if (cat === "SENIOR") setNewMemberAgeBand("senior_65_plus");
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
+                  >
+                    <option value="CHILD">Child</option>
+                    <option value="INFANT">Infant (under 2)</option>
+                    <option value="ADULT">Adult</option>
+                    <option value="SENIOR">Senior (65+)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Age Band (§5)
+                  </label>
+                  <select
+                    value={newMemberAgeBand}
+                    onChange={(e) => setNewMemberAgeBand(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
+                  >
+                    <option value="infant_0_2">Infant (0-2 yrs)</option>
+                    <option value="toddler_2_4">Toddler (2-4 yrs)</option>
+                    <option value="child_4_12">Child (4-12 yrs)</option>
+                    <option value="teen_13_17">Teen (13-17 yrs)</option>
+                    <option value="adult_18_64">Adult (18-64 yrs)</option>
+                    <option value="senior_65_plus">Senior (65+ yrs)</option>
+                    <option value="unknown">Unknown</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Current Age (years)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="120"
+                    required
+                    value={newMemberAge}
+                    onChange={(e) => setNewMemberAge(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Birth Month & Year (opt.)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="YYYY-MM"
+                    pattern="\d{4}-\d{2}"
+                    value={newMemberBirthYM}
+                    onChange={(e) => setNewMemberBirthYM(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
+                  />
+                </div>
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
-                  Age
+                  Accommodation Needs
                 </label>
-                <input
-                  type="number"
-                  min="0"
-                  max="120"
-                  required
-                  value={newMemberAge}
-                  onChange={(e) => setNewMemberAge(Number(e.target.value))}
-                  className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
-                />
+                <div className="flex flex-wrap gap-1.5">
+                  {['Crib', 'Rollaway Bed', 'Quiet Room', 'Ground Floor'].map((opt) => {
+                    const sel = newMemberAccommodations.includes(opt);
+                    return (
+                      <button
+                        type="button"
+                        key={opt}
+                        onClick={() => {
+                          setNewMemberAccommodations(prev =>
+                            sel ? prev.filter(x => x !== opt) : [...prev, opt]
+                          );
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
+                          sel ? 'bg-[#ECF1F9] border-[#4B5F9B] text-[#4B5F9B]' : 'bg-gray-50 border-gray-200 text-gray-600'
+                        }`}
+                      >
+                        {opt}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div className="pt-2 flex justify-end gap-2">
@@ -672,7 +806,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                   type="submit"
                   className="px-4 py-1.5 rounded-xl bg-[#4B5F9B] text-white text-xs font-semibold hover:bg-[#3d4e80]"
                 >
-                  Add
+                  Add Traveler
                 </button>
               </div>
             </form>

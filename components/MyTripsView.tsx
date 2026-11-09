@@ -97,14 +97,33 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
   const [newEndDate, setNewEndDate] = useState("");
   const [newTravelers, setNewTravelers] = useState("2 Adults, 2 Kids");
   const [newDescription, setNewDescription] = useState("");
+  const [dateError, setDateError] = useState<string | null>(null);
+
+  // Phase 5: Family Association State (§8)
+  const [families, setFamilies] = useState<Array<{ id: string; displayName: string }>>([]);
+  const [selectedFamilyId, setSelectedFamilyId] = useState<string>("");
 
   // Background revalidation without blocking initial 0ms render
   useEffect(() => {
     let isMounted = true;
-    async function loadTrips() {
+    async function loadTripsAndFamilies() {
       try {
         const { data: { session } } = await supabase.auth.getSession();
         const user = session?.user;
+
+        // Fetch families for trip linking (§8)
+        fetch("/api/family")
+          .then((res) => res.json())
+          .then((data) => {
+            if (isMounted && data.success && Array.isArray(data.families)) {
+              setFamilies(data.families);
+              if (data.families.length > 0 && !selectedFamilyId) {
+                setSelectedFamilyId(data.families[0].id);
+              }
+            }
+          })
+          .catch(() => {});
+
         if (user && isMounted) {
           const { data, error } = await supabase
             .from("trips")
@@ -142,7 +161,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
         if (isMounted) setIsLoading(false);
       }
     }
-    loadTrips();
+    loadTripsAndFamilies();
     return () => {
       isMounted = false;
     };
@@ -151,6 +170,16 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
   const handleCreateTrip = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim() || !newDestination.trim()) return;
+
+    if (newStartDate && newEndDate) {
+      const start = new Date(newStartDate);
+      const end = new Date(newEndDate);
+      if (!isNaN(start.getTime()) && !isNaN(end.getTime()) && start > end) {
+        setDateError("Trip start date must not be after end date.");
+        return;
+      }
+    }
+    setDateError(null);
 
     const now = Date.now();
     const parsedStart = newStartDate ? new Date(newStartDate) : new Date(now);
@@ -195,6 +224,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
       if (user) {
         await supabase.from("trips").insert({
           user_id: user.id,
+          family_id: selectedFamilyId || null,
           title: createdTrip.title,
           destination: createdTrip.destination,
           start_date: safeStartDateStr,
@@ -209,6 +239,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
     }
 
     setIsModalOpen(false);
+    setDateError(null);
     setNewTitle("");
     setNewDestination("");
     setNewStartDate("");
@@ -412,7 +443,33 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
               </button>
             </div>
 
+            {dateError && (
+              <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl font-medium">
+                {dateError}
+              </div>
+            )}
+
             <form onSubmit={handleCreateTrip} className="space-y-3.5">
+              {families.length > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Link to Family (§8)
+                  </label>
+                  <select
+                    value={selectedFamilyId}
+                    onChange={(e) => setSelectedFamilyId(e.target.value)}
+                    className="w-full px-3.5 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
+                  >
+                    <option value="">No specific family (Personal trip)</option>
+                    {families.map((fam) => (
+                      <option key={fam.id} value={fam.id}>
+                        {fam.displayName}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
                   Trip Name
