@@ -489,19 +489,24 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: false, error: "Hotel name is required" }, { status: 400 });
       }
 
+      const rawPrice = hotel.startingPrice ?? hotel.starting_price;
+      const startingPrice = rawPrice !== null && rawPrice !== undefined && rawPrice !== "" && !isNaN(Number(rawPrice)) && Number(rawPrice) > 0 ? Number(rawPrice) : null;
+      const rawRating = hotel.rating;
+      const rating = rawRating !== null && rawRating !== undefined && rawRating !== "" && !isNaN(Number(rawRating)) && Number(rawRating) > 0 ? Number(rawRating) : null;
+
       const newHotel = {
         id: hotel.id || `HT-${Date.now().toString().slice(-4)}`,
         name: hotel.name,
         destination: hotel.destination || "Orlando, FL",
         location: hotel.location || hotel.destination || "Orlando, FL",
         category: hotel.category || "Resort",
-        rating: hotel.rating !== undefined && hotel.rating !== null ? Number(hotel.rating) : 0,
-        starting_price: Number(hotel.startingPrice || hotel.starting_price) || 0,
+        rating: rating,
+        starting_price: startingPrice,
         kids_club_age_range: hotel.kidsClubAgeRange || hotel.kids_club_age_range || null,
         infant_care_status: hotel.infantCareStatus || hotel.infant_care_status || null,
         connecting_rooms_status: hotel.connectingRoomsStatus || hotel.connecting_rooms_status || null,
         status: hotel.status || "Active",
-        review_count: Number(hotel.review_count) || 0,
+        review_count: Number(hotel.review_count) || null,
         queries_count: 0,
         saves_count: 0,
         image_url: hotel.imageUrl || hotel.image_url || "",
@@ -536,13 +541,18 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: false, error: "Hotel ID is required for update" }, { status: 400 });
       }
 
+      const rawPrice = hotel.starting_price !== undefined ? hotel.starting_price : hotel.startingPrice;
+      const startingPrice = rawPrice !== null && rawPrice !== undefined && rawPrice !== "" && !isNaN(Number(rawPrice)) && Number(rawPrice) > 0 ? Number(rawPrice) : null;
+      const rawRating = hotel.rating;
+      const rating = rawRating !== null && rawRating !== undefined && rawRating !== "" && !isNaN(Number(rawRating)) && Number(rawRating) > 0 ? Number(rawRating) : null;
+
       const updatePayload: any = {
         name: hotel.name,
         destination: hotel.destination || "Orlando, FL",
         location: hotel.location || hotel.destination || "Orlando, FL",
         category: hotel.category || "Resort",
-        rating: hotel.rating !== undefined && hotel.rating !== null ? Number(hotel.rating) : 0,
-        starting_price: Number(hotel.starting_price ?? hotel.startingPrice) || 0,
+        rating: rating,
+        starting_price: startingPrice,
         kids_club_age_range: hotel.kids_club_age_range ?? hotel.kidsClubAgeRange ?? null,
         infant_care_status: hotel.infant_care_status ?? hotel.infantCareStatus ?? null,
         connecting_rooms_status: hotel.connecting_rooms_status ?? hotel.connectingRoomsStatus ?? null,

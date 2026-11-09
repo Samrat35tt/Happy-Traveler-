@@ -69,7 +69,7 @@ export default function AdminPortalPage() {
   const [newHotelForm, setNewHotelForm] = useState({
     name: "",
     destination: "Orlando, FL",
-    startingPrice: "320",
+    startingPrice: "",
     kidsClub: "Ages 4–12",
     infantCare: "Available (Certified Nanny)",
     connectingRooms: "Guaranteed at booking",
@@ -580,12 +580,12 @@ export default function AdminPortalPage() {
                         hotel: {
                           name: newHotelForm.name.trim(),
                           destination: newHotelForm.destination || "Orlando, FL",
-                          starting_price: Number(newHotelForm.startingPrice) || 250,
+                          starting_price: newHotelForm.startingPrice.trim() !== "" && !isNaN(Number(newHotelForm.startingPrice)) && Number(newHotelForm.startingPrice) > 0 ? Number(newHotelForm.startingPrice) : null,
                           kids_club_age_range: newHotelForm.kidsClub || "Ages 4–12",
                           infant_care_status: newHotelForm.infantCare,
                           connecting_rooms_status: newHotelForm.connectingRooms,
                           category: "Resort",
-                          rating: 4.8,
+                          rating: null,
                           amenities: ["Pool", "Kids Club", "Family Suites"],
                         },
                       }),
@@ -601,7 +601,7 @@ export default function AdminPortalPage() {
                       setNewHotelForm({
                         name: "",
                         destination: "Orlando, FL",
-                        startingPrice: "320",
+                        startingPrice: "",
                         kidsClub: "Ages 4–12",
                         infantCare: "Available (Certified Nanny)",
                         connectingRooms: "Guaranteed at booking",

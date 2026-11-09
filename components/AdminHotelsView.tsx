@@ -96,12 +96,26 @@ export function AdminHotelsView({
 
   // Edit Hotel State
   const [editingHotel, setEditingHotel] = useState<any | null>(null);
-  const [editFormData, setEditFormData] = useState({
+  const [editFormData, setEditFormData] = useState<{
+    name: string;
+    destination: string;
+    category: string;
+    startingPrice: string | number;
+    rating: string | number;
+    status: string;
+    kidsClub: string;
+    infantCare: string;
+    connectingRooms: string;
+    bestFor: string;
+    roomSetup: string;
+    poolFeatures: string;
+    officialUrl: string;
+  }>({
     name: "",
     destination: "Orlando, FL",
     category: "Resort",
-    startingPrice: 350,
-    rating: 0,
+    startingPrice: "",
+    rating: "",
     status: "Active",
     kidsClub: "Ages 4–12",
     infantCare: "Not yet verified",
@@ -241,12 +255,17 @@ export function AdminHotelsView({
   const openEditModal = (hotel: any) => {
     const raw = hotel.raw || hotel;
     setEditingHotel(raw);
+    const rawPrice = raw.starting_price !== undefined && raw.starting_price !== null ? raw.starting_price : raw.startingPrice;
+    const formattedPrice = rawPrice !== null && rawPrice !== undefined && rawPrice !== "" && !isNaN(Number(rawPrice)) && Number(rawPrice) > 0 ? Number(rawPrice) : "";
+    const rawRating = raw.rating !== undefined && raw.rating !== null ? raw.rating : "";
+    const formattedRating = rawRating !== null && rawRating !== undefined && rawRating !== "" && !isNaN(Number(rawRating)) && Number(rawRating) > 0 ? Number(rawRating) : "";
+
     setEditFormData({
       name: raw.name || "",
       destination: raw.destination || "Orlando, FL",
       category: raw.category || "Resort",
-      startingPrice: Number(raw.starting_price || raw.startingPrice) || 350,
-      rating: Number(raw.rating) || 0,
+      startingPrice: formattedPrice,
+      rating: formattedRating,
       status: raw.status || "Active",
       kidsClub: raw.kids_club_age_range || "Ages 4–12",
       infantCare: raw.infant_care_status || "Not yet verified",
@@ -263,13 +282,21 @@ export function AdminHotelsView({
     if (!editingHotel || !editFormData.name.trim()) return;
     setIsSavingEdit(true);
     try {
+      const priceNum = typeof editFormData.startingPrice === "string"
+        ? (editFormData.startingPrice.trim() !== "" && !isNaN(Number(editFormData.startingPrice)) && Number(editFormData.startingPrice) > 0 ? Number(editFormData.startingPrice) : null)
+        : (typeof editFormData.startingPrice === "number" && editFormData.startingPrice > 0 ? editFormData.startingPrice : null);
+
+      const ratingNum = typeof editFormData.rating === "string"
+        ? (editFormData.rating.trim() !== "" && !isNaN(Number(editFormData.rating)) && Number(editFormData.rating) > 0 ? Number(editFormData.rating) : null)
+        : (typeof editFormData.rating === "number" && editFormData.rating > 0 ? editFormData.rating : null);
+
       const updatePayload = {
         id: editingHotel.id,
         name: editFormData.name.trim(),
         destination: editFormData.destination,
         category: editFormData.category,
-        starting_price: Number(editFormData.startingPrice) || 350,
-        rating: Number(editFormData.rating) || 0,
+        starting_price: priceNum,
+        rating: ratingNum,
         status: editFormData.status,
         kids_club_age_range: editFormData.kidsClub,
         infant_care_status: editFormData.infantCare,
@@ -287,6 +314,9 @@ export function AdminHotelsView({
       });
       const data = await res.json();
       if (data.success) {
+        try {
+          sessionStorage.removeItem("happytraveler_admin_hotels_cache");
+        } catch (e) {}
         setHotelsList((prev) =>
           prev.map((h) =>
             h.id === editingHotel.id
@@ -295,7 +325,7 @@ export function AdminHotelsView({
                   name: updatePayload.name,
                   destination: updatePayload.destination,
                   category: updatePayload.category as any,
-                  rating: updatePayload.rating,
+                  rating: updatePayload.rating || 0,
                   status: updatePayload.status as any,
                   raw: { ...(h.raw || {}), ...updatePayload },
                 }
@@ -1026,8 +1056,9 @@ export function AdminHotelsView({
                   <label className="font-semibold text-gray-700 block mb-1">Starting Price ($)</label>
                   <input
                     type="number"
-                    value={editFormData.startingPrice}
-                    onChange={(e) => setEditFormData({ ...editFormData, startingPrice: Number(e.target.value) })}
+                    value={editFormData.startingPrice ?? ""}
+                    onChange={(e) => setEditFormData({ ...editFormData, startingPrice: e.target.value })}
+                    placeholder="Leave blank if unknown"
                     className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs focus:border-[#4B5F9B] outline-none"
                   />
                 </div>
@@ -1038,8 +1069,9 @@ export function AdminHotelsView({
                     step="0.1"
                     min="1"
                     max="5"
-                    value={editFormData.rating}
-                    onChange={(e) => setEditFormData({ ...editFormData, rating: Number(e.target.value) })}
+                    value={editFormData.rating ?? ""}
+                    onChange={(e) => setEditFormData({ ...editFormData, rating: e.target.value })}
+                    placeholder="Leave blank if unrated"
                     className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs focus:border-[#4B5F9B] outline-none"
                   />
                 </div>
