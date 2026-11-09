@@ -136,7 +136,7 @@ export function RequirementReviewPanel({
             <h2 id="review-panel-title" className="text-lg font-bold text-gray-900 tracking-tight flex items-center gap-2">
               <span>Trip Requirement Summary</span>
               <span className="text-xs font-normal px-2 py-0.5 bg-[#4B5F9B]/10 text-[#4B5F9B] rounded-full">
-                Phase 6 Verified
+                AI Verified
               </span>
             </h2>
             <p className="text-xs text-gray-500 mt-0.5">
@@ -532,7 +532,7 @@ export function RequirementReviewPanel({
         {/* Panel Footer */}
         <div className="p-4 border-t border-gray-100 bg-gray-50 flex items-center justify-between">
           <span className="text-[11px] text-gray-500">
-            Corrections are verified server-side through Phase 6.
+            Corrections update your recommendations automatically.
           </span>
           <button
             onClick={onClose}
