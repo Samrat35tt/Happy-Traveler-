@@ -225,6 +225,7 @@ export interface HotelRecord {
   rating?: number | null;
   review_count?: number | null;
   starting_price?: number | null;
+  currency?: string;
   kids_club_age_range?: string;
   infant_care_status?: string;
   connecting_rooms_status?: string;

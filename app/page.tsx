@@ -15,6 +15,9 @@ import {
 import { HotelData } from "@/components/HotelCard";
 import { HorizontalHotelCard, HorizontalCardHotel } from "@/components/HorizontalHotelCard";
 import { HotelDetailsModal } from "@/components/HotelDetailsModal";
+import { RequirementReviewPanel } from "@/components/RequirementReviewPanel";
+import { RecommendationResultsView } from "@/components/RecommendationResultsView";
+import { HotelComparisonModal } from "@/components/HotelComparisonModal";
 import { ProfileView } from "@/components/ProfileView";
 import { EditProfileView } from "@/components/EditProfileView";
 import { MyTripsView } from "@/components/MyTripsView";
@@ -42,6 +45,8 @@ import {
   Check,
   Clock,
   Sparkles,
+  Scale,
+  SlidersHorizontal,
 } from "lucide-react";
 
 export interface ChatMessage {
@@ -50,6 +55,8 @@ export interface ChatMessage {
   text: string;
   timestamp: string;
   horizontalHotels?: HorizontalCardHotel[];
+  phase6Output?: any;
+  phase7Response?: any;
 }
 
 export interface ChatSession {
@@ -226,6 +233,12 @@ export default function HappyTravelerApp() {
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [profileVersion, setProfileVersion] = useState(0);
+
+  // Phase 8: Requirement Review, Comparison & Recommendations States
+  const [latestPhase6Output, setLatestPhase6Output] = useState<any | null>(null);
+  const [isRequirementReviewOpen, setIsRequirementReviewOpen] = useState(false);
+  const [comparedHotelIds, setComparedHotelIds] = useState<Set<string>>(new Set());
+  const [isComparisonModalOpen, setIsComparisonModalOpen] = useState(false);
   const [savedHotels, setSavedHotels] = useState<any[]>(() => {
     if (typeof window !== "undefined") {
       try {
@@ -465,6 +478,94 @@ export default function HappyTravelerApp() {
     setTimeout(() => setToastMessage(null), 3500);
   };
 
+  const handleToggleSaveHotel = async (hotel: any) => {
+    const isAlreadySaved = savedHotels.some((h) => h.id === hotel.id);
+    if (isAlreadySaved) {
+      const updated = savedHotels.filter((h) => h.id !== hotel.id);
+      setSavedHotels(updated);
+      try {
+        localStorage.setItem(LOCAL_SAVED_HOTELS_KEY, JSON.stringify(updated));
+      } catch (e) {
+        console.warn("Local storage unsave error", e);
+      }
+      if (currentUser?.id && UUID_REGEX.test(currentUser.id)) {
+        try {
+          await supabase
+            .from("saved_hotels")
+            .delete()
+            .eq("user_id", currentUser.id)
+            .eq("hotel_id", hotel.id);
+        } catch (e) {
+          console.warn("Supabase unsave error", e);
+        }
+      }
+      showToast(`Removed ${hotel.name} from your Saved Hotels!`);
+    } else {
+      const savedItem = {
+        ...hotel,
+        tripTag: hotel.location?.toLowerCase().includes("miami") ? "miami" : "orlando",
+        notes: `Saved from chat: ${hotel.name}`,
+      };
+      const updated = [savedItem, ...savedHotels.filter((h) => h.id !== hotel.id)];
+      setSavedHotels(updated);
+      try {
+        localStorage.setItem(LOCAL_SAVED_HOTELS_KEY, JSON.stringify(updated));
+      } catch (e) {
+        console.warn("Local storage save error", e);
+      }
+      if (currentUser?.id && UUID_REGEX.test(currentUser.id)) {
+        try {
+          await supabase.from("saved_hotels").upsert(
+            {
+              user_id: currentUser.id,
+              hotel_id: hotel.id,
+              notes: "Saved from chat: " + hotel.name,
+            },
+            { onConflict: "user_id,hotel_id" }
+          );
+        } catch (e) {
+          console.warn("Supabase save error", e);
+        }
+      }
+      showToast(`Saved ${hotel.name} to your Saved Hotels!`);
+    }
+  };
+
+  const toggleCompareHotel = (hotelId: string) => {
+    setComparedHotelIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(hotelId)) {
+        next.delete(hotelId);
+      } else {
+        if (next.size >= 4) {
+          showToast("You can compare up to 4 hotels at a time.");
+          return next;
+        }
+        next.add(hotelId);
+      }
+      return next;
+    });
+  };
+
+  const comparedHotelsList = React.useMemo(() => {
+    const list: any[] = [];
+    for (const msg of messages) {
+      if (msg.horizontalHotels) {
+        for (const h of msg.horizontalHotels) {
+          if (comparedHotelIds.has(h.id) && !list.some((existing) => existing.id === h.id)) {
+            list.push(h);
+          }
+        }
+      }
+    }
+    for (const h of savedHotels) {
+      if (comparedHotelIds.has(h.id) && !list.some((existing) => existing.id === h.id)) {
+        list.push(h);
+      }
+    }
+    return list;
+  }, [messages, savedHotels, comparedHotelIds]);
+
   // Start fresh clean chat
   const handleNewChat = () => {
     setCurrentTab("chats");
@@ -578,6 +679,9 @@ export default function HappyTravelerApp() {
         if (Array.isArray(data.data.recommendedHotels) && data.data.recommendedHotels.length > 0) {
           horizontalHotels = mapApiHotelsToHorizontal(data.data.recommendedHotels);
         }
+        if (data.data.phase6Output) {
+          setLatestPhase6Output(data.data.phase6Output);
+        }
       }
 
       const assistantMsg: ChatMessage = {
@@ -586,6 +690,8 @@ export default function HappyTravelerApp() {
         text: replyText.replace(/\*\*/g, ""),
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         horizontalHotels,
+        phase6Output: data.data?.phase6Output,
+        phase7Response: data.data?.phase7Response,
       };
 
       const finalMessages = [...newMessages, assistantMsg];
@@ -824,7 +930,18 @@ export default function HappyTravelerApp() {
           <div className="hidden lg:block" />
 
           {/* Right Header: Notification Bell & User Avatar Dropdown */}
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3 sm:gap-4">
+            {latestPhase6Output && (
+              <button
+                onClick={() => setIsRequirementReviewOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#4B5F9B]/10 hover:bg-[#4B5F9B]/20 text-[#4B5F9B] text-xs font-semibold transition-colors border border-[#4B5F9B]/20"
+                aria-label="Review extracted travel requirements"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Review Requirements</span>
+              </button>
+            )}
+
             <button
               onClick={() => showToast("Notifications: You have no unread alerts.")}
               className="p-2 rounded-full text-[#4B5F9B] hover:bg-[#F5F3EF] transition-colors relative"
@@ -1019,71 +1136,26 @@ export default function HappyTravelerApp() {
                       )}
                     </div>
 
-                    {/* Dynamic Hotel Cards from Decision Engine */}
+                    {/* Dynamic Hotel Cards from Decision Engine (Phase 8 Results View) */}
                     {msg.horizontalHotels && msg.horizontalHotels.length > 0 && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:pl-12 w-full pt-1">
-                        {msg.horizontalHotels.map((hotel) => (
-                          <HorizontalHotelCard
-                            key={hotel.id}
-                            hotel={hotel}
-                            isSaved={savedHotels.some((h) => h.id === hotel.id)}
-                            onViewDetails={(selected) => setSelectedHotel(selected)}
-                            onToggleSave={async (id) => {
-                              const isAlreadySaved = savedHotels.some((h) => h.id === hotel.id);
-                              if (isAlreadySaved) {
-                                // UNSAVE: Remove from state and localStorage
-                                const updated = savedHotels.filter((h) => h.id !== hotel.id);
-                                setSavedHotels(updated);
-                                try {
-                                  localStorage.setItem(LOCAL_SAVED_HOTELS_KEY, JSON.stringify(updated));
-                                } catch (e) {
-                                  console.warn("Local storage unsave error", e);
-                                }
-                                if (currentUser?.id && UUID_REGEX.test(currentUser.id)) {
-                                  try {
-                                    await supabase
-                                      .from("saved_hotels")
-                                      .delete()
-                                      .eq("user_id", currentUser.id)
-                                      .eq("hotel_id", id);
-                                  } catch (e) {
-                                    console.warn("Supabase unsave error", e);
-                                  }
-                                }
-                                showToast(`Removed ${hotel.name} from your Saved Hotels!`);
-                              } else {
-                                // SAVE: Add to state and prepend to localStorage
-                                const savedItem = {
-                                  ...hotel,
-                                  tripTag: hotel.location?.toLowerCase().includes("miami") ? "miami" : "orlando",
-                                  notes: `Saved from chat: ${hotel.name}`,
-                                };
-                                const updated = [savedItem, ...savedHotels.filter((h) => h.id !== hotel.id)];
-                                setSavedHotels(updated);
-                                try {
-                                  localStorage.setItem(LOCAL_SAVED_HOTELS_KEY, JSON.stringify(updated));
-                                } catch (e) {
-                                  console.warn("Local storage save error", e);
-                                }
-                                if (currentUser?.id && UUID_REGEX.test(currentUser.id)) {
-                                  try {
-                                    await supabase.from("saved_hotels").upsert(
-                                      {
-                                        user_id: currentUser.id,
-                                        hotel_id: id,
-                                        notes: "Saved from chat: " + hotel.name,
-                                      },
-                                      { onConflict: "user_id,hotel_id" }
-                                    );
-                                  } catch (e) {
-                                    console.warn("Supabase save error", e);
-                                  }
-                                }
-                                showToast(`Saved ${hotel.name} to your Saved Hotels!`);
-                              }
-                            }}
-                          />
-                        ))}
+                      <div className="sm:pl-12 w-full pt-1">
+                        <RecommendationResultsView
+                          status={msg.phase7Response?.status || "MATCHES_FOUND"}
+                          hotels={msg.horizontalHotels}
+                          potentialMatches={msg.phase7Response?.potentialMatches || []}
+                          statusReason={msg.phase7Response?.reason}
+                          savedHotelIds={new Set(savedHotels.map((h) => h.id))}
+                          comparedHotelIds={comparedHotelIds}
+                          onToggleSave={(id) => {
+                            const found =
+                              msg.horizontalHotels?.find((h) => h.id === id) ||
+                              savedHotels.find((h) => h.id === id);
+                            if (found) handleToggleSaveHotel(found);
+                          }}
+                          onToggleCompare={toggleCompareHotel}
+                          onViewDetails={(selected) => setSelectedHotel(selected)}
+                          onOpenRequirementReview={() => setIsRequirementReviewOpen(true)}
+                        />
                       </div>
                     )}
                   </div>
@@ -1303,6 +1375,52 @@ export default function HappyTravelerApp() {
           </div>
         </div>
       )}
+
+      {/* Floating Comparison Action Bar */}
+      {comparedHotelIds.size > 0 && (
+        <div className="fixed bottom-24 sm:bottom-20 left-1/2 -translate-x-1/2 z-40 bg-white/95 backdrop-blur-md px-4 py-2.5 rounded-full border border-gray-200 shadow-xl flex items-center gap-3 animate-in slide-in-from-bottom-4 duration-200">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-gray-800">
+            <Scale className="w-4 h-4 text-[#4B5F9B]" />
+            <span>{comparedHotelIds.size} hotel{comparedHotelIds.size > 1 ? "s" : ""} selected</span>
+          </div>
+          <button
+            onClick={() => setIsComparisonModalOpen(true)}
+            disabled={comparedHotelIds.size < 2}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-colors ${
+              comparedHotelIds.size >= 2
+                ? "bg-[#4B5F9B] hover:bg-[#3d4e80] text-white shadow-xs"
+                : "bg-gray-100 text-gray-400 cursor-not-allowed"
+            }`}
+          >
+            Compare ({comparedHotelIds.size})
+          </button>
+          <button
+            onClick={() => setComparedHotelIds(new Set())}
+            className="text-xs text-gray-500 hover:text-gray-700 underline"
+          >
+            Clear
+          </button>
+        </div>
+      )}
+
+      {/* Phase 8: Requirement Review Panel */}
+      <RequirementReviewPanel
+        phase6Output={latestPhase6Output}
+        isOpen={isRequirementReviewOpen}
+        onClose={() => setIsRequirementReviewOpen(false)}
+        onSubmitCorrection={(prompt) => {
+          handleSendMessage(prompt);
+        }}
+      />
+
+      {/* Phase 8: Hotel Comparison Modal */}
+      <HotelComparisonModal
+        hotels={comparedHotelsList}
+        isOpen={isComparisonModalOpen}
+        onClose={() => setIsComparisonModalOpen(false)}
+        onRemoveHotel={(id) => toggleCompareHotel(id)}
+        onViewDetails={(h) => setSelectedHotel(h)}
+      />
 
       {/* Hotel Details Modal */}
       <HotelDetailsModal

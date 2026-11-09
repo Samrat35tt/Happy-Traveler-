@@ -53,14 +53,14 @@ flowchart TD
 ```
 
 ### Engine 01 — Conversation Intelligence Engine
-- **Responsibility**: Intent understanding, travel vs conversational classification, entity extraction, boundary condition handling.
-- **Contracts**: Produces `InputCategory` (`HOTEL_SEARCH`, `GREETING`, `OFF_TOPIC`, `FOLLOW_UP`, etc.) and `EngineAction` (`SEARCH`, `GREET`, `ANSWER`, `REFUSE`, `CLARIFY`, `REDIRECT`).
-- **Safety Invariant**: Never executes hotel search on non-travel messages; never hallucinates destination or travel requirements.
+- **Responsibility**: Intent understanding, travel vs conversational classification, entity extraction, boundary condition handling, and Phase 6 multi-lingual understanding.
+- **Contracts**: Produces `InputCategory` (`HOTEL_SEARCH`, `GREETING`, `OFF_TOPIC`, `FOLLOW_UP`, etc.), `EngineAction` (`SEARCH`, `GREET`, `ANSWER`, `REFUSE`, `CLARIFY`, `REDIRECT`), and `Phase6Intent` with certainty ratings.
+- **Safety Invariant**: Never executes hotel search on non-travel messages; never hallucinates destination or travel requirements; blocks prompt injections with `SAFE_REFUSAL`.
 
 ### Engine 02 — Orchestration & Context Engine
-- **Responsibility**: Coordinates conversation turn lifecycle, maintains multi-turn context (`UserFamilyContext`), manages session history, and controls retrieval authorization.
-- **Contracts**: Merges follow-up queries, preserves guest counts and children age groups, handles explicit destination corrections.
-- **Safety Invariant**: LLM cannot authorize database mutations or bypass access control; unauthenticated sessions safely persist in local storage.
+- **Responsibility**: Coordinates conversation turn lifecycle, maintains multi-turn context (`UserFamilyContext`), manages session history, controls retrieval authorization, and executes Phase 6 travel requirement understanding pipeline (`understandTravelRequirements`).
+- **Contracts**: Produces `StructuredTravelRequirementOutput` (v1.0.0), merges follow-up queries, preserves guest counts and children age groups, handles explicit destination corrections with dependency-aware invalidation scopes (`DESTINATION`, `FAMILY_ELIGIBILITY`, `BUDGET`, `ALL`).
+- **Safety Invariant**: LLM cannot authorize database mutations or bypass access control; unauthenticated sessions safely persist in local storage; search is strictly unauthorized without a confirmed destination.
 
 ### Engine 03 — Knowledge & RAG Engine
 - **Responsibility**: Multi-tier hotel retrieval from Supabase PostgreSQL using `pg_trgm` GIN indexes and sanitization.

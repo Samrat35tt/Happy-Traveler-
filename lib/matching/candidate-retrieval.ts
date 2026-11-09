@@ -87,27 +87,48 @@ export async function retrieveCandidateHotels(
   let excludedByFilterCount = 0;
   let isTruncated = false;
 
+  // Pagination parameters: bounded batch processing to avoid memory explosion
+  const batchSize = Math.min(effectiveLimit, 60);
+  const maxAllowedCandidates = effectiveLimit;
+  let currentOffset = 0;
+  let reachedEndOfCatalog = false;
+
   try {
-    // 1. Primary Structured Retrieval
-    const primaryRetrieval = await retrieveHotelsFromDatabase({
-      destination: searchDest,
-      maxBudgetPerNight: requirements.budget?.maxBudgetPerNight ?? undefined,
-      hasMandatoryBudget: requirements.budget?.isMandatory,
-      preferredCategory: requirements.accommodation?.preferredCategory,
-      keyAmenities: requirements.preferredAmenities,
-      requiresKitchen: requirements.kitchen?.priority === 'MANDATORY',
-      requiresInSuiteLaundry: requirements.laundry?.type === 'IN_SUITE_WASHER_DRYER' && requirements.laundry.priority === 'MANDATORY',
-      requiresConnectingRooms: requirements.accommodation?.connectingRooms?.priority === 'MANDATORY',
-      minRoomCapacity: requirements.occupancy.isMandatoryCapacity ? requirements.occupancy.minCapacity : undefined,
-      limit: effectiveLimit,
-      offset: 0,
-    });
+    // 1. Paginated Structured Retrieval across database
+    while (rawCandidates.length < maxAllowedCandidates && !reachedEndOfCatalog) {
+      const pageLimit = Math.min(batchSize, maxAllowedCandidates - rawCandidates.length);
+      const pageResult = await retrieveHotelsFromDatabase({
+        destination: searchDest,
+        maxBudgetPerNight: requirements.budget?.maxBudgetPerNight ?? undefined,
+        hasMandatoryBudget: requirements.budget?.isMandatory,
+        preferredCategory: requirements.accommodation?.preferredCategory,
+        keyAmenities: requirements.preferredAmenities,
+        requiresKitchen: requirements.kitchen?.priority === 'MANDATORY',
+        requiresInSuiteLaundry: requirements.laundry?.type === 'IN_SUITE_WASHER_DRYER' && requirements.laundry.priority === 'MANDATORY',
+        requiresConnectingRooms: requirements.accommodation?.connectingRooms?.priority === 'MANDATORY',
+        minRoomCapacity: requirements.occupancy.isMandatoryCapacity ? requirements.occupancy.minCapacity : undefined,
+        limit: pageLimit,
+        offset: currentOffset,
+      });
 
-    rawCandidates.push(...primaryRetrieval.candidates);
-    totalCatalogCount = primaryRetrieval.metadata.totalCandidatesRetrieved;
+      const pageCandidates = pageResult.candidates || [];
+      rawCandidates.push(...pageCandidates);
+      totalCatalogCount = Math.max(totalCatalogCount, pageResult.metadata.totalCandidatesRetrieved);
 
-    // 2. Secondary Path: Check if active offline registry has matching destination hotels
-    // (Ensures newly synchronized or non-cached hotels in registry are included)
+      // If page returned fewer items than requested, we reached the end of the matching database records
+      if (pageCandidates.length < pageLimit) {
+        reachedEndOfCatalog = true;
+      } else {
+        currentOffset += pageCandidates.length;
+      }
+
+      // Safeguard against infinite pagination
+      if (currentOffset >= 600) {
+        break;
+      }
+    }
+
+    // 2. Secondary Path: Synchronize active offline registry matching destination hotels
     const registry = getActiveHotelsRegistry();
     const registryMatches = registry.filter(h => {
       if (h.status && h.status !== 'Active') return false;
@@ -117,6 +138,7 @@ export async function retrieveCandidateHotels(
     for (const regHotel of registryMatches) {
       rawCandidates.push(regHotel);
     }
+    totalCatalogCount = Math.max(totalCatalogCount, rawCandidates.length);
   } catch (err: any) {
     errors.push(`Candidate retrieval error: ${err.message || String(err)}`);
     retrievalStrategy = 'IN_MEMORY_FALLBACK';
@@ -129,9 +151,10 @@ export async function retrieveCandidateHotels(
     });
     rawCandidates.push(...fallbackMatches);
     totalCatalogCount = fallbackMatches.length;
+    reachedEndOfCatalog = true;
   }
 
-  // 3. Deterministic Canonical Deduplication
+  // 3. Deterministic Canonical Deduplication across batches
   const seenKeys = new Set<string>();
   const deduplicatedCandidates: HotelRecord[] = [];
 
@@ -144,16 +167,19 @@ export async function retrieveCandidateHotels(
     }
   }
 
-  // 4. Track Completeness and Truncation Status
-  if (deduplicatedCandidates.length >= effectiveLimit) {
+  // 4. Honest Completeness and Truncation Assessment
+  // If we stopped because we hit maxAllowedCandidates and the last batch was full, catalog has more
+  if (!reachedEndOfCatalog && rawCandidates.length >= maxAllowedCandidates) {
     isTruncated = true;
   }
 
   let retrievalStatus: 'COMPLETE' | 'PARTIAL' | 'INCOMPLETE' = 'COMPLETE';
-  if (errors.length > 0) {
+  if (errors.length > 0 || !searchDest || searchDest.length < 2) {
     retrievalStatus = 'INCOMPLETE';
   } else if (isTruncated) {
     retrievalStatus = 'PARTIAL';
+  } else {
+    retrievalStatus = 'COMPLETE';
   }
 
   const durationMs = Date.now() - startTime;

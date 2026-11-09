@@ -61,6 +61,91 @@ export function evaluateEvidenceFreshness(
 }
 
 /**
+ * Helper to determine strict source typing and verification status conforming to Phase 4 & Phase 7 standards.
+ */
+export function determineAttributeSourceAndStatus(
+  hotel: HotelRecord,
+  hasValue: boolean,
+  hasConflict: boolean,
+  isSynthetic: boolean,
+  attributeKey: string
+): {
+  sourceType: 'OFFICIAL' | 'RESEARCHER' | 'THIRD_PARTY' | 'TRAVELER_EXPERIENCE' | 'PARTNER_SUBMISSION' | 'SYSTEM_DERIVED';
+  verificationStatus: 'VERIFIED' | 'SAMPLE_DATA' | 'UNVERIFIED' | 'CONFLICTING' | 'UNKNOWN';
+  confidenceScore: number;
+} {
+  if (hasConflict) {
+    return {
+      sourceType: isSynthetic ? 'SYSTEM_DERIVED' : (hotel.official_source_url ? 'OFFICIAL' : 'THIRD_PARTY'),
+      verificationStatus: 'CONFLICTING',
+      confidenceScore: 0.2,
+    };
+  }
+
+  if (!hasValue) {
+    return {
+      sourceType: isSynthetic ? 'SYSTEM_DERIVED' : 'THIRD_PARTY',
+      verificationStatus: 'UNKNOWN',
+      confidenceScore: 0.0,
+    };
+  }
+
+  // Invariant 1: Synthetic / sample data never qualifies as production verification evidence
+  // Invariant 2: SYSTEM_DERIVED information never automatically becomes VERIFIED
+  if (isSynthetic || hotel.source === 'SYSTEM_DERIVED' || hotel.verification_status === 'SYNTHETIC') {
+    return {
+      sourceType: 'SYSTEM_DERIVED',
+      verificationStatus: 'SAMPLE_DATA',
+      confidenceScore: 0.5,
+    };
+  }
+
+  // Invariant 3: Traveler experiences must remain separate from official hotel facts
+  if (hotel.source === 'TRAVELER_EXPERIENCE' || hotel.source === 'USER_REVIEW') {
+    return {
+      sourceType: 'TRAVELER_EXPERIENCE',
+      verificationStatus: 'UNVERIFIED',
+      confidenceScore: 0.35,
+    };
+  }
+
+  // Invariant 4: Partner submissions without explicit publication/approval remain UNVERIFIED
+  if (hotel.source === 'PARTNER_SUBMISSION') {
+    return {
+      sourceType: 'PARTNER_SUBMISSION',
+      verificationStatus: 'UNVERIFIED',
+      confidenceScore: 0.45,
+    };
+  }
+
+  // Invariant 5: Official domain ownership alone must not prove every claim unless verified and fresh
+  const isFresh = evaluateEvidenceFreshness(hotel.last_verified_at) === 'FRESH';
+  const isExplicitlyVerified = hotel.verification_status === 'VERIFIED' || hotel.verification_status === 'PUBLISHED';
+
+  if (isExplicitlyVerified && isFresh) {
+    return {
+      sourceType: hotel.official_source_url ? 'OFFICIAL' : 'RESEARCHER',
+      verificationStatus: 'VERIFIED',
+      confidenceScore: 0.95,
+    };
+  }
+
+  if (hotel.official_source_url) {
+    return {
+      sourceType: 'OFFICIAL',
+      verificationStatus: isExplicitlyVerified ? 'VERIFIED' : 'UNVERIFIED',
+      confidenceScore: isExplicitlyVerified ? 0.9 : 0.6,
+    };
+  }
+
+  return {
+    sourceType: 'THIRD_PARTY',
+    verificationStatus: 'UNVERIFIED',
+    confidenceScore: 0.5,
+  };
+}
+
+/**
  * Resolves comprehensive evidence claims and data quality for a hotel candidate.
  */
 export function resolveHotelEvidence(hotel: HotelRecord): ResolvedHotelEvidence {
@@ -82,16 +167,22 @@ export function resolveHotelEvidence(hotel: HotelRecord): ResolvedHotelEvidence 
   );
   if (hasCapacityConflict) conflictingEvidenceCount++;
 
+  const roomStatus = determineAttributeSourceAndStatus(
+    hotel,
+    Boolean(hotel.room_setup),
+    hasCapacityConflict,
+    isSynthetic,
+    'room_setup'
+  );
+
   const roomSetupClaim: ResolvedAttributeClaim = {
     attributeKey: 'room_setup',
     value: hotel.room_setup || null,
-    verificationStatus: hasCapacityConflict
-      ? 'CONFLICTING'
-      : (hotel.room_setup ? (isSynthetic ? 'SAMPLE_DATA' : 'VERIFIED') : 'UNKNOWN'),
-    sourceType: isSynthetic ? 'SYSTEM_DERIVED' : (hotel.official_source_url ? 'OFFICIAL' : 'RESEARCHER'),
+    verificationStatus: roomStatus.verificationStatus,
+    sourceType: roomStatus.sourceType,
     sourceUrl: hotel.official_source_url || null,
     lastVerifiedAt: hotel.last_verified_at || null,
-    confidenceScore: hasCapacityConflict ? 0.2 : (hotel.room_setup ? (isSynthetic ? 0.6 : 0.95) : 0.0),
+    confidenceScore: roomStatus.confidenceScore,
     isFresh: evaluateEvidenceFreshness(hotel.last_verified_at) === 'FRESH',
     conflictNotes: hasCapacityConflict ? 'Discrepancy detected between catalog descriptions' : undefined,
   };
@@ -107,16 +198,22 @@ export function resolveHotelEvidence(hotel: HotelRecord): ResolvedHotelEvidence 
   );
   if (hasKitchenConflict) conflictingEvidenceCount++;
 
+  const kitchenStatus = determineAttributeSourceAndStatus(
+    hotel,
+    Boolean(hotel.kitchen_type),
+    hasKitchenConflict,
+    isSynthetic,
+    'kitchen_type'
+  );
+
   const kitchenClaim: ResolvedAttributeClaim = {
     attributeKey: 'kitchen_type',
     value: hotel.kitchen_type || null,
-    verificationStatus: hasKitchenConflict
-      ? 'CONFLICTING'
-      : (hotel.kitchen_type ? (isSynthetic ? 'SAMPLE_DATA' : 'VERIFIED') : 'UNKNOWN'),
-    sourceType: isSynthetic ? 'SYSTEM_DERIVED' : (hotel.official_source_url ? 'OFFICIAL' : 'RESEARCHER'),
+    verificationStatus: kitchenStatus.verificationStatus,
+    sourceType: kitchenStatus.sourceType,
     sourceUrl: hotel.official_source_url || null,
     lastVerifiedAt: hotel.last_verified_at || null,
-    confidenceScore: hasKitchenConflict ? 0.2 : (hotel.kitchen_type ? (isSynthetic ? 0.6 : 0.95) : 0.0),
+    confidenceScore: kitchenStatus.confidenceScore,
     isFresh: evaluateEvidenceFreshness(hotel.last_verified_at) === 'FRESH',
     conflictNotes: hasKitchenConflict ? 'Discrepancy detected in kitchen facility records' : undefined,
   };
@@ -132,16 +229,22 @@ export function resolveHotelEvidence(hotel: HotelRecord): ResolvedHotelEvidence 
   );
   if (hasLaundryConflict) conflictingEvidenceCount++;
 
+  const laundryStatus = determineAttributeSourceAndStatus(
+    hotel,
+    Boolean(hotel.laundry_type),
+    hasLaundryConflict,
+    isSynthetic,
+    'laundry_type'
+  );
+
   const laundryClaim: ResolvedAttributeClaim = {
     attributeKey: 'laundry_type',
     value: hotel.laundry_type || null,
-    verificationStatus: hasLaundryConflict
-      ? 'CONFLICTING'
-      : (hotel.laundry_type ? (isSynthetic ? 'SAMPLE_DATA' : 'VERIFIED') : 'UNKNOWN'),
-    sourceType: isSynthetic ? 'SYSTEM_DERIVED' : (hotel.official_source_url ? 'OFFICIAL' : 'RESEARCHER'),
+    verificationStatus: laundryStatus.verificationStatus,
+    sourceType: laundryStatus.sourceType,
     sourceUrl: hotel.official_source_url || null,
     lastVerifiedAt: hotel.last_verified_at || null,
-    confidenceScore: hasLaundryConflict ? 0.2 : (hotel.laundry_type ? (isSynthetic ? 0.6 : 0.95) : 0.0),
+    confidenceScore: laundryStatus.confidenceScore,
     isFresh: evaluateEvidenceFreshness(hotel.last_verified_at) === 'FRESH',
     conflictNotes: hasLaundryConflict ? 'Discrepancy detected in laundry facility records' : undefined,
   };
@@ -150,52 +253,90 @@ export function resolveHotelEvidence(hotel: HotelRecord): ResolvedHotelEvidence 
   if (laundryClaim.verificationStatus === 'VERIFIED') verifiedCount++;
 
   // 4. Connecting Rooms
+  const hasConnectingConflict = detectFieldConflict(
+    hotel.connecting_rooms_status,
+    [],
+    hotel.must_confirm_checklist || []
+  );
+  if (hasConnectingConflict) conflictingEvidenceCount++;
+
+  const connectingStatus = determineAttributeSourceAndStatus(
+    hotel,
+    Boolean(hotel.connecting_rooms_status),
+    hasConnectingConflict,
+    isSynthetic,
+    'connecting_rooms_status'
+  );
+
+  const isGuaranteed = hotel.connecting_rooms_status?.toLowerCase().includes('guaranteed');
+
   const connectingClaim: ResolvedAttributeClaim = {
     attributeKey: 'connecting_rooms_status',
     value: hotel.connecting_rooms_status || null,
-    verificationStatus: hotel.connecting_rooms_status
-      ? (hotel.connecting_rooms_status.toLowerCase().includes('guaranteed')
-          ? (isSynthetic ? 'SAMPLE_DATA' : 'VERIFIED')
-          : 'UNVERIFIED')
-      : 'UNKNOWN',
-    sourceType: isSynthetic ? 'SYSTEM_DERIVED' : 'OFFICIAL',
+    verificationStatus: hasConnectingConflict
+      ? 'CONFLICTING'
+      : (hotel.connecting_rooms_status
+          ? (isGuaranteed ? connectingStatus.verificationStatus : 'UNVERIFIED')
+          : 'UNKNOWN'),
+    sourceType: connectingStatus.sourceType,
     sourceUrl: hotel.official_source_url || null,
     lastVerifiedAt: hotel.last_verified_at || null,
-    confidenceScore: hotel.connecting_rooms_status?.toLowerCase().includes('guaranteed') ? 0.9 : 0.4,
+    confidenceScore: isGuaranteed ? connectingStatus.confidenceScore : 0.4,
     isFresh: evaluateEvidenceFreshness(hotel.last_verified_at) === 'FRESH',
+    conflictNotes: hasConnectingConflict ? 'Contradictory connecting room policies recorded' : undefined,
   };
   attributes['connecting_rooms_status'] = connectingClaim;
   totalEvaluatedAttributes++;
   if (connectingClaim.verificationStatus === 'VERIFIED') verifiedCount++;
 
   // 5. Infant Care & Gear
+  const hasInfantConflict = detectFieldConflict(
+    hotel.infant_care_status,
+    [],
+    hotel.must_confirm_checklist || []
+  );
+  if (hasInfantConflict) conflictingEvidenceCount++;
+
+  const infantStatus = determineAttributeSourceAndStatus(
+    hotel,
+    Boolean(hotel.infant_care_status),
+    hasInfantConflict,
+    isSynthetic,
+    'infant_care_status'
+  );
+
   const infantClaim: ResolvedAttributeClaim = {
     attributeKey: 'infant_care_status',
     value: hotel.infant_care_status || null,
-    verificationStatus: hotel.infant_care_status
-      ? (isSynthetic ? 'SAMPLE_DATA' : 'VERIFIED')
-      : 'UNKNOWN',
-    sourceType: isSynthetic ? 'SYSTEM_DERIVED' : 'OFFICIAL',
+    verificationStatus: infantStatus.verificationStatus,
+    sourceType: infantStatus.sourceType,
     sourceUrl: hotel.official_source_url || null,
     lastVerifiedAt: hotel.last_verified_at || null,
-    confidenceScore: hotel.infant_care_status ? 0.85 : 0.0,
+    confidenceScore: infantStatus.confidenceScore,
     isFresh: evaluateEvidenceFreshness(hotel.last_verified_at) === 'FRESH',
+    conflictNotes: hasInfantConflict ? 'Contradictory infant care policies recorded' : undefined,
   };
   attributes['infant_care_status'] = infantClaim;
   totalEvaluatedAttributes++;
   if (infantClaim.verificationStatus === 'VERIFIED') verifiedCount++;
 
   // 6. Kids Club & Activities
+  const kidsClubStatus = determineAttributeSourceAndStatus(
+    hotel,
+    Boolean(hotel.kids_club_age_range),
+    false,
+    isSynthetic,
+    'kids_club_age_range'
+  );
+
   const kidsClubClaim: ResolvedAttributeClaim = {
     attributeKey: 'kids_club_age_range',
     value: hotel.kids_club_age_range || null,
-    verificationStatus: hotel.kids_club_age_range
-      ? (isSynthetic ? 'SAMPLE_DATA' : 'VERIFIED')
-      : 'UNKNOWN',
-    sourceType: isSynthetic ? 'SYSTEM_DERIVED' : 'OFFICIAL',
+    verificationStatus: kidsClubStatus.verificationStatus,
+    sourceType: kidsClubStatus.sourceType,
     sourceUrl: hotel.official_source_url || null,
     lastVerifiedAt: hotel.last_verified_at || null,
-    confidenceScore: hotel.kids_club_age_range ? 0.9 : 0.0,
+    confidenceScore: kidsClubStatus.confidenceScore,
     isFresh: evaluateEvidenceFreshness(hotel.last_verified_at) === 'FRESH',
   };
   attributes['kids_club_age_range'] = kidsClubClaim;
@@ -203,16 +344,22 @@ export function resolveHotelEvidence(hotel: HotelRecord): ResolvedHotelEvidence 
   if (kidsClubClaim.verificationStatus === 'VERIFIED') verifiedCount++;
 
   // 7. Accessibility
+  const accessStatus = determineAttributeSourceAndStatus(
+    hotel,
+    Boolean(hotel.accessibility),
+    false,
+    isSynthetic,
+    'accessibility'
+  );
+
   const accessibilityClaim: ResolvedAttributeClaim = {
     attributeKey: 'accessibility',
     value: hotel.accessibility || null,
-    verificationStatus: hotel.accessibility
-      ? (isSynthetic ? 'SAMPLE_DATA' : 'VERIFIED')
-      : 'UNKNOWN',
-    sourceType: isSynthetic ? 'SYSTEM_DERIVED' : 'OFFICIAL',
+    verificationStatus: accessStatus.verificationStatus,
+    sourceType: accessStatus.sourceType,
     sourceUrl: hotel.official_source_url || null,
     lastVerifiedAt: hotel.last_verified_at || null,
-    confidenceScore: hotel.accessibility ? 0.9 : 0.0,
+    confidenceScore: accessStatus.confidenceScore,
     isFresh: evaluateEvidenceFreshness(hotel.last_verified_at) === 'FRESH',
   };
   attributes['accessibility'] = accessibilityClaim;

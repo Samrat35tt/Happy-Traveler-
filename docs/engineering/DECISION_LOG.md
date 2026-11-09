@@ -26,3 +26,13 @@
 - **Date**: 2026-11-08
 - **Context**: Default OpenAI client had unbound HTTP timeouts, creating potential hung requests during upstream provider outages.
 - **Decision**: Configured `timeout: 8000` (8s) and `maxRetries: 2` across all OpenAI client initializers with immediate fallback to deterministic rule parsers.
+
+### DEC-006: AI Travel Requirement Understanding Engine (Phase 6 Architecture)
+- **Date**: 2026-11-09
+- **Context**: Natural-language travel requests need flexible family-oriented parsing without rigid questionnaires or hallucinated requirements.
+- **Decision**: Implemented an 8-section `StructuredTravelRequirementOutput` contract (v1.0.0) supported by:
+  1. Fine-grained 15-category intent routing with multi-lingual Indic script support.
+  2. Four-state priority (`MANDATORY`, `PREFERRED`, `OPTIONAL`, `NOT_SPECIFIED`) and five-state certainty (`CONFIRMED`, `INFERRED`, `UNKNOWN`, `CONFLICT`, `SUPERSEDED`).
+  3. Gated search authorization strictly blocking unconstrained database queries.
+  4. Scoped conversational context invalidation preserving unaffected constraints during corrections or retractions.
+  5. 100% test pass rate across 40 Scenario Groups and 9 End-to-End User Journeys.

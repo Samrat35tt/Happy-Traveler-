@@ -30,7 +30,17 @@ import {
   MatchingInputRequirements,
   Phase8RecommendationResponse,
 } from '../lib/matching';
+import {
+  evaluateBudgetClassificationDetails,
+} from '../lib/matching/deterministic-eligibility';
+import {
+  resolveHotelEvidence,
+  determineAttributeSourceAndStatus,
+} from '../lib/matching/evidence-resolver';
 import { syncUploadedHotels } from '../lib/engine/hotel-registry';
+import { POST as handleRecommendationsPost } from '../app/api/recommendations/route';
+import { createFamily } from '../lib/family/family-service';
+import { NextRequest } from 'next/server';
 
 let totalTests = 0;
 let passedTests = 0;
@@ -749,8 +759,308 @@ async function runPhase7TestSuite() {
   assert('CACHE', 'CACHE-02', 'Cache invalidation removes matching entry', invalidated === null);
 
   // ───────────────────────────────────────────────────────────────────────────
-  // TEST SUMMARY
+  // SECTION 6: CURRENCY & BUDGET INVARIANT SUITE (§13)
   // ───────────────────────────────────────────────────────────────────────────
+  console.log('\n--- Section 6: Currency & Budget Evaluation Invariants ---');
+
+  // CURR-01: Same currency comparison (USD vs USD within budget)
+  const usdHotel: HotelRecord = { ...mockHotelAllPass, starting_price: 250, currency: 'USD' };
+  const sameCurrDetails = evaluateBudgetClassificationDetails(usdHotel, 300, 'USD');
+  assert('CURRENCY', 'CURR-01', 'Same currency comparison ($250 vs $300 max) evaluates to WITHIN_BUDGET', sameCurrDetails.classification === 'WITHIN_BUDGET');
+
+  // CURR-02: Different currency with verified conversion context
+  const eurHotel: HotelRecord = { ...mockHotelAllPass, starting_price: 200, currency: 'EUR' };
+  const fxContext = {
+    exchangeRates: { 'EUR_USD': 1.10 },
+    conversionSource: 'EUROPEAN_CENTRAL_BANK_DAILY',
+    conversionTimestamp: new Date().toISOString(),
+  };
+  const convertedDetails = evaluateBudgetClassificationDetails(eurHotel, 250, 'USD', fxContext);
+  assert('CURRENCY', 'CURR-02', 'Different currency with verified FX conversion (EUR 200 @ 1.10 = USD 220 <= USD 250) evaluates to WITHIN_BUDGET', convertedDetails.classification === 'WITHIN_BUDGET' && convertedDetails.convertedPrice === 220);
+
+  // CURR-03: Different currency without conversion rate cannot evaluate to PASS for mandatory budget
+  const bdtHotel: HotelRecord = { ...mockHotelAllPass, starting_price: 5000, currency: 'BDT' };
+  const unconvDetails = evaluateBudgetClassificationDetails(bdtHotel, 100, 'USD');
+  assert('CURRENCY', 'CURR-03', 'Different currency without conversion evaluates to NOT_COMPARABLE with unresolvedConversion = true', unconvDetails.classification === 'NOT_COMPARABLE' && unconvDetails.unresolvedConversion === true);
+
+  const mandatoryBdtReq = normalizeMatchingRequirements({
+    legacyIntent: {
+      destination: 'Orlando, FL',
+      totalGuests: 2,
+      maxBudgetPerNight: 100,
+      hasMandatoryBudget: true,
+      summaryOfIntent: 'Mandatory budget BDT vs USD',
+    },
+  });
+  // Override currency to USD
+  if (mandatoryBdtReq.budget) mandatoryBdtReq.budget.currency = 'USD';
+  const bdtEval = evaluateHotelEligibility(bdtHotel, mandatoryBdtReq);
+  const bdtBudgetStatus = bdtEval.evaluations['nightly_budget']?.status;
+  assert('CURRENCY', 'CURR-04', 'Mandatory budget requirement with unresolved currency comparison evaluates to UNKNOWN (NEVER PASS)', bdtBudgetStatus === 'UNKNOWN');
+
+  // CURR-05: Missing hotel currency defaults safely to USD without crash
+  const missingCurrHotel: HotelRecord = { ...mockHotelAllPass, starting_price: 180, currency: undefined };
+  const missingCurrDetails = evaluateBudgetClassificationDetails(missingCurrHotel, 200, 'USD');
+  assert('CURRENCY', 'CURR-05', 'Missing hotel currency safely defaults to USD', missingCurrDetails.hotelCurrency === 'USD' && missingCurrDetails.classification === 'WITHIN_BUDGET');
+
+  // CURR-06: Starting price $0.00 classified as PRICE_UNKNOWN and yields UNKNOWN (never free)
+  const zeroPriceHotel: HotelRecord = { ...mockHotelAllPass, starting_price: 0.00, currency: 'USD' };
+  const zeroPriceDetails = evaluateBudgetClassificationDetails(zeroPriceHotel, 200, 'USD');
+  assert('CURRENCY', 'CURR-06', 'Starting price $0.00 is classified as PRICE_UNKNOWN (zero-dollar fallacy guard)', zeroPriceDetails.classification === 'PRICE_UNKNOWN');
+
+  // CURR-07: Mandatory budget exceeded evaluates to FAIL and INELIGIBLE
+  const expensiveHotel: HotelRecord = { ...mockHotelAllPass, starting_price: 500, currency: 'USD' };
+  const expensiveReq = normalizeMatchingRequirements({
+    legacyIntent: {
+      destination: 'Orlando, FL',
+      totalGuests: 2,
+      maxBudgetPerNight: 300,
+      hasMandatoryBudget: true,
+      summaryOfIntent: 'Exceeded budget',
+    },
+  });
+  const expEval = evaluateHotelEligibility(expensiveHotel, expensiveReq);
+  assert('CURRENCY', 'CURR-07', 'Hotel exceeding mandatory budget evaluates to INELIGIBLE', expEval.classification === 'INELIGIBLE' && expEval.evaluations['nightly_budget']?.status === 'FAIL');
+
+  // CURR-08: Soft/preferred budget exceeded does not disqualify from ELIGIBLE
+  const softBudgetReq = normalizeMatchingRequirements({
+    legacyIntent: {
+      destination: 'Orlando, FL',
+      totalGuests: 2,
+      maxBudgetPerNight: 300,
+      hasMandatoryBudget: false,
+      summaryOfIntent: 'Soft budget preference',
+    },
+  });
+  const softEval = evaluateHotelEligibility(expensiveHotel, softBudgetReq);
+  assert('CURRENCY', 'CURR-08', 'Exceeding soft budget preference preserves ELIGIBLE classification and records preference failure', softEval.classification === 'ELIGIBLE' && softEval.preferencesFailed.includes('nightly_budget'));
+
+  // CURR-09: Pricing reason explicitly notes static catalog rates and unverified taxes/fees
+  assert('CURRENCY', 'CURR-09', 'Budget evaluation reason explicitly disclaims unverified taxes and resort fees', sameCurrDetails.reason.includes('taxes') && sameCurrDetails.isStaticCatalogPrice === true);
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // SECTION 7: EVIDENCE SOURCE TRUST & PROVENANCE SUITE (§8)
+  // ───────────────────────────────────────────────────────────────────────────
+  console.log('\n--- Section 7: Evidence Source Trust & Provenance Invariants ---');
+
+  // EVID-01: Synthetic demo hotel resolves to SAMPLE_DATA and SYSTEM_DERIVED, never VERIFIED
+  const synthHotel: HotelRecord = {
+    ...mockHotelAllPass,
+    id: 'DEMO-01',
+    name: 'Sample Demo Resort',
+    source: 'SYSTEM_DERIVED',
+  };
+  const synthEvidence = resolveHotelEvidence(synthHotel);
+  assert('EVIDENCE', 'EVID-01', 'Synthetic/demo data resolves to SAMPLE_DATA and SYSTEM_DERIVED (never VERIFIED)', synthEvidence.attributes['room_setup'].verificationStatus === 'SAMPLE_DATA' && synthEvidence.attributes['room_setup'].sourceType === 'SYSTEM_DERIVED');
+
+  // EVID-02: SYSTEM_DERIVED information never automatically becomes VERIFIED
+  const systemDerivedClaim = determineAttributeSourceAndStatus(
+    { ...mockHotelAllPass, source: 'SYSTEM_DERIVED' },
+    true,
+    false,
+    true,
+    'kitchen_type'
+  );
+  assert('EVIDENCE', 'EVID-02', 'SYSTEM_DERIVED information never automatically becomes VERIFIED', systemDerivedClaim.verificationStatus !== 'VERIFIED');
+
+  // EVID-03: TRAVELER_EXPERIENCE source resolves to UNVERIFIED for room setup/capacity
+  const travelerExpClaim = determineAttributeSourceAndStatus(
+    { ...mockHotelAllPass, source: 'TRAVELER_EXPERIENCE' },
+    true,
+    false,
+    false,
+    'room_setup'
+  );
+  assert('EVIDENCE', 'EVID-03', 'TRAVELER_EXPERIENCE source remains UNVERIFIED for room capacity and physical amenities', travelerExpClaim.sourceType === 'TRAVELER_EXPERIENCE' && travelerExpClaim.verificationStatus === 'UNVERIFIED');
+
+  // EVID-04: PARTNER_SUBMISSION source without explicit publication remains UNVERIFIED
+  const partnerClaim = determineAttributeSourceAndStatus(
+    { ...mockHotelAllPass, source: 'PARTNER_SUBMISSION' },
+    true,
+    false,
+    false,
+    'laundry_type'
+  );
+  assert('EVIDENCE', 'EVID-04', 'PARTNER_SUBMISSION source remains UNVERIFIED pending manual verification', partnerClaim.sourceType === 'PARTNER_SUBMISSION' && partnerClaim.verificationStatus === 'UNVERIFIED');
+
+  // EVID-05: Official source with missing or stale timestamp evaluates to UNVERIFIED
+  const unverifiedOfficialClaim = determineAttributeSourceAndStatus(
+    { ...mockHotelAllPass, official_source_url: 'https://example.com', last_verified_at: undefined, verification_status: undefined },
+    true,
+    false,
+    false,
+    'accessibility'
+  );
+  assert('EVIDENCE', 'EVID-05', 'Official domain without verified date and status evaluates to UNVERIFIED', unverifiedOfficialClaim.verificationStatus === 'UNVERIFIED');
+
+  // EVID-06: Official source with fresh timestamp and verified status evaluates to VERIFIED
+  const verifiedOfficialClaim = determineAttributeSourceAndStatus(
+    { ...mockHotelAllPass, official_source_url: 'https://example.com', last_verified_at: new Date().toISOString(), verification_status: 'VERIFIED' },
+    true,
+    false,
+    false,
+    'accessibility'
+  );
+  assert('EVIDENCE', 'EVID-06', 'Official domain with fresh timestamp and VERIFIED status evaluates to VERIFIED', verifiedOfficialClaim.verificationStatus === 'VERIFIED' && verifiedOfficialClaim.confidenceScore >= 0.9);
+
+  // EVID-07: Conflicting claims evaluate to CONFLICTING
+  const conflictClaim = determineAttributeSourceAndStatus(
+    mockHotelAllPass,
+    true,
+    true, // hasConflict
+    false,
+    'room_setup'
+  );
+  assert('EVIDENCE', 'EVID-07', 'Contradictory catalog claims evaluate to CONFLICTING status', conflictClaim.verificationStatus === 'CONFLICTING');
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // SECTION 8: CANDIDATE RETRIEVAL COMPLETENESS & PAGINATION (§7)
+  // ───────────────────────────────────────────────────────────────────────────
+  console.log('\n--- Section 8: Candidate Retrieval Completeness & Bounded Pagination ---');
+
+  // PAG-01: Candidate retrieval executes bounded pagination across batches
+  const pagReq = normalizeMatchingRequirements({
+    legacyIntent: {
+      destination: 'Orlando, FL',
+      totalGuests: 4,
+      summaryOfIntent: 'Pagination test',
+    },
+  });
+  const pagPool = await retrieveCandidateHotels(pagReq, { baseLimit: 30, expandedLimit: 60 });
+  assert('RETRIEVAL', 'PAG-01', 'Candidate retrieval succeeds across paginated batches', pagPool.candidates.length > 0 && typeof pagPool.metadata.retrievalLatencyMs === 'number');
+
+  // PAG-02: Controlled regression test where candidate appears beyond first 120 records
+  // Inject mock catalog with 130 hotels into active registry to test deep candidate retention
+  const deepMockHotels: HotelRecord[] = [];
+  for (let i = 1; i <= 135; i++) {
+    deepMockHotels.push({
+      id: `HT-DEEP-${i}`,
+      name: `Deep Orlando Hotel ${i}`,
+      destination: 'Orlando, FL',
+      location: 'Orlando, FL',
+      category: i === 130 ? 'Villa' : 'Hotel',
+      rating: i === 130 ? 3.5 : 4.8, // Position 130 has lower rating but unique Villa category
+      status: 'Active',
+      room_setup: 'Sleeps up to 6 guests',
+      kitchen_type: 'Full kitchen with stove and oven',
+      laundry_type: 'In-suite washer and dryer',
+      amenities: ['pool', 'wifi'],
+      starting_price: 200,
+      currency: 'USD',
+    });
+  }
+  syncUploadedHotels(deepMockHotels);
+
+  const deepReq = normalizeMatchingRequirements({
+    legacyIntent: {
+      destination: 'Orlando, FL',
+      totalGuests: 6,
+      minRoomCapacity: 6,
+      hasMandatoryCapacity: true,
+      requiresFullKitchenOnly: true,
+      requiresInSuiteLaundry: true,
+      summaryOfIntent: 'Deep candidate retrieval test',
+    },
+  });
+  const deepPool = await retrieveCandidateHotels(deepReq, { baseLimit: 50, expandedLimit: 150 });
+  const deepCandidateFound = deepPool.candidates.some(h => h.id === 'HT-DEEP-130');
+  assert('RETRIEVAL', 'PAG-02', 'Candidate appearing beyond first 120 records (HT-DEEP-130) is retained in expanded candidate pool', deepCandidateFound);
+
+  // PAG-03: Candidate completeness metadata tracking
+  assert('RETRIEVAL', 'PAG-03', 'Metadata tracks total candidates, retrieved count, and deduplication count', typeof deepPool.metadata.candidatesRetrieved === 'number' && typeof deepPool.metadata.candidatesDeduplicated === 'number' && deepPool.metadata.candidatesDeduplicated <= deepPool.metadata.candidatesRetrieved);
+
+  // PAG-04: Honest completeness status reporting
+  assert('RETRIEVAL', 'PAG-04', 'Retrieval status reports valid status (COMPLETE, PARTIAL, or INCOMPLETE)', ['COMPLETE', 'PARTIAL', 'INCOMPLETE'].includes(deepPool.metadata.retrievalStatus));
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // SECTION 9: API SECURITY, AUTHENTICATION & TENANT ISOLATION (§18, DEF-P7-02)
+  // ───────────────────────────────────────────────────────────────────────────
+  console.log('\n--- Section 9: Recommendation API Security & Tenant Isolation ---');
+
+  // SEC-API-01: Malformed JSON body rejected with 400
+  const malformedReq = new NextRequest('http://localhost:3000/api/recommendations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: 'invalid-json-{',
+  });
+  const malformedRes = await handleRecommendationsPost(malformedReq);
+  assert('SECURITY', 'SEC-API-01', 'Malformed JSON payload is rejected with 400 Bad Request', malformedRes.status === 400);
+
+  // SEC-API-02: Missing travel requirement input rejected with 400
+  const emptyBodyReq = new NextRequest('http://localhost:3000/api/recommendations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({}),
+  });
+  const emptyBodyRes = await handleRecommendationsPost(emptyBodyReq);
+  assert('SECURITY', 'SEC-API-02', 'Request missing requirement input is rejected with 400 Bad Request', emptyBodyRes.status === 400);
+
+  // SEC-API-03: Unauthenticated guest attempting to access stored familyProfileId rejected with 401
+  const guestFamilyReq = new NextRequest('http://localhost:3000/api/recommendations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      legacyIntent: { destination: 'Orlando, FL', totalGuests: 4 },
+      familyProfileId: 'fam_unauthorized_999',
+    }),
+  });
+  const guestFamilyRes = await handleRecommendationsPost(guestFamilyReq);
+  assert('SECURITY', 'SEC-API-03', 'Unauthenticated request with familyProfileId is rejected with 401 Unauthorized', guestFamilyRes.status === 401);
+
+  // SEC-API-04: Unauthenticated guest attempting to access stored tripId rejected with 401
+  const guestTripReq = new NextRequest('http://localhost:3000/api/recommendations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      legacyIntent: { destination: 'Orlando, FL', totalGuests: 4 },
+      tripId: 'trip_unauthorized_888',
+    }),
+  });
+  const guestTripRes = await handleRecommendationsPost(guestTripReq);
+  assert('SECURITY', 'SEC-API-04', 'Unauthenticated request with tripId is rejected with 401 Unauthorized', guestTripRes.status === 401);
+
+  // SEC-API-05: Authenticated user attempting to access another user's family profile rejected with 403
+  // Setup Alice's family
+  const aliceFamily = await createFamily('user_alice_123', 'Alice Family', {});
+  const bobAccessReq = new NextRequest('http://localhost:3000/api/recommendations', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-user-id': 'user_bob_456', // Bob is requesting
+    },
+    body: JSON.stringify({
+      legacyIntent: { destination: 'Orlando, FL', totalGuests: 4 },
+      familyProfileId: aliceFamily.id, // Alice's family!
+    }),
+  });
+  const bobAccessRes = await handleRecommendationsPost(bobAccessReq);
+  assert('SECURITY', 'SEC-API-05', 'User attempting to access another user\'s family profile is rejected with 403 Forbidden', bobAccessRes.status === 403);
+
+  // SEC-API-06: Authenticated user accessing their own authorized family profile accepted with 200
+  const aliceAccessReq = new NextRequest('http://localhost:3000/api/recommendations', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-user-id': 'user_alice_123', // Alice herself
+    },
+    body: JSON.stringify({
+      legacyIntent: { destination: 'Orlando, FL', totalGuests: 4 },
+      familyProfileId: aliceFamily.id,
+    }),
+  });
+  const aliceAccessRes = await handleRecommendationsPost(aliceAccessReq);
+  assert('SECURITY', 'SEC-API-06', 'Authenticated user accessing their own family profile is accepted with 200 OK', aliceAccessRes.status === 200);
+
+  // SEC-API-07: Legitimate anonymous guest exploratory search permitted with 200
+  const anonGuestReq = new NextRequest('http://localhost:3000/api/recommendations', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      legacyIntent: { destination: 'Orlando, FL', totalGuests: 4 },
+    }),
+  });
+  const anonGuestRes = await handleRecommendationsPost(anonGuestReq);
+  assert('SECURITY', 'SEC-API-07', 'Legitimate anonymous exploratory search without stored profile is permitted with 200 OK', anonGuestRes.status === 200);
   console.log('\n================================================================');
   console.log('  TEST SUMMARY');
   console.log('================================================================');

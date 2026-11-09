@@ -58,6 +58,96 @@ export interface DecisionEngineOutput {
 }
 ```
 
+### Contract 1b: Structured Travel Requirement Output (`Phase 6: Engine 01/02 Master Requirement Contract`)
+
+```typescript
+export interface StructuredTravelRequirementOutput {
+  contractVersion: '1.0.0';
+  timestamp: string;
+
+  // A. Message Classification
+  classification: {
+    messageType: InputCategory;
+    intent: Phase6Intent;
+    confidence: number;
+    reasoning: string;
+    detectedLanguage: 'en' | 'bn' | 'hi' | 'mixed' | 'unknown';
+  };
+
+  // B. Conversation Action
+  conversationAction: {
+    nextAction: OrchestrationNextAction;
+    contextChange: 'NEW' | 'UPDATE' | 'CORRECTION' | 'RETRACTION' | 'NONE';
+    correctionDetails?: {
+      field: string;
+      oldValue: any;
+      newValue: any;
+      reason: string;
+    }[];
+    affectedEntities: string[];
+    invalidatedRetrievalScopes: ('DESTINATION' | 'FAMILY_ELIGIBILITY' | 'BUDGET' | 'ALL' | 'NONE')[];
+  };
+
+  // C. Travel Intent (Core Extracted Entities)
+  travelIntent: {
+    destination: {
+      resolvedDestination: string | null;
+      city?: string | null;
+      stateOrRegion?: string | null;
+      country?: string | null;
+      areaOrNeighborhood?: string | null;
+      rawMention?: string | null;
+      alternatives?: string[];
+      isMultiple: boolean;
+      certainty: RequirementCertainty;
+    };
+    dates: TravelDatesRequirement;
+    familyComposition: FamilyCompositionRequirement;
+    budget: BudgetRequirement;
+    accommodation: AccommodationRequirement;
+    kitchen: KitchenRequirement;
+    laundry: LaundryRequirement;
+    kidsFacilities: KidsFacilitiesRequirement;
+    infantCare: InfantCareRequirement;
+    accessibility: AccessibilityRequirement;
+    dining: DiningAllergyRequirement;
+    transportation: TransportationRequirement;
+    additionalConstraints: string[];
+  };
+
+  // D. Requirement Metadata Registry
+  requirementsRegistry: Record<string, RequirementMetadataItem>;
+
+  // E. Missing Information
+  missingInformation: {
+    items: MissingInfoItem[];
+    hasCriticalMissing: boolean;
+    clarificationRequired: boolean;
+    clarificationPrompt?: string;
+    clarificationOptions?: string[];
+  };
+
+  // F. Search Authorization
+  searchAuthorization: SearchAuthorizationOutcome;
+
+  // G. Context Metadata
+  contextMetadata: {
+    contextVersion: number;
+    familyProfileId?: string;
+    tripId?: string;
+    activeRequirementIds: string[];
+    supersededRequirementIds: string[];
+  };
+
+  // H. Validation Status
+  validationStatus: {
+    isValid: boolean;
+    validationErrors: string[];
+    schemaVersion: string;
+  };
+}
+```
+
 ### Contract 2: Structured Retrieval & Completeness (`Engine 02 -> Engine 03`)
 
 ```typescript

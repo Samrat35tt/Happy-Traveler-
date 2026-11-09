@@ -43,26 +43,154 @@ import {
 } from './types';
 import { ResolvedHotelEvidence } from './evidence-resolver';
 
+export interface CurrencyConversionContext {
+  exchangeRates?: Record<string, number>;
+  conversionSource?: string;
+  conversionTimestamp?: string;
+}
+
+export interface DetailedBudgetEvaluation {
+  classification: BudgetClassification;
+  rawPrice: number | null;
+  convertedPrice: number | null;
+  hotelCurrency: string;
+  userCurrency: string;
+  conversionRateApplied?: number;
+  conversionSource?: string;
+  conversionTimestamp?: string;
+  isCurrencyMismatched: boolean;
+  unresolvedConversion: boolean;
+  taxesAndFeesIncluded: boolean;
+  isStaticCatalogPrice: boolean;
+  reason: string;
+}
+
 /**
- * Evaluates budget compliance with explicit semantic classifications (§13).
+ * Evaluates budget compliance with explicit semantic classifications and currency guards (§13).
  */
-export function evaluateBudgetClassification(
+export function evaluateBudgetClassificationDetails(
   hotel: HotelRecord,
-  maxBudget?: number | null
-): BudgetClassification {
+  maxBudget?: number | null,
+  userCurrency: string = 'USD',
+  conversionContext?: CurrencyConversionContext
+): DetailedBudgetEvaluation {
+  const normUserCurr = (userCurrency || 'USD').trim().toUpperCase();
+  const normHotelCurr = (hotel.currency || 'USD').trim().toUpperCase();
+
   if (maxBudget === null || maxBudget === undefined || maxBudget <= 0) {
-    return 'NOT_COMPARABLE';
+    return {
+      classification: 'NOT_COMPARABLE',
+      rawPrice: null,
+      convertedPrice: null,
+      hotelCurrency: normHotelCurr,
+      userCurrency: normUserCurr,
+      isCurrencyMismatched: false,
+      unresolvedConversion: false,
+      taxesAndFeesIncluded: false,
+      isStaticCatalogPrice: true,
+      reason: 'No max nightly budget specified by user.',
+    };
   }
 
-  const price = typeof hotel.starting_price === 'number'
+  const rawPrice = typeof hotel.starting_price === 'number'
     ? hotel.starting_price
     : parseFloat(String(hotel.starting_price || '0'));
 
-  if (!price || isNaN(price) || price <= 0) {
-    return 'PRICE_UNKNOWN';
+  if (!rawPrice || isNaN(rawPrice) || rawPrice <= 0) {
+    return {
+      classification: 'PRICE_UNKNOWN',
+      rawPrice: null,
+      convertedPrice: null,
+      hotelCurrency: normHotelCurr,
+      userCurrency: normUserCurr,
+      isCurrencyMismatched: false,
+      unresolvedConversion: false,
+      taxesAndFeesIncluded: false,
+      isStaticCatalogPrice: true,
+      reason: 'Catalog starting price is missing, zero, or unlisted (never treated as free $0).',
+    };
   }
 
-  return price <= maxBudget ? 'WITHIN_BUDGET' : 'ABOVE_BUDGET';
+  // Check currency alignment
+  if (normUserCurr === normHotelCurr) {
+    const isWithin = rawPrice <= maxBudget;
+    return {
+      classification: isWithin ? 'WITHIN_BUDGET' : 'ABOVE_BUDGET',
+      rawPrice,
+      convertedPrice: rawPrice,
+      hotelCurrency: normHotelCurr,
+      userCurrency: normUserCurr,
+      isCurrencyMismatched: false,
+      unresolvedConversion: false,
+      taxesAndFeesIncluded: false,
+      isStaticCatalogPrice: true,
+      reason: isWithin
+        ? `Static catalog starting rate of ${normHotelCurr} ${rawPrice}/night is within budget of ${normUserCurr} ${maxBudget}/night (excludes unverified taxes and resort fees).`
+        : `Static catalog starting rate of ${normHotelCurr} ${rawPrice}/night exceeds budget of ${normUserCurr} ${maxBudget}/night.`,
+    };
+  }
+
+  // Currency mismatch: check for verified conversion
+  const pairKey = `${normHotelCurr}_${normUserCurr}`;
+  const inversePairKey = `${normUserCurr}_${normHotelCurr}`;
+  let verifiedRate: number | undefined;
+
+  if (conversionContext?.exchangeRates) {
+    if (typeof conversionContext.exchangeRates[pairKey] === 'number') {
+      verifiedRate = conversionContext.exchangeRates[pairKey];
+    } else if (typeof conversionContext.exchangeRates[inversePairKey] === 'number' && conversionContext.exchangeRates[inversePairKey] > 0) {
+      verifiedRate = 1 / conversionContext.exchangeRates[inversePairKey];
+    }
+  }
+
+  if (verifiedRate && verifiedRate > 0) {
+    const converted = Math.round(rawPrice * verifiedRate * 100) / 100;
+    const isWithin = converted <= maxBudget;
+    return {
+      classification: isWithin ? 'WITHIN_BUDGET' : 'ABOVE_BUDGET',
+      rawPrice,
+      convertedPrice: converted,
+      hotelCurrency: normHotelCurr,
+      userCurrency: normUserCurr,
+      conversionRateApplied: verifiedRate,
+      conversionSource: conversionContext?.conversionSource || 'VERIFIED_FX_TABLE',
+      conversionTimestamp: conversionContext?.conversionTimestamp || new Date().toISOString(),
+      isCurrencyMismatched: true,
+      unresolvedConversion: false,
+      taxesAndFeesIncluded: false,
+      isStaticCatalogPrice: true,
+      reason: isWithin
+        ? `Verified FX conversion (${normHotelCurr} ${rawPrice} @ ${verifiedRate} = ${normUserCurr} ${converted}/night) is within budget of ${normUserCurr} ${maxBudget}/night.`
+        : `Verified FX conversion (${normHotelCurr} ${rawPrice} @ ${verifiedRate} = ${normUserCurr} ${converted}/night) exceeds budget of ${normUserCurr} ${maxBudget}/night.`,
+    };
+  }
+
+  // Currency mismatch without reliable conversion rate
+  return {
+    classification: 'NOT_COMPARABLE',
+    rawPrice,
+    convertedPrice: null,
+    hotelCurrency: normHotelCurr,
+    userCurrency: normUserCurr,
+    isCurrencyMismatched: true,
+    unresolvedConversion: true,
+    taxesAndFeesIncluded: false,
+    isStaticCatalogPrice: true,
+    reason: `Unresolved currency comparison between user currency (${normUserCurr}) and hotel currency (${normHotelCurr}); live FX conversion is unavailable.`,
+  };
+}
+
+/**
+ * Backward-compatible helper returning BudgetClassification.
+ */
+export function evaluateBudgetClassification(
+  hotel: HotelRecord,
+  maxBudget?: number | null,
+  userCurrency: string = 'USD',
+  conversionContext?: CurrencyConversionContext
+): BudgetClassification {
+  const details = evaluateBudgetClassificationDetails(hotel, maxBudget, userCurrency, conversionContext);
+  return details.classification;
 }
 
 /**
@@ -800,41 +928,43 @@ export function evaluateHotelEligibility(
   if (requirements.budget?.maxBudgetPerNight && requirements.budget.maxBudgetPerNight > 0) {
     const isMandatory = Boolean(requirements.budget.isMandatory);
     const maxBudget = requirements.budget.maxBudgetPerNight;
-    const budgetClass = evaluateBudgetClassification(hotel, maxBudget);
-    const actualPrice = typeof hotel.starting_price === 'number' ? hotel.starting_price : parseFloat(String(hotel.starting_price || '0'));
+    const userCurrency = requirements.budget.currency || 'USD';
+    const budgetDetails = evaluateBudgetClassificationDetails(hotel, maxBudget, userCurrency);
 
-    if (budgetClass === 'WITHIN_BUDGET') {
+    if (budgetDetails.classification === 'WITHIN_BUDGET') {
       recordEvaluation(
         'nightly_budget',
         'REQ-BUDGET-01',
         isMandatory,
         'PASS',
-        `$${actualPrice}/night`,
-        `<=$${maxBudget}/night`,
+        `${budgetDetails.hotelCurrency} ${budgetDetails.rawPrice}/night`,
+        `<=${budgetDetails.userCurrency} ${maxBudget}/night`,
         'Documented starting price <= budget limit',
-        `Starting rate of $${actualPrice}/night is within your budget of $${maxBudget}/night.`
+        budgetDetails.reason
       );
-    } else if (budgetClass === 'PRICE_UNKNOWN') {
-      recordEvaluation(
-        'nightly_budget',
-        'REQ-BUDGET-01',
-        isMandatory,
-        'UNKNOWN',
-        'Price Unknown / Unlisted',
-        `<=$${maxBudget}/night`,
-        'Starting price must be explicitly documented',
-        `Starting price is not listed in catalog for ${hotel.name}; rate cannot be verified against budget.`
-      );
-    } else if (budgetClass === 'ABOVE_BUDGET') {
+    } else if (budgetDetails.classification === 'ABOVE_BUDGET') {
       recordEvaluation(
         'nightly_budget',
         'REQ-BUDGET-01',
         isMandatory,
         'FAIL',
-        `$${actualPrice}/night`,
-        `<=$${maxBudget}/night`,
+        `${budgetDetails.hotelCurrency} ${budgetDetails.rawPrice}/night`,
+        `<=${budgetDetails.userCurrency} ${maxBudget}/night`,
         'Documented starting price <= budget limit',
-        `Starting rate of $${actualPrice}/night exceeds your budget limit of $${maxBudget}/night.`
+        budgetDetails.reason
+      );
+    } else {
+      // PRICE_UNKNOWN or NOT_COMPARABLE (e.g. unresolved currency conversion)
+      // Invariant: Mandatory budget requirement must NEVER PASS on an unresolved currency comparison or missing price
+      recordEvaluation(
+        'nightly_budget',
+        'REQ-BUDGET-01',
+        isMandatory,
+        'UNKNOWN',
+        budgetDetails.rawPrice ? `${budgetDetails.hotelCurrency} ${budgetDetails.rawPrice}/night` : 'Price Unknown / Unlisted',
+        `<=${budgetDetails.userCurrency} ${maxBudget}/night`,
+        'Starting price must be explicitly documented and comparable in user currency',
+        budgetDetails.reason
       );
     }
   }

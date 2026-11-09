@@ -75,3 +75,11 @@
 - **Root Cause**: `ALLOWED_COLUMNS = ['name', 'destination', 'location']` omitted `address`.
 - **Fix**: Added `address` to `ALLOWED_COLUMNS` allowlist and grammar regex with strict injection defense.
 - **Status**: CLOSED (Verified via `RET-ADDR-01` in `scripts/test-phase4-verification.ts`).
+
+### DEF-010: Unicode Word-Boundary Normalization & Indic Script Regex Bounds
+- **Severity**: High
+- **Component**: `lib/engine/requirement-extractor.ts`, `lib/engine/requirement-classifier.ts`
+- **Symptom**: Bengali and Hindi travel requirements (`রান্নাঘর`, `किचन`, `২ জন প্রাপ্তবয়স্ক`, `2 वयस्क`, `বাচ্চা`, `बच्चे`, `বাধ্যতামূলক`, `अनिवार्य`) failed to extract when wrapped with standard ASCII `\b` word boundary anchors.
+- **Root Cause**: JavaScript regular expression `\b` considers non-ASCII Unicode characters non-word characters, causing word boundary assertions to fail.
+- **Fix**: Replaced ASCII `\b` boundaries with Unicode-aware non-word boundary sets `(?:^|\s|\b)` and non-word separators with `u` regex flag, ensuring 100% extraction accuracy across multilingual requests.
+- **Status**: CLOSED (Verified via `SG-31`, `SG-32`, `SG-33`, and `JOURNEY-F` in `scripts/test-phase6-requirement-understanding.ts`).

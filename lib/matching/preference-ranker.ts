@@ -28,6 +28,7 @@ import {
   MatchingEngineConfig,
 } from './types';
 import { ResolvedHotelEvidence } from './evidence-resolver';
+import { evaluateBudgetClassificationDetails } from './deterministic-eligibility';
 
 export const DEFAULT_MATCHING_CONFIG: MatchingEngineConfig = {
   scoringWeights: {
@@ -129,20 +130,24 @@ export function scoreHotelPreferences(
   let budScore = 80;
   let budExplanation = 'Pricing is within acceptable range or unconstrained.';
   const maxBudget = requirements.budget?.maxBudgetPerNight;
-  const price = typeof hotel.starting_price === 'number' ? hotel.starting_price : parseFloat(String(hotel.starting_price || '0'));
+  const userCurrency = requirements.budget?.currency || 'USD';
 
   if (maxBudget && maxBudget > 0) {
-    if (!price || isNaN(price) || price <= 0) {
-      budScore = 60; // Unknown price receives neutral score, not 0
-      budExplanation = 'Starting price is unlisted; treated neutrally.';
-    } else if (price <= maxBudget) {
-      const savingsRatio = (maxBudget - price) / maxBudget;
+    const budgetDetails = evaluateBudgetClassificationDetails(hotel, maxBudget, userCurrency);
+
+    if (budgetDetails.classification === 'PRICE_UNKNOWN' || budgetDetails.classification === 'NOT_COMPARABLE') {
+      budScore = 60; // Unknown or unconverted currency receives neutral score, not artificial 0 or 100
+      budExplanation = budgetDetails.reason;
+    } else if (budgetDetails.classification === 'WITHIN_BUDGET') {
+      const cmpPrice = budgetDetails.convertedPrice ?? budgetDetails.rawPrice ?? maxBudget;
+      const savingsRatio = Math.max(0, (maxBudget - cmpPrice) / maxBudget);
       budScore = Math.min(100, 85 + Math.round(savingsRatio * 15));
-      budExplanation = `$${price}/night provides excellent value under $${maxBudget} budget.`;
+      budExplanation = budgetDetails.reason;
     } else {
-      const overRatio = (price - maxBudget) / maxBudget;
+      const cmpPrice = budgetDetails.convertedPrice ?? budgetDetails.rawPrice ?? maxBudget;
+      const overRatio = Math.max(0, (cmpPrice - maxBudget) / maxBudget);
       budScore = Math.max(20, Math.round(80 - (overRatio * 50)));
-      budExplanation = `$${price}/night exceeds budget of $${maxBudget}.`;
+      budExplanation = budgetDetails.reason;
     }
   }
   const budgetSuitability: ScoreComponentBreakdown = {
