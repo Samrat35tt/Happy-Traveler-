@@ -18,6 +18,7 @@ import { HotelDetailsModal } from "@/components/HotelDetailsModal";
 import { RequirementReviewPanel } from "@/components/RequirementReviewPanel";
 import { RecommendationResultsView } from "@/components/RecommendationResultsView";
 import { HotelComparisonModal } from "@/components/HotelComparisonModal";
+import { FeedbackModal } from "@/components/FeedbackModal";
 import { ProfileView } from "@/components/ProfileView";
 import { EditProfileView } from "@/components/EditProfileView";
 import { MyTripsView } from "@/components/MyTripsView";
@@ -194,6 +195,20 @@ const CHAT_STORAGE_KEY = "happytraveler_chat_sessions_v1";
 const LOCAL_SAVED_HOTELS_KEY = "happytraveler_saved_hotels_v1";
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function trackClientEvent(eventName: string, properties: Record<string, any> = {}) {
+  try {
+    fetch("/api/analytics/events", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        eventName,
+        properties,
+        platform: "web",
+      }),
+    }).catch(() => {});
+  } catch {}
+}
+
 export default function HappyTravelerApp() {
   const supabase = createClient();
 
@@ -234,11 +249,12 @@ export default function HappyTravelerApp() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [profileVersion, setProfileVersion] = useState(0);
 
-  // Phase 8: Requirement Review, Comparison & Recommendations States
+  // Phase 8 & 9: Requirement Review, Comparison, Feedback & Intelligence States
   const [latestPhase6Output, setLatestPhase6Output] = useState<any | null>(null);
   const [isRequirementReviewOpen, setIsRequirementReviewOpen] = useState(false);
   const [comparedHotelIds, setComparedHotelIds] = useState<Set<string>>(new Set());
   const [isComparisonModalOpen, setIsComparisonModalOpen] = useState(false);
+  const [feedbackHotel, setFeedbackHotel] = useState<HotelData | null>(null);
   const [savedHotels, setSavedHotels] = useState<any[]>(() => {
     if (typeof window !== "undefined") {
       try {
@@ -500,6 +516,7 @@ export default function HappyTravelerApp() {
         }
       }
       showToast(`Removed ${hotel.name} from your Saved Hotels!`);
+      trackClientEvent("HOTEL_REMOVED_FROM_SHORTLIST", { hotelId: hotel.id, hotelName: hotel.name });
     } else {
       const savedItem = {
         ...hotel,
@@ -528,6 +545,7 @@ export default function HappyTravelerApp() {
         }
       }
       showToast(`Saved ${hotel.name} to your Saved Hotels!`);
+      trackClientEvent("HOTEL_SAVED", { hotelId: hotel.id, hotelName: hotel.name });
     }
   };
 
@@ -636,6 +654,7 @@ export default function HappyTravelerApp() {
     setMessages(newMessages);
     setInputValue("");
     setIsTyping(true);
+    trackClientEvent("TRAVEL_SEARCH_STARTED", { messageLength: text.length });
 
     // Determine session ID and title
     let currentSessionId = activeSessionId;
@@ -780,7 +799,7 @@ export default function HappyTravelerApp() {
           {/* + New Chat Button (Defaults to clean conversation) */}
           <button
             onClick={handleNewChat}
-            className="mt-6 flex w-full items-center gap-2.5 rounded-2xl border border-[#d4deec] bg-white px-4 py-2.5 text-sm font-medium text-[#4B5F9B] shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all hover:bg-[#F5F3EF] active:scale-[0.99]"
+            className="mt-6 flex w-full items-center gap-2.5 rounded-2xl border border-[#d4deec] bg-white px-4 py-2.5 text-sm font-medium text-[#4B5F9B] shadow-[0_1px_2px_rgba(0,0,0,0.03)] transition-all hover:bg-[#F5F3EF] active:scale-[0.99] focus:outline-none focus:ring-2 focus:ring-[#4B5F9B]/40 focus:ring-offset-1"
           >
             <Plus className="h-4 w-4 text-[#4B5F9B] stroke-[2.2]" />
             <span>New Chat</span>
@@ -1154,6 +1173,7 @@ export default function HappyTravelerApp() {
                           }}
                           onToggleCompare={toggleCompareHotel}
                           onViewDetails={(selected) => setSelectedHotel(selected)}
+                          onReportIssue={(hotel) => setFeedbackHotel(hotel)}
                           onOpenRequirementReview={() => setIsRequirementReviewOpen(true)}
                         />
                       </div>
@@ -1420,6 +1440,15 @@ export default function HappyTravelerApp() {
         onClose={() => setIsComparisonModalOpen(false)}
         onRemoveHotel={(id) => toggleCompareHotel(id)}
         onViewDetails={(h) => setSelectedHotel(h)}
+      />
+
+      {/* Phase 9: User Feedback Modal */}
+      <FeedbackModal
+        isOpen={Boolean(feedbackHotel)}
+        onClose={() => setFeedbackHotel(null)}
+        hotelId={feedbackHotel?.id}
+        hotelName={feedbackHotel?.name}
+        onSubmitted={() => showToast("Feedback received! Thank you for helping improve HappyTraveler.")}
       />
 
       {/* Hotel Details Modal */}

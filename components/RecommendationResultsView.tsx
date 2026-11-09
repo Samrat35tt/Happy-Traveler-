@@ -25,6 +25,7 @@ export interface RecommendationResultsViewProps {
   onToggleSave?: (hotelId: string) => void;
   onToggleCompare?: (hotelId: string) => void;
   onViewDetails: (hotel: HotelData) => void;
+  onReportIssue?: (hotel: HotelData) => void;
   onOpenRequirementReview?: () => void;
   onRetry?: () => void;
 }
@@ -40,6 +41,7 @@ export function RecommendationResultsView({
   onToggleSave,
   onToggleCompare,
   onViewDetails,
+  onReportIssue,
   onOpenRequirementReview,
   onRetry,
 }: RecommendationResultsViewProps) {
@@ -219,6 +221,7 @@ export function RecommendationResultsView({
                 onToggleSave={onToggleSave}
                 onToggleCompare={onToggleCompare}
                 onViewDetails={onViewDetails}
+                onReportIssue={onReportIssue}
               />
             ))}
           </div>
@@ -250,6 +253,7 @@ export function RecommendationResultsView({
                 onToggleSave={onToggleSave}
                 onToggleCompare={onToggleCompare}
                 onViewDetails={onViewDetails}
+                onReportIssue={onReportIssue}
               />
             ))}
           </div>

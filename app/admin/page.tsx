@@ -6,6 +6,7 @@ import { HappyTravelerLogo } from "@/components/HappyTravelerIcons";
 import { AdminHotelsView } from "@/components/AdminHotelsView";
 import { AdminDashboardView } from "@/components/AdminDashboardView";
 import { AdminReportsView } from "@/components/AdminReportsView";
+import { AdminIntelligenceView } from "@/components/AdminIntelligenceView";
 import { AdminDataUploadView } from "@/components/AdminDataUploadView";
 import { AdminSystemSettingsView } from "@/components/AdminSystemSettingsView";
 import { ProductionToast } from "@/components/ProductionToast";
@@ -21,12 +22,14 @@ import {
   ChevronDown,
   X,
   FileUp,
+  Sparkles,
 } from "lucide-react";
 
 export type AdminMenuOption =
   | "Dashboard"
   | "Hotels"
   | "Reports"
+  | "Intelligence"
   | "Data Upload"
   | "System Settings";
 
@@ -114,6 +117,19 @@ export default function AdminPortalPage() {
             >
               <BarChart3 className="w-4.5 h-4.5 shrink-0" />
               <span>Reports &amp; Analytics</span>
+            </button>
+
+            {/* 4. Product Intelligence & Improvement (Phase 9) */}
+            <button
+              onClick={() => setActiveMenu("Intelligence")}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
+                activeMenu === "Intelligence"
+                  ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
+                  : "text-white/80 hover:bg-[#253258] hover:text-white"
+              }`}
+            >
+              <Sparkles className="w-4.5 h-4.5 shrink-0" />
+              <span>Product Intelligence</span>
             </button>
 
             {/* 4. Data Upload (CSV) */}
@@ -237,6 +253,10 @@ export default function AdminPortalPage() {
 
           {activeMenu === "Reports" && (
             <AdminReportsView onShowToast={showToast} />
+          )}
+
+          {activeMenu === "Intelligence" && (
+            <AdminIntelligenceView onShowToast={showToast} />
           )}
 
           {activeMenu === "Data Upload" && (

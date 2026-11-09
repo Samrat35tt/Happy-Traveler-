@@ -21,6 +21,9 @@ export function HotelDetailsModal({ hotel, onClose }: HotelDetailsModalProps) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-hotel-title"
         className="bg-white rounded-3xl max-w-xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-gray-100 flex flex-col animate-in fade-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >

@@ -7,6 +7,7 @@ import { classifyUserMessage, generateNonSearchResponse } from './input-classifi
 import { retrieveHotelsFromDatabase } from './hotel-retriever';
 import { understandTravelRequirements } from './orchestrator';
 import { executeMatchingEngine } from '../matching/matching-engine';
+import { evaluateRecommendationQuality } from '../intelligence/recommendation-evaluator';
 import {
   normalizeHotelRecord as registryNormalizeHotelRecord,
   synchronizedHotelRegistry,
@@ -357,6 +358,13 @@ export async function runHappyTravelerEngine(
       legacyIntent: parsedIntent,
       familyContext,
     });
+    // Phase 9: Asynchronously evaluate recommendation quality for product intelligence
+    evaluateRecommendationQuality({
+      requestId: `req_${Date.now()}`,
+      phase6Output: orchestration.output,
+      phase7Response,
+      recommendedHotels,
+    }).catch((e) => console.warn('[Phase 9 Quality Evaluation Note]:', e));
   } catch (mErr) {
     console.warn('Phase 7 matching engine background integration warning:', mErr);
   }

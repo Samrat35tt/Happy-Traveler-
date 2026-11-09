@@ -1,9 +1,13 @@
 services:
+  # ============================================================================
+  # 1. PRODUCTION SERVICE
+  # ============================================================================
   - type: web
     name: happy-traveler
     runtime: node
     plan: free
     region: oregon
+    branch: main
     buildCommand: npm install --include=dev && npm run build
     startCommand: npm run start
     healthCheckPath: /api/health
@@ -28,5 +32,61 @@ services:
         sync: false
       - key: LOG_HASH_SALT
         sync: false
-      - key: NEXT_PUBLIC_SITE_URL
+      - key: SESSION_SECRET
         sync: false
+      - key: TRUST_CLOUDFLARE_EDGE
+        value: "false"
+      - key: RATE_LIMIT_FAIL_MODE
+        value: FAIL_CLOSED
+      - key: NEXT_PUBLIC_SITE_URL
+        value: https://happy-traveler.onrender.com
+
+  # ============================================================================
+  # 2. STAGING SERVICE (ISOLATED STAGING ENVIRONMENT)
+  # ============================================================================
+  - type: web
+    name: happy-traveler-staging
+    runtime: node
+    plan: starter
+    region: oregon
+    branch: staging
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm run start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      - key: NODE_VERSION
+        value: 20.18.0
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        sync: false
+      - key: NEXT_PUBLIC_SUPABASE_ANON_KEY
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: STAGING_SUPABASE_URL
+        sync: false
+      - key: STAGING_SUPABASE_ANON_KEY
+        sync: false
+      - key: STAGING_SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: LOG_HASH_SALT
+        sync: false
+      - key: SESSION_SECRET
+        sync: false
+      - key: TRUST_CLOUDFLARE_EDGE
+        value: "false"
+      - key: RATE_LIMIT_FAIL_MODE
+        value: FAIL_CLOSED
+      - key: NEXT_PUBLIC_SITE_URL
+        value: https://happy-traveler-staging.onrender.com
+      - key: STRICT_STAGING_MODE
+        value: "true"

@@ -536,7 +536,7 @@ export function RequirementReviewPanel({
           </span>
           <button
             onClick={onClose}
-            className="px-4 py-2 bg-[#4B5F9B] text-white rounded-xl text-xs font-semibold hover:bg-[#3d4e80] transition-colors shadow-xs"
+            className="px-4 py-2 bg-[#4B5F9B] text-white rounded-xl text-xs font-semibold hover:bg-[#3d4e80] focus:outline-none focus:ring-2 focus:ring-[#4B5F9B] focus:ring-offset-2 transition-colors shadow-xs"
           >
             Done Reviewing
           </button>

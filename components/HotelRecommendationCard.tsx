@@ -13,6 +13,7 @@ import {
   Building2,
   AlertTriangle,
   ExternalLink,
+  MessageSquare,
 } from "lucide-react";
 import { HotelData } from "./HotelCard";
 import { NOT_AVAILABLE_TEXT, validateHotelCardData } from "@/lib/engine/hotel-validator";
@@ -24,6 +25,7 @@ export interface HotelRecommendationCardProps {
   onToggleSave?: (hotelId: string) => void;
   onToggleCompare?: (hotelId: string) => void;
   onViewDetails: (hotel: HotelData) => void;
+  onReportIssue?: (hotel: HotelData) => void;
 }
 
 export function HotelRecommendationCard({
@@ -33,6 +35,7 @@ export function HotelRecommendationCard({
   onToggleSave,
   onToggleCompare,
   onViewDetails,
+  onReportIssue,
 }: HotelRecommendationCardProps) {
   const validated = validateHotelCardData(hotel);
 
@@ -263,6 +266,16 @@ export function HotelRecommendationCard({
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>View Details & Evidence</span>
           </button>
+          {onReportIssue && (
+            <button
+              onClick={() => onReportIssue(hotel)}
+              title="Report issue or inaccurate data"
+              aria-label="Report issue or inaccurate data"
+              className="min-h-[44px] min-w-[44px] px-2.5 rounded-xl border border-gray-200 hover:bg-gray-50 text-gray-500 hover:text-gray-700 text-xs font-semibold flex items-center justify-center transition-colors shadow-2xs"
+            >
+              <MessageSquare className="w-4 h-4" />
+            </button>
+          )}
         </div>
       </div>
     </article>
