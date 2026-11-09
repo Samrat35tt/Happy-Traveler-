@@ -7,6 +7,7 @@ import { AdminHotelsView } from "@/components/AdminHotelsView";
 import { AdminDashboardView } from "@/components/AdminDashboardView";
 import { AdminReportsView } from "@/components/AdminReportsView";
 import { AdminIntelligenceView } from "@/components/AdminIntelligenceView";
+import { AdminOperationsView } from "@/components/AdminOperationsView";
 import { AdminDataUploadView } from "@/components/AdminDataUploadView";
 import { AdminSystemSettingsView } from "@/components/AdminSystemSettingsView";
 import { ProductionToast } from "@/components/ProductionToast";
@@ -23,6 +24,7 @@ import {
   X,
   FileUp,
   Sparkles,
+  Activity,
 } from "lucide-react";
 
 export type AdminMenuOption =
@@ -30,6 +32,7 @@ export type AdminMenuOption =
   | "Hotels"
   | "Reports"
   | "Intelligence"
+  | "Operations"
   | "Data Upload"
   | "System Settings";
 
@@ -130,6 +133,19 @@ export default function AdminPortalPage() {
             >
               <Sparkles className="w-4.5 h-4.5 shrink-0" />
               <span>Product Intelligence</span>
+            </button>
+
+            {/* 5. Post-Launch Operations (Phase 11) */}
+            <button
+              onClick={() => setActiveMenu("Operations")}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
+                activeMenu === "Operations"
+                  ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
+                  : "text-white/80 hover:bg-[#253258] hover:text-white"
+              }`}
+            >
+              <Activity className="w-4.5 h-4.5 shrink-0" />
+              <span>Operations &amp; SRE</span>
             </button>
 
             {/* 4. Data Upload (CSV) */}
@@ -257,6 +273,10 @@ export default function AdminPortalPage() {
 
           {activeMenu === "Intelligence" && (
             <AdminIntelligenceView onShowToast={showToast} />
+          )}
+
+          {activeMenu === "Operations" && (
+            <AdminOperationsView onShowToast={showToast} />
           )}
 
           {activeMenu === "Data Upload" && (
