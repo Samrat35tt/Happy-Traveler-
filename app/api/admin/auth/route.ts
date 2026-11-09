@@ -120,3 +120,19 @@ export async function POST(req: NextRequest) {
     );
   }
 }
+
+export async function DELETE() {
+  try {
+    const cookieStore = cookies();
+    cookieStore.delete('admin_session');
+    return NextResponse.json({
+      success: true,
+      message: 'Admin session terminated successfully.',
+    });
+  } catch (err: any) {
+    return NextResponse.json(
+      { success: false, error: 'Failed to clear admin session.' },
+      { status: 500 }
+    );
+  }
+}

@@ -26,6 +26,7 @@ import {
   FileUp,
   Sparkles,
   Activity,
+  ExternalLink,
 } from "lucide-react";
 
 export type AdminMenuOption =
@@ -76,6 +77,19 @@ export default function AdminPortalPage() {
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
+  };
+
+  const handleAdminLogout = async () => {
+    try {
+      await fetch('/api/admin/auth', { method: 'DELETE' });
+      localStorage.removeItem('admin_user_email');
+      const supabase = createClient();
+      await supabase.auth.signOut();
+    } catch (e) {
+      console.warn('Logout error', e);
+    } finally {
+      window.location.href = '/admin/login';
+    }
   };
 
   return (
@@ -213,14 +227,26 @@ export default function AdminPortalPage() {
             </div>
           </div>
 
-          {/* Strictly separate Back to User App Link */}
-          <Link
-            href="/"
-            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl border border-[#2D3A60] hover:bg-[#253258] text-white/80 text-xs font-medium transition-colors"
-          >
-            <LogOut className="w-3.5 h-3.5 text-[#8299D6] rotate-180" />
-            <span>Back to User App</span>
-          </Link>
+          {/* Bottom Action Controls */}
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <Link
+              href="/"
+              className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border border-[#2D3A60] hover:bg-[#253258] text-white/80 text-[11px] font-medium transition-colors"
+              title="Open Family Travel App"
+            >
+              <ExternalLink className="w-3.5 h-3.5 text-[#8299D6]" />
+              <span>User App</span>
+            </Link>
+
+            <button
+              onClick={handleAdminLogout}
+              className="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/25 text-red-300 hover:text-red-200 text-[11px] font-medium transition-all active:scale-[0.98] cursor-pointer"
+              title="Terminate Admin Session"
+            >
+              <LogOut className="w-3.5 h-3.5 text-red-400" />
+              <span>Log Out</span>
+            </button>
+          </div>
         </div>
       </aside>
 
