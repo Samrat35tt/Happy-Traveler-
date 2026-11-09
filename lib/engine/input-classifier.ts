@@ -145,49 +145,93 @@ export function isDestinationReset(text: string): boolean {
 export function isDestinationCorrection(text: string): { isCorrection: boolean; newDestination?: string } {
   const lower = text.toLowerCase().trim();
 
-  const normalizeDest = (raw: string): string => {
-    const l = raw.toLowerCase().trim();
-    if (l.includes('orlando')) return 'Orlando, FL';
-    if (l.includes('miami')) return 'Miami, FL';
-    if (l.includes('san diego')) return 'San Diego, CA';
-    if (l.includes('honolulu')) return 'Honolulu, HI';
-    if (l.includes('maui')) return 'Maui, HI';
-    if (l.includes('tampa')) return 'Tampa, FL';
-    return raw;
+  // Guard against phrases that are clearly budget, room, occupancy, or amenities without explicit destination change
+  if (
+    /\b(?:budget|night|rate|price|\$|dollar|kitchen|laundry|pool|bedroom|bedrooms|rooms?|crib|babysitt|nanny|infant|child|children|kids?|adults?)\b/i.test(lower) &&
+    !/\b(?:going\s+to|heading\s+to|visiting|trip\s+to|travel\s+to|destination\s+to|fly\s+to)\b/i.test(lower)
+  ) {
+    return { isCorrection: false };
+  }
+
+  const KNOWN_DESTS: Record<string, string> = {
+    'orlando': 'Orlando, FL',
+    'miami': 'Miami, FL',
+    'san diego': 'San Diego, CA',
+    'anaheim': 'Anaheim, CA',
+    'honolulu': 'Honolulu, HI',
+    'maui': 'Maui, HI',
+    'tampa': 'Tampa, FL',
+    'las vegas': 'Las Vegas, NV',
+    'new york': 'New York, NY',
+    'paris': 'Paris, France',
+    'london': 'London, UK',
+    'cancun': 'Cancun, Mexico',
   };
 
-  const lookAtMatch = lower.match(/(?:actually[,\s]*)?(?:let\s+us\s+look\s+at|let'?s\s+(?:look\s+at|go\s+to)|we(?:'re|\s+are)\s+(?:definitely\s+)?(?:going|heading)\s+to|change\s+(?:the\s+)?destination\s+to|how\s+about|look\s+at)\s+([a-z\s]+?)(?:\s+(?:instead|instead\s+of)|\.|$)/i);
-  if (lookAtMatch && lookAtMatch[1]) {
-    const rawDest = lookAtMatch[1].trim();
-    if (rawDest && !/^(?:hotel|resort|room|suite|connecting)$/i.test(rawDest)) {
-      return { isCorrection: true, newDestination: normalizeDest(rawDest) };
+  const normalizeDest = (raw: string): string => {
+    const l = raw.toLowerCase().trim();
+    for (const [k, v] of Object.entries(KNOWN_DESTS)) {
+      if (l.includes(k)) return v;
+    }
+    return raw.replace(/\b\w/g, c => c.toUpperCase()).trim();
+  };
+
+  // 1. Explicit destination change: "Change the destination to Anaheim", "Switch destination to San Diego"
+  const changeMatch = lower.match(/(?:change\s+(?:the\s+)?destination\s+to|switch\s+(?:the\s+)?destination\s+to|let'?s\s+(?:go|head)\s+to|we(?:'re|\s+are)\s+(?:definitely\s+)?(?:going|heading)\s+to|how\s+about\s+(?:going\s+to|visiting))\s+([a-z\s,]+?)(?:\.|\s+instead|$)/i);
+  if (changeMatch && changeMatch[1]) {
+    const cand = changeMatch[1].trim();
+    if (cand && !/^(?:hotel|resort|room|suite|connecting|pool|kitchen|budget|our|we)$/i.test(cand)) {
+      return { isCorrection: true, newDestination: normalizeDest(cand) };
     }
   }
 
-  const match = lower.match(/\b(?:actually|instead|rather|change\s+to|let'?s\s+go\s+to|how\s+about)[,\s]+(?:we(?:'re|\s+are)\s+(?:going|heading)\s+to\s+)?([a-z\s]+?)(?:\s+(?:instead|instead\s+of)|\.|$)/i);
-  if (match && match[1]) {
-    const rawDest = match[1].trim();
-    if (rawDest && !/^(?:hotel|resort|room|suite|connecting)$/i.test(rawDest)) {
-      return { isCorrection: true, newDestination: normalizeDest(rawDest) };
+  // 2. "Actually, not X, going to Y" or "Actually, we're going to Anaheim"
+  const actuallyDestMatch = lower.match(/\bactually[,\s]+(?:not\s+[a-z\s]+?[,\s]+)?(?:(?:we(?:'re|\s+are)\s+)?(?:going|heading)\s+to|visiting|trip\s+to)\s+([a-z\s,]+?)(?:\.|\s+instead|$)/i);
+  if (actuallyDestMatch && actuallyDestMatch[1]) {
+    const cand = actuallyDestMatch[1].trim();
+    if (cand && !/^(?:hotel|resort|room|suite|connecting|pool|kitchen|budget|our|we)$/i.test(cand)) {
+      return { isCorrection: true, newDestination: normalizeDest(cand) };
     }
   }
 
-  // Not X, going to Y pattern e.g. "Actually, not Miami, we are definitely going to Orlando."
-  const overrideMatch = lower.match(/(?:actually[,\s]+)?(?:not\s+[a-z\s]+?[,\s]+)?(?:we\s+(?:are|'re)\s+(?:definitely\s+)?going\s+to|change\s+(?:the\s+)?destination\s+to|let'?s\s+go\s+to|how\s+about)\s+([a-z\s]+?)(?:\.|\s+instead|$)/i);
-  if (overrideMatch && overrideMatch[1]) {
-    const rawDest = overrideMatch[1].trim();
-    if (rawDest && !/^(?:hotel|resort|room|suite|connecting)$/i.test(rawDest)) {
-      return { isCorrection: true, newDestination: normalizeDest(rawDest) };
+  // 3. Known city name preceded by "Actually, [City]" or "[City] instead"
+  for (const [cityKey, cityVal] of Object.entries(KNOWN_DESTS)) {
+    if (new RegExp(`\\b(?:actually[,\s]+|instead[,\s]+|how\s+about\s+|what\s+about\s+)${cityKey}\\b`, 'i').test(lower) ||
+        new RegExp(`\\b${cityKey}\\s+instead\\b`, 'i').test(lower)) {
+      return { isCorrection: true, newDestination: cityVal };
     }
   }
 
-  // Direct "Actually, we're going to Miami" or "We're going to Miami instead"
+  // 4. Direct "going to X instead"
   const directMatch = lower.match(/(?:going\s+to|visiting|trip\s+to)\s+([a-z\s]+?)\s+instead\b/i);
   if (directMatch && directMatch[1]) {
     return { isCorrection: true, newDestination: normalizeDest(directMatch[1].trim()) };
   }
 
   return { isCorrection: false };
+}
+
+/**
+ * Extracts hotel names from a comparison request.
+ * e.g. "Compare Four Seasons Resort Orlando, Evermore Orlando Resort, and Disney's Art of Animation Resort."
+ */
+export function extractComparisonHotels(text: string): { isComparison: boolean; hotelNames: string[] } {
+  const lower = text.toLowerCase().trim();
+  const hasCompareKeyword = /\b(?:compare|comparison|versus|vs\.?|which\s+is\s+better\s+between)\b/i.test(lower);
+  if (!hasCompareKeyword) return { isComparison: false, hotelNames: [] };
+
+  const cleaned = text.replace(/^(?:can\s+you\s+|please\s+)?(?:compare|give\s+a\s+comparison\s+of|show\s+comparison\s+for)\s+/i, '').trim();
+
+  const parts = cleaned
+    .split(/,\s*and\s+|,\s*|\s+and\s+|\s+vs\.?\s+|\s+versus\s+/i)
+    .map(p => p.trim().replace(/^the\s+/i, '').replace(/[.?!]$/, ''))
+    .filter(p => p.length >= 3 && !/^(?:hotel|resort|both|all|each|options?|properties|them|these|which|which\s+of\s+these)$/i.test(p));
+
+  if (parts.length >= 2) {
+    return { isComparison: true, hotelNames: parts };
+  }
+
+  return { isComparison: hasCompareKeyword, hotelNames: parts };
 }
 
 /**
@@ -338,6 +382,20 @@ export function classifyUserMessage(
     };
   }
 
+  // 8b. Hotel Comparison Request ("Compare Four Seasons Resort Orlando, Evermore Orlando Resort, and Disney's Art of Animation Resort")
+  const compCheck = extractComparisonHotels(rawText);
+  if (compCheck.isComparison && compCheck.hotelNames.length >= 2) {
+    return {
+      category: 'RESULT_COMPARISON',
+      decision: 'COMPARE',
+      confidence: 0.98,
+      reasoning: `User requested explicit hotel comparison between: ${compCheck.hotelNames.join(', ')}.`,
+      isSearchAuthorized: true,
+      comparisonHotelNames: compCheck.hotelNames,
+      isComparison: true,
+    };
+  }
+
   // 9. Destination Correction ("Actually, we're going to Miami")
   const destCorrection = isDestinationCorrection(rawText);
   if (destCorrection.isCorrection) {
@@ -362,10 +420,12 @@ export function classifyUserMessage(
     };
   }
 
-  // 11. Travel Information Inquiry (e.g. "Can I take a stroller on an airplane?", restaurant inquiry)
+  // 11. Travel Information Inquiry (e.g. "Can I take a stroller on an airplane?", standalone restaurant inquiry)
   if (
     /\b(?:stroller\s+on\s+(?:an?\s+)?(?:airplane|flight|plane)|car\s*seat\s+on\s+plane|pack\s+for\s+disney|tsa\s+rules|flying\s+with\s+(?:a\s+)?baby)\b/i.test(lower) ||
-    (/\b(?:restaurants?|dining|food|places?\s+to\s+eat)\b/i.test(lower) && !/\b(?:hotels?|resorts?|rooms?|suites?|stay|booking)\b/i.test(lower))
+    (/\b(?:restaurants?|dining|places?\s+to\s+eat)\b/i.test(lower) &&
+     !/\b(?:hotels?|resorts?|rooms?|suites?|stay|booking|kitchen|pool|laundry|budget|forget|cancel|remove)\b/i.test(lower) &&
+     (!options.history || options.history.length === 0))
   ) {
     return {
       category: 'TRAVEL_INFORMATION',
@@ -400,7 +460,7 @@ export function classifyUserMessage(
     /\bfamily\s+of\s*[0-9]+\b/i.test(lower);
 
   const hasSearchKeywords =
-    /\b(?:find|search|hotels?|resorts?|places?\s+to\s+stay|recommend|show\s+me|going\s+to|trip\s+to|travel\s+to|vacation)\b/i.test(lower) ||
+    /\b(?:planning\s+(?:a\s+)?(?:[a-z0-9-]+\s+)*(?:trip|vacation|getaway)|trip|accommodations?|find|search|hotels?|resorts?|places?\s+to\s+stay|recommend|show\s+me|going\s+to|trip\s+to|travel\s+to|vacation)\b/i.test(lower) ||
     /(?:হোটেল|রিসোর্ট|যেতে\s*চাই|ভ্রমণ|ছুটি|খুঁজছি|থাকতে\s*চাই)/.test(rawText);
 
   // If user only stated family size/requirements without search verb:
@@ -414,10 +474,11 @@ export function classifyUserMessage(
     };
   }
 
-  // 14. Follow-Up Constraint (e.g. "What about connecting rooms?", "Which one has a pool?", "Which of these...")
+  // 14. Follow-Up Constraint (e.g. "What about connecting rooms?", "Which one has a pool?", "Our budget is $450 per night", "We also need a full kitchen")
   if (
-    (/\b(?:what\s+about|do\s+any\s+of\s+them|how\s+about|is\s+there|which\s+(?:one|of\s+(?:these|them))|can\s+you\s+also|also\s+include|make\s+sure\s+it\s+has)\b/i.test(lower) ||
-     /\b(?:connecting\s+rooms?|suite|kitchen|washer|dryer|pool|crib|parking|breakfast|kids\s*club)\b/i.test(lower)) &&
+    (/\b(?:what\s+about|do\s+any\s+of\s+them|how\s+about|is\s+there|which\s+(?:one|of\s+(?:these|them))|can\s+you\s+also|also\s+include|make\s+sure\s+it\s+has|budget|nightly|per\s+night|under\s+\$?[0-9]+|less\s+than\s+\$?[0-9]+|max\s+budget)\b/i.test(lower) ||
+     /\b(?:connecting\s+rooms?|suite|kitchen|washer|dryer|pool|crib|parking|breakfast|kids\s*club|laundry|bedroom|bedrooms)\b/i.test(lower) ||
+     /\$[0-9]+/.test(lower)) &&
     (options.history && options.history.length > 0)
   ) {
     return {

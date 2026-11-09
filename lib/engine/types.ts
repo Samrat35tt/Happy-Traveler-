@@ -388,6 +388,7 @@ export type InputCategory =
   | 'FOLLOW_UP'
   | 'CONTEXT_CORRECTION'
   | 'CLARIFICATION_RESPONSE'
+  | 'RESULT_COMPARISON'
   // Conversational
   | 'GREETING'
   | 'THANK_YOU'
@@ -412,7 +413,8 @@ export type DecisionAction =
   | 'UPDATE_CONTEXT'
   | 'REDIRECT'
   | 'REFUSE'
-  | 'NO_ACTION';
+  | 'NO_ACTION'
+  | 'COMPARE';
 
 export interface InputClassificationResult {
   category: InputCategory;
@@ -425,15 +427,54 @@ export interface InputClassificationResult {
   isDestinationCleared?: boolean;
   updatedDestination?: string | null;
   targetHotelName?: string | null;
+  comparisonHotelNames?: string[];
+  isComparison?: boolean;
+}
+
+export type UnifiedResponseType =
+  | 'GENERAL_MESSAGE'
+  | 'CLARIFICATION'
+  | 'HOTEL_SEARCH_RESULTS'
+  | 'HOTEL_COMPARISON'
+  | 'HOTEL_INFORMATION'
+  | 'HOTEL_POLICY_INFORMATION'
+  | 'NO_MATCH'
+  | 'ERROR';
+
+export interface ComparisonMatrixRow {
+  attribute: string;
+  label: string;
+  values: Record<string, any>;
+}
+
+export interface HotelComparisonData {
+  comparedHotels: RecommendedHotel[];
+  matrix: ComparisonMatrixRow[];
+  summary: string;
+}
+
+export interface NoMatchDetails {
+  searchedDestination: string;
+  unmetRequirements: string[];
+  relaxableConstraints: string[];
+  candidateCount: number;
 }
 
 export interface EngineDecisionResult {
+  responseType?: UnifiedResponseType;
+  conversationId?: string;
+  tripId?: string;
+  searchId?: string;
+  requirementSetVersion?: number;
   reply: string;
   recommendedHotels: RecommendedHotel[];
   followUpSuggestions: string[];
   parsedIntent: ParsedTripIntent;
   classification?: InputCategory;
   decision?: DecisionAction;
+  comparison?: HotelComparisonData;
+  noMatchDetails?: NoMatchDetails;
+  eligibilityStatus?: 'MATCHES_FOUND' | 'POTENTIAL_MATCHES_ONLY' | 'NO_ELIGIBLE_MATCHES' | 'INSUFFICIENT_REQUIREMENTS' | 'UNKNOWN';
   phase6Output?: StructuredTravelRequirementOutput;
   phase7Response?: any;
 }

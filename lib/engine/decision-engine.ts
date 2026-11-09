@@ -1,4 +1,15 @@
-import { ParsedTripIntent, RecommendedHotel, EngineDecisionResult, UserFamilyContext, HotelRecord, HotelRetrievalResult, ChatHistoryMessage } from './types';
+import {
+  ParsedTripIntent,
+  RecommendedHotel,
+  EngineDecisionResult,
+  UserFamilyContext,
+  HotelRecord,
+  HotelRetrievalResult,
+  ChatHistoryMessage,
+  ComparisonMatrixRow,
+  HotelComparisonData,
+  UnifiedResponseType,
+} from './types';
 import { parseUserIntentWithOpenAI, openaiClient } from './openai';
 import { evaluateHotelRAG, isSyntheticHotel } from './rag-engine';
 import { mergeConversationalContext } from './context-manager';
@@ -34,6 +45,212 @@ function getSupabaseClient() {
       persistSession: false,
     },
   });
+}
+
+export async function executeHotelComparison(
+  hotelNames: string[],
+  userMessage: string,
+  intent: ParsedTripIntent,
+  phase6Output?: any
+): Promise<EngineDecisionResult> {
+  const supabase = getSupabaseClient();
+  const isPlaceholder = !process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL.includes('placeholder-project');
+
+  let candidates: any[] = [];
+  if (!isPlaceholder && supabase) {
+    try {
+      const { data } = await supabase.from('hotels').select('*').eq('status', 'Active');
+      if (data && data.length > 0) candidates = data;
+    } catch (e) {}
+  }
+  if (candidates.length === 0) {
+    candidates = registryGetActiveHotelsRegistry({ allowStale: true });
+  }
+
+  const matchedHotels: RecommendedHotel[] = [];
+  for (const rawName of hotelNames) {
+    const clean = rawName.toLowerCase().replace(/[^a-z0-9]/g, ' ').trim();
+    const words = clean.split(/\s+/).filter(w => w.length > 2 && !['hotel', 'resort', 'the', 'and', 'orlando'].includes(w));
+    
+    let bestMatch = candidates.find(h => {
+      const hName = String(h.name || '').toLowerCase();
+      return words.length > 0 && words.every(w => hName.includes(w));
+    });
+
+    if (!bestMatch) {
+      bestMatch = candidates.find(h => {
+        const hName = String(h.name || '').toLowerCase();
+        return words.some(w => hName.includes(w));
+      });
+    }
+
+    if (bestMatch && !matchedHotels.some(m => m.id === bestMatch.id)) {
+      const norm = registryNormalizeHotelRecord(bestMatch);
+      const evalRes = evaluateHotelRAG(norm, intent);
+      matchedHotels.push({
+        ...norm,
+        matchScore: evalRes.matchScore,
+        dataCompleteness: evalRes.dataCompleteness,
+        dataConfidence: evalRes.dataConfidence,
+        scoreBreakdown: evalRes.scoreBreakdown,
+        claimProvenance: evalRes.claimProvenance,
+        matchReasons: evalRes.matchReasons,
+        evaluationDetail: evalRes.evaluationDetail,
+      });
+    }
+  }
+
+  const matrix: ComparisonMatrixRow[] = [
+    {
+      attribute: 'starting_price',
+      label: 'Starting Rate',
+      values: Object.fromEntries(matchedHotels.map(h => [h.id, h.starting_price ? `$${h.starting_price} / night` : 'Price not available in database'])),
+    },
+    {
+      attribute: 'rating',
+      label: 'Verified Rating',
+      values: Object.fromEntries(matchedHotels.map(h => [h.id, h.rating ? `★ ${h.rating}` : 'Rating not available in database'])),
+    },
+    {
+      attribute: 'room_setup',
+      label: 'Room Setup & Capacity',
+      values: Object.fromEntries(matchedHotels.map(h => [h.id, h.room_setup || 'Standard accommodations'])),
+    },
+    {
+      attribute: 'kitchen',
+      label: 'Kitchen Facilities',
+      values: Object.fromEntries(matchedHotels.map(h => [h.id, h.kitchen_type || 'Not available in our database'])),
+    },
+    {
+      attribute: 'laundry',
+      label: 'Laundry Facilities',
+      values: Object.fromEntries(matchedHotels.map(h => [h.id, h.laundry_type || 'Not available in our database'])),
+    },
+    {
+      attribute: 'pool',
+      label: 'Pool & Water Features',
+      values: Object.fromEntries(matchedHotels.map(h => [h.id, h.pool_features || 'Pool facilities not listed'])),
+    },
+    {
+      attribute: 'kids_club',
+      label: 'Kids Club & Activities',
+      values: Object.fromEntries(matchedHotels.map(h => [h.id, h.kids_club_age_range || 'Not available in our database'])),
+    },
+    {
+      attribute: 'infant_care',
+      label: 'Infant Care / Babysitting',
+      values: Object.fromEntries(matchedHotels.map(h => [h.id, h.infant_care_status || 'Not available in our database'])),
+    },
+    {
+      attribute: 'connecting_rooms',
+      label: 'Connecting Rooms',
+      values: Object.fromEntries(matchedHotels.map(h => [h.id, h.connecting_rooms_status || 'Not available in our database'])),
+    },
+  ];
+
+  const summaryLines = matchedHotels.map(h => {
+    const k = h.kitchen_type ? `Kitchen: ${h.kitchen_type}` : 'Kitchen: Not listed';
+    const l = h.laundry_type ? `Laundry: ${h.laundry_type}` : 'Laundry: Not listed';
+    const p = h.starting_price ? `$${h.starting_price}/night` : 'Price: Unlisted';
+    return `• ${h.name}: ${p} | ${k} | ${l}`;
+  });
+
+  const reply = matchedHotels.length > 0
+    ? `Here is the side-by-side comparison of the requested properties based on verified database records:\n\n${summaryLines.join('\n')}\n\nYou can ask specific questions about any feature (such as which has a full kitchen or kids club) or view detailed cards below.`
+    : `We could not find the exact hotels requested for comparison in our active database. Please verify the hotel names.`;
+
+  return {
+    responseType: 'HOTEL_COMPARISON',
+    eligibilityStatus: 'MATCHES_FOUND',
+    reply,
+    recommendedHotels: matchedHotels,
+    comparison: {
+      comparedHotels: matchedHotels,
+      matrix,
+      summary: reply,
+    },
+    followUpSuggestions: [
+      'Which of these has a full kitchen?',
+      'Which option is best for toddlers?',
+      'Show pool details for each',
+    ],
+    parsedIntent: intent,
+    classification: 'RESULT_COMPARISON',
+    decision: 'COMPARE',
+    phase6Output,
+  };
+}
+
+export async function executeComparisonAttributeFollowUp(
+  userMessage: string,
+  intent: ParsedTripIntent,
+  history: ChatHistoryMessage[],
+  phase6Output?: any
+): Promise<EngineDecisionResult | null> {
+  const lower = userMessage.toLowerCase();
+  let targetHotels: RecommendedHotel[] = [];
+  for (let i = history.length - 1; i >= 0; i--) {
+    const msg: any = history[i];
+    if (msg.sender === 'assistant' && Array.isArray(msg.horizontalHotels) && msg.horizontalHotels.length > 0) {
+      targetHotels = msg.horizontalHotels;
+      break;
+    }
+  }
+
+  if (targetHotels.length === 0) {
+    const active = registryGetActiveHotelsRegistry({ allowStale: true });
+    targetHotels = active.slice(0, 3).map(h => registryNormalizeHotelRecord(h) as any);
+  }
+
+  if (targetHotels.length === 0) return null;
+
+  if (/\bkitchen|cooking\b/i.test(lower)) {
+    const withKitchen = targetHotels.filter(h => {
+      const k = String(h.kitchen_type || '').toLowerCase();
+      return k.includes('full') || k.includes('kitchenette') || k.includes('kitchen');
+    });
+
+    const reply = withKitchen.length > 0
+      ? `Based on verified database records, ${withKitchen.map(h => `${h.name} (${h.kitchen_type})`).join(', ')} provides kitchen facilities.`
+      : `Based on verified database records, none of these specific hotels list a full kitchen.`;
+
+    return {
+      responseType: 'HOTEL_INFORMATION',
+      eligibilityStatus: 'MATCHES_FOUND',
+      reply,
+      recommendedHotels: targetHotels,
+      followUpSuggestions: ['Compare pool facilities', 'What about connecting rooms?'],
+      parsedIntent: intent,
+      classification: 'FOLLOW_UP',
+      decision: 'CONTINUE',
+      phase6Output,
+    };
+  }
+
+  if (/\blaundry|washer|dryer\b/i.test(lower)) {
+    const withLaundry = targetHotels.filter(h => {
+      const l = String(h.laundry_type || '').toLowerCase();
+      return l.includes('in-suite') || l.includes('washer') || l.includes('laundry');
+    });
+
+    const reply = withLaundry.length > 0
+      ? `Based on verified database records, ${withLaundry.map(h => `${h.name} (${h.laundry_type})`).join(', ')} offers laundry facilities.`
+      : `Based on verified database records, laundry facilities are not listed for these properties.`;
+
+    return {
+      responseType: 'HOTEL_INFORMATION',
+      eligibilityStatus: 'MATCHES_FOUND',
+      reply,
+      recommendedHotels: targetHotels,
+      followUpSuggestions: ['Compare pool facilities', 'What about kids club?'],
+      parsedIntent: intent,
+      classification: 'FOLLOW_UP',
+      decision: 'CONTINUE',
+      phase6Output,
+    };
+  }
+
+  return null;
 }
 
 /**
@@ -179,6 +396,22 @@ export async function runHappyTravelerEngine(
     };
   }
 
+  // 2b. Handle Explicit Hotel Comparison Query
+  if (classification.category === 'RESULT_COMPARISON' || preClassification.category === 'RESULT_COMPARISON') {
+    const requestedNames = classification.comparisonHotelNames || preClassification.comparisonHotelNames || [];
+    const comparisonResult = await executeHotelComparison(requestedNames, userMessage, parsedIntent, orchestration.output);
+    return comparisonResult;
+  }
+
+  // 2c. Handle Comparison Factual Follow-Up ("Which of these has a full kitchen?", "Which one has a pool?")
+  if (
+    /\bwhich\s+(?:of\s+(?:these|the\s+three|them)|one)\s+(?:has|have|offers?|provides?)\b/i.test(userMessage) &&
+    history.length > 0
+  ) {
+    const followUpRes = await executeComparisonAttributeFollowUp(userMessage, parsedIntent, history, orchestration.output);
+    if (followUpRes) return followUpRes;
+  }
+
   // Handle hotel-specific inquiry without launching a blind retrieval
   if (classification.category === 'HOTEL_INFORMATION') {
     const nonSearchReply = generateNonSearchResponse(classification, userMessage, {
@@ -188,6 +421,7 @@ export async function runHappyTravelerEngine(
     const followUpSuggestions = generateFollowUpSuggestions(parsedIntent, [], isBengali);
 
     return {
+      responseType: 'HOTEL_POLICY_INFORMATION',
       reply: nonSearchReply,
       recommendedHotels: [],
       followUpSuggestions,
@@ -209,6 +443,7 @@ export async function runHappyTravelerEngine(
       : ['Orlando, FL', 'Miami, FL', 'San Diego, CA'];
 
     return {
+      responseType: 'CLARIFICATION',
       reply: clarificationReply,
       recommendedHotels: [],
       followUpSuggestions,
@@ -235,8 +470,9 @@ export async function runHappyTravelerEngine(
   // Assign PASS, FAIL, UNKNOWN, CONFLICT.
   // Only PASS qualifies. A hotel is eligible ONLY when every mandatory requirement has PASS.
   // Never convert UNKNOWN or CONFLICT into PASS.
+  // CRITICAL: Filter out synthetic test records from production recommendation pool
   const evaluatedHotels: RecommendedHotel[] = hotelList
-    .filter(rawHotel => rawHotel && typeof rawHotel === 'object' && Boolean(rawHotel.id || rawHotel.name))
+    .filter(rawHotel => rawHotel && typeof rawHotel === 'object' && Boolean(rawHotel.id || rawHotel.name) && !isSyntheticHotel(rawHotel))
     .map(rawHotel => {
       const hotel = normalizeHotelRecord(rawHotel);
       const evaluation = evaluateHotelRAG(hotel, parsedIntent);
@@ -324,7 +560,29 @@ export async function runHappyTravelerEngine(
     const isBengali = /[\u0980-\u09FF]/.test(userMessage);
     const followUpSuggestions = generateFollowUpSuggestions(parsedIntent, [], isBengali);
 
+    const unmetRequirements: string[] = [];
+    if (parsedIntent.hasMandatoryBudget && parsedIntent.maxBudgetPerNight) {
+      unmetRequirements.push(`Nightly budget under $${parsedIntent.maxBudgetPerNight}`);
+    }
+    if (parsedIntent.requiresFullKitchen || parsedIntent.requiresKitchen) {
+      unmetRequirements.push('Full in-suite kitchen');
+    }
+    if (parsedIntent.requiresInSuiteLaundry || parsedIntent.requiresLaundry) {
+      unmetRequirements.push('In-suite washer/dryer');
+    }
+    if (parsedIntent.hasMandatoryCapacity && parsedIntent.minRoomCapacity) {
+      unmetRequirements.push(`Room capacity for ${parsedIntent.minRoomCapacity} guests in one room`);
+    }
+
     return {
+      responseType: 'NO_MATCH',
+      eligibilityStatus: 'NO_ELIGIBLE_MATCHES',
+      noMatchDetails: {
+        searchedDestination: parsedIntent.destination || 'Requested destination',
+        unmetRequirements,
+        relaxableConstraints: unmetRequirements.map(r => `Consider relaxing ${r.toLowerCase()}`),
+        candidateCount: hotelList.length,
+      },
       reply,
       recommendedHotels: [],
       followUpSuggestions,
@@ -370,6 +628,8 @@ export async function runHappyTravelerEngine(
   }
 
   return {
+    responseType: 'HOTEL_SEARCH_RESULTS',
+    eligibilityStatus: 'MATCHES_FOUND',
     reply,
     recommendedHotels,
     followUpSuggestions,

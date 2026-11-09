@@ -105,6 +105,19 @@ function getSupabaseClient(): SupabaseClient | null {
  * and strictly stripping SQL/PostgREST injection characters (quotes, backslashes, semicolons, brackets).
  * Resolves curated aliases and non-comma city-state terms (e.g. "Orlando Florida" -> "Orlando").
  */
+export function isSyntheticHotelRecord(h: any): boolean {
+  if (!h || typeof h !== 'object') return false;
+  if (h.is_synthetic === true || h.isSynthetic === true) return true;
+  if (typeof h.id === 'string' && (h.id.startsWith('HT-2') || h.id.startsWith('mock-') || h.id.startsWith('test-') || h.id.startsWith('synthetic-'))) return true;
+  const name = String(h.name || '').toLowerCase();
+  const cat = String(h.category || '').toLowerCase();
+  const desc = String(h.description || '').toLowerCase();
+  if (name.includes('synthetic') || name.includes('sample test record') || name.includes('demo hotel') || cat === 'demo' || desc.includes('synthetic test record')) {
+    return true;
+  }
+  return false;
+}
+
 export function extractCleanDestination(destination: string): string {
   if (!destination || typeof destination !== 'string') return '';
   
@@ -344,21 +357,23 @@ export async function retrieveHotelsFromDatabase(
         console.warn('[Structured Hotel Retrieval note]: Supabase query error:', dbError.message);
       } else if (dbData) {
         // Synchronize in-memory cache with fresh active records
-        syncUploadedHotels(dbData);
+        const cleanDbData = (dbData || []).filter((r: any) => !isSyntheticHotelRecord(r));
+        syncUploadedHotels(cleanDbData);
 
         // Include any fresh in-memory additions matching destination (e.g. from syncAddedHotel)
-        const existingIds = new Set(dbData.map((r: any) => r.id));
+        const existingIds = new Set(cleanDbData.map((r: any) => r.id));
         const activeLocal = getActiveHotelsRegistry({ maxAgeMs: REGISTRY_CACHE_TTL_MS });
         const localAdditions = activeLocal.filter(h => {
           if (existingIds.has(h.id)) return false;
           if (h.status && h.status !== 'Active') return false;
+          if (isSyntheticHotelRecord(h)) return false;
           if (cleanDest) {
             return matchesDestination(h, cleanDest);
           }
           return true;
         });
 
-        const combinedRows = [...localAdditions, ...dbData];
+        const combinedRows = [...localAdditions, ...cleanDbData];
         combinedRows.sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0));
 
         const selectedRows = combinedRows.slice(0, effectiveLimit);
@@ -422,8 +437,9 @@ export async function retrieveHotelsFromDatabase(
   }
 
   const matchedFromCatalog = activeCatalog.filter(h => {
-    // Hard invariant: non-active records are NEVER returned
+    // Hard invariant: non-active and synthetic records are NEVER returned in production
     if (h.status && h.status !== 'Active') return false;
+    if (isSyntheticHotelRecord(h)) return false;
 
     if (cleanDest) {
       return matchesDestination(h, cleanDest);

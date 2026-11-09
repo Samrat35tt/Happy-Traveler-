@@ -58,6 +58,9 @@ export interface ChatMessage {
   horizontalHotels?: HorizontalCardHotel[];
   phase6Output?: any;
   phase7Response?: any;
+  responseType?: string;
+  comparison?: any;
+  noMatchDetails?: any;
 }
 
 export interface ChatSession {
@@ -88,15 +91,21 @@ function mapApiHotelsToHorizontal(hotels: any[]): HorizontalCardHotel[] {
     // Prices: Never invent starting prices
     const priceNum = typeof hotel.starting_price === "number" && hotel.starting_price > 0 ? hotel.starting_price : null;
 
-    const matchScore = hotel.matchScore || 80;
+    // Match score: Never fabricate fallback match scores (e.g. || 80)
+    const matchScore = typeof hotel.matchScore === "number" && !isNaN(hotel.matchScore) ? hotel.matchScore : undefined;
     let matchStatus: "matches" | "most" | "worth" = "matches";
-    let matchLabel = "Matches your needs";
-    if (matchScore < 75) {
-      matchStatus = "worth";
-      matchLabel = "Worth considering";
-    } else if (matchScore < 85) {
-      matchStatus = "most";
-      matchLabel = "Meets most needs";
+    let matchLabel = "Verified Property";
+    if (typeof matchScore === "number") {
+      if (matchScore < 75) {
+        matchStatus = "worth";
+        matchLabel = "Worth considering";
+      } else if (matchScore < 85) {
+        matchStatus = "most";
+        matchLabel = "Meets most needs";
+      } else {
+        matchStatus = "matches";
+        matchLabel = "Matches your needs";
+      }
     }
 
     const isSynthetic = Boolean(hotel.isSynthetic);
@@ -131,13 +140,14 @@ function mapApiHotelsToHorizontal(hotels: any[]): HorizontalCardHotel[] {
     const proximityClaim = hotel.proximity || hotel.distance || undefined;
 
     // Source transparency: information source, last-verified date, and verification status
+    // CRITICAL: Do not infer "Verified" solely from Active status. Require explicit verification record.
     const verifiedSource = isSynthetic
       ? "NOT VERIFIED — SYNTHETIC TEST DATA"
       : (hotel.official_source_url || "Database record");
     const verifiedDate = hotel.last_verified_at || "Not available in our database.";
     const verificationStatus = isSynthetic
       ? "NOT VERIFIED — SYNTHETIC TEST DATA"
-      : (hotel.status === 'Active' ? "Verified" : (hotel.status || "Verified"));
+      : (hotel.last_verified_at || hotel.verification_source || hotel.verified_by ? "Verified" : "Status Unknown");
 
     // Geographic Coordinates & Address (Database-backed only)
     const rawLat = hotel.latitude !== undefined && hotel.latitude !== null && hotel.latitude !== '' ? Number(hotel.latitude) : null;
@@ -711,6 +721,9 @@ export default function HappyTravelerApp() {
         horizontalHotels,
         phase6Output: data.data?.phase6Output,
         phase7Response: data.data?.phase7Response,
+        responseType: data.data?.responseType || (horizontalHotels && horizontalHotels.length > 0 ? 'HOTEL_SEARCH_RESULTS' : 'GENERAL_MESSAGE'),
+        comparison: data.data?.comparison,
+        noMatchDetails: data.data?.noMatchDetails,
       };
 
       const finalMessages = [...newMessages, assistantMsg];
@@ -1156,13 +1169,24 @@ export default function HappyTravelerApp() {
                     </div>
 
                     {/* Dynamic Hotel Cards from Decision Engine (Phase 8 Results View) */}
-                    {msg.horizontalHotels && msg.horizontalHotels.length > 0 && (
+                    {((msg.horizontalHotels && msg.horizontalHotels.length > 0) ||
+                      msg.phase7Response?.status === "NO_ELIGIBLE_MATCHES" ||
+                      msg.responseType === "NO_MATCH") && (
                       <div className="sm:pl-12 w-full pt-1">
                         <RecommendationResultsView
-                          status={msg.phase7Response?.status || "MATCHES_FOUND"}
-                          hotels={msg.horizontalHotels}
+                          status={
+                            msg.horizontalHotels && msg.horizontalHotels.length > 0
+                              ? (msg.phase7Response?.status || "MATCHES_FOUND")
+                              : "NO_ELIGIBLE_MATCHES"
+                          }
+                          hotels={msg.horizontalHotels || []}
                           potentialMatches={msg.phase7Response?.potentialMatches || []}
-                          statusReason={msg.phase7Response?.reason}
+                          statusReason={
+                            msg.phase7Response?.reason ||
+                            (msg.noMatchDetails?.unmetRequirements && msg.noMatchDetails.unmetRequirements.length > 0
+                              ? `None of our verified properties in ${msg.noMatchDetails.searchedDestination} satisfy 100% of your mandatory requirements (${msg.noMatchDetails.unmetRequirements.join(", ")}).`
+                              : undefined)
+                          }
                           savedHotelIds={new Set(savedHotels.map((h) => h.id))}
                           comparedHotelIds={comparedHotelIds}
                           onToggleSave={(id) => {
@@ -1176,6 +1200,59 @@ export default function HappyTravelerApp() {
                           onReportIssue={(hotel) => setFeedbackHotel(hotel)}
                           onOpenRequirementReview={() => setIsRequirementReviewOpen(true)}
                         />
+                      </div>
+                    )}
+
+                    {/* Dedicated Structured Hotel Comparison Matrix View */}
+                    {msg.comparison && Array.isArray(msg.comparison.comparedHotels) && msg.comparison.comparedHotels.length > 0 && (
+                      <div className="sm:pl-12 w-full pt-2">
+                        <div className="bg-white border border-[#d4deec] rounded-2xl shadow-sm overflow-hidden">
+                          <div className="px-4 py-3 bg-[#ECF1F9] border-b border-[#d4deec] flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <Scale className="w-4 h-4 text-[#4B5F9B]" />
+                              <h4 className="text-xs font-bold text-[#1B2544] uppercase tracking-wider">
+                                Direct Verified Property Comparison
+                              </h4>
+                            </div>
+                            <span className="text-[11px] text-[#4B5F9B] font-semibold">
+                              {msg.comparison.comparedHotels.length} Properties Compared
+                            </span>
+                          </div>
+
+                          <div className="overflow-x-auto">
+                            <table className="w-full text-left text-xs border-collapse">
+                              <thead>
+                                <tr className="border-b border-gray-100 bg-gray-50/50">
+                                  <th className="p-3 font-semibold text-[#4B5F9B] w-1/4">Verified Attribute</th>
+                                  {msg.comparison.comparedHotels.map((h: any) => (
+                                    <th key={h.id} className="p-3 font-bold text-[#1B2544]">
+                                      <div>{h.name}</div>
+                                      <div className="text-[11px] font-normal text-[#4B5F9B]">
+                                        {h.starting_price ? `$${h.starting_price}/night` : "Price not available"}
+                                        {h.rating ? ` • ★ ${h.rating}` : ""}
+                                      </div>
+                                    </th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-gray-100">
+                                {Array.isArray(msg.comparison.matrix) &&
+                                  msg.comparison.matrix.map((row: any, rIdx: number) => (
+                                    <tr key={rIdx} className="hover:bg-slate-50/50 transition-colors">
+                                      <td className="p-3 font-medium text-gray-600 bg-gray-50/30">
+                                        {row.label}
+                                      </td>
+                                      {msg.comparison.comparedHotels.map((h: any) => (
+                                        <td key={h.id} className="p-3 text-gray-800">
+                                          {row.values[h.id] || "Not available in our database"}
+                                        </td>
+                                      ))}
+                                    </tr>
+                                  ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
                       </div>
                     )}
                   </div>

@@ -12,7 +12,7 @@ import { extractTravelRequirements, ExtractedTravelRequirements } from './requir
 import { evaluateMissingInformation } from './clarification-engine';
 import { evaluateSearchAuthorization } from './search-authorizer';
 import { validateTravelRequirementOutput } from './schemas/travel-requirement-schema';
-import { mergeConversationalContext } from './context-manager';
+import { mergeConversationalContext, KNOWN_DESTINATION_MAP } from './context-manager';
 
 export interface OrchestrationInput {
   userMessage: string;
@@ -67,7 +67,7 @@ export function resolvePhase6Intent(
   }
 
   // 5. Result Comparison or Explanation
-  if (/\b(?:compare|which\s+(?:one\s+is\s+)?better|difference\s+between)\b/i.test(lower)) {
+  if (category === 'RESULT_COMPARISON' || /\b(?:compare|which\s+(?:one\s+is\s+)?better|difference\s+between)\b/i.test(lower)) {
     return 'RESULT_COMPARISON';
   }
   if (/\b(?:why\s+did\s+you\s+recommend|explain\s+why|why\s+is\s+this\s+hotel)\b/i.test(lower)) {
@@ -213,10 +213,33 @@ export async function understandTravelRequirements(
     additionalConstraints: rawExtracted.additionalConstraints,
   };
 
-  // Reconcile with Family Context if new turn didn't specify destination
-  if (!travelIntent.destination.resolvedDestination && familyContext?.destination) {
+  // Reconcile destination from: 1) explicit update in current turn, 2) conversationHistory (most recent active destination in conversation), 3) familyContext
+  if (preClassification.updatedDestination) {
+    travelIntent.destination.resolvedDestination = preClassification.updatedDestination;
+    travelIntent.destination.certainty = 'CONFIRMED';
+  } else if (!travelIntent.destination.resolvedDestination && history && history.length > 0) {
+    for (let i = history.length - 1; i >= 0; i--) {
+      const msgText = String((history[i] as any).text || (history[i] as any).content || '');
+      for (const [key, dest] of Object.entries(KNOWN_DESTINATION_MAP)) {
+        if (msgText.toLowerCase().includes(key)) {
+          travelIntent.destination.resolvedDestination = dest;
+          travelIntent.destination.certainty = 'CONFIRMED';
+          break;
+        }
+      }
+      if (travelIntent.destination.resolvedDestination) break;
+    }
+  } else if (!travelIntent.destination.resolvedDestination && familyContext?.destination) {
     travelIntent.destination.resolvedDestination = familyContext.destination;
     travelIntent.destination.certainty = 'INFERRED';
+  }
+
+  // Comparisons operate across named hotels, not a single required destination
+  if (intent === 'RESULT_COMPARISON' || preClassification.category === 'RESULT_COMPARISON') {
+    if (!travelIntent.destination.resolvedDestination) {
+      travelIntent.destination.resolvedDestination = 'Comparison Group';
+      travelIntent.destination.certainty = 'INFERRED';
+    }
   }
 
   // 6. Evaluate Missing Information & Clarification

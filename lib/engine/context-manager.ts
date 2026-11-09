@@ -28,7 +28,7 @@ export interface ConversationalContextState {
   invalidatedScopes: ('DESTINATION' | 'FAMILY_ELIGIBILITY' | 'BUDGET' | 'ALL' | 'NONE')[];
 }
 
-const KNOWN_DESTINATION_MAP: Record<string, string> = {
+export const KNOWN_DESTINATION_MAP: Record<string, string> = {
   'orlando': 'Orlando, FL',
   'অরল্যান্ডো': 'Orlando, FL',
   'ऑरलैंडो': 'Orlando, FL',
@@ -95,7 +95,7 @@ export function detectRetraction(message: string): {
   }
 
   // Laundry retraction
-  if (/\b(?:no\s+longer\s+need|don'?t\s+need|ignore|cancel|remove|skip)\s+(?:the\s+|a\s+|my\s+)?(?:laundry|washer|dryer)\b/i.test(lower)) {
+  if (/\b(?:no\s+longer\s+need|don'?t\s+need|ignore|cancel|remove|skip|drop)\s+(?:the\s+|a\s+|my\s+)?(?:laundry|washer|dryer)(?:\s+requirement)?\b/i.test(lower)) {
     return { isRetraction: true, retractedField: 'laundry', reason: 'User retracted laundry requirement.' };
   }
 
@@ -126,18 +126,31 @@ export function detectPriorityUpgrade(message: string): {
   upgradedField?: 'laundry' | 'kitchen' | 'connecting_rooms' | 'pool' | 'accessible_room' | 'infant_care';
 } {
   const lower = message.toLowerCase();
-  const mandTerms = /\b(mandatory|strictly|must|must\s*have|required|non[- ]negotiable|dealbreaker)\b/i;
+  const mandTerms = /\b(mandatory|strictly|must|must\s*have|required|non[- ]negotiable|dealbreaker|definitely\s+(?:need|require|want))\b/i;
 
   if (mandTerms.test(lower)) {
-    if (/\blaundry|washer|dryer\b/i.test(lower)) return { isUpgrade: true, upgradedField: 'laundry' };
-    if (/\bkitchen|cooking\b/i.test(lower)) return { isUpgrade: true, upgradedField: 'kitchen' };
-    if (/\bconnecting\s*rooms?\b/i.test(lower)) return { isUpgrade: true, upgradedField: 'connecting_rooms' };
+    // If a field is explicitly retracted in the same sentence, do not treat it as upgraded
+    const isKitchenRetracted = /\b(?:forget|no\s+longer\s+need|don'?t\s+need|cancel|remove|without|no)\s+(?:the\s+|a\s+)?(?:proper\s+|full\s+)?(?:kitchen|cooking)\b/i.test(lower);
+    const isLaundryRetracted = /\b(?:forget|no\s+longer\s+need|don'?t\s+need|cancel|remove|without|no)\s+(?:the\s+|a\s+)?(?:laundry|washer|dryer)\b/i.test(lower);
+
     if (/\bpool|swimming\b/i.test(lower)) return { isUpgrade: true, upgradedField: 'pool' };
+    if (/\blaundry|washer|dryer\b/i.test(lower) && !isLaundryRetracted) return { isUpgrade: true, upgradedField: 'laundry' };
+    if (/\bkitchen|cooking\b/i.test(lower) && !isKitchenRetracted) return { isUpgrade: true, upgradedField: 'kitchen' };
+    if (/\bconnecting\s*rooms?\b/i.test(lower)) return { isUpgrade: true, upgradedField: 'connecting_rooms' };
     if (/\baccessibility|accessible|wheelchair\b/i.test(lower)) return { isUpgrade: true, upgradedField: 'accessible_room' };
     if (/\binfant\s*care|nursery\b/i.test(lower)) return { isUpgrade: true, upgradedField: 'infant_care' };
   }
 
   return { isUpgrade: false };
+}
+
+/**
+ * Checks whether user message indicates starting an independent fresh search.
+ * e.g. "Start a new search for Orlando", "Let's start over", "Different trip"
+ */
+export function isNewSearchRequest(message: string): boolean {
+  const lower = (message || '').toLowerCase();
+  return /\b(?:start\s+(?:a\s+)?new\s+search|new\s+search\s+for|fresh\s+search|start\s+over|different\s+trip|reset\s+(?:my\s+)?search)\b/i.test(lower);
 }
 
 /**
@@ -169,11 +182,17 @@ export function mergeConversationalContext(
     ...newIntent,
   };
 
+  const userMsgText = userMessage || '';
+
+  // Independent search boundary: If user explicitly starts a new search, do NOT inherit stale history
+  if (isNewSearchRequest(userMsgText)) {
+    return baseIntent;
+  }
+
   if (history.length === 0 && !userMessage) {
     return baseIntent;
   }
 
-  const userMsgText = userMessage || '';
   const retraction = detectRetraction(userMsgText);
   const upgrade = detectPriorityUpgrade(userMsgText);
 
@@ -187,6 +206,16 @@ export function mergeConversationalContext(
     mandatoryRequirements: mergedMandatory,
     preferenceRequirements: mergedPreference,
   };
+
+  // Direct budget update in current turn
+  const directBudgetMatch = userMsgText.match(/(?:budget\s+is|budget\s+of|budget|max|under|below|less\s+than|\$)\s*\$?([0-9]+)/i);
+  if (directBudgetMatch && directBudgetMatch[1]) {
+    const parsedBudget = parseInt(directBudgetMatch[1], 10);
+    if (!isNaN(parsedBudget) && parsedBudget >= 50) {
+      merged.maxBudgetPerNight = parsedBudget;
+      merged.hasMandatoryBudget = true;
+    }
+  }
 
   // 1. Handle Explicit Retractions
   if (retraction.isRetraction) {
@@ -265,6 +294,14 @@ export function mergeConversationalContext(
       merged.requiresAccessibleRoom = true;
       if (!currentMand.includes('accessible_room')) currentMand.push('accessible_room');
       merged.mandatoryRequirements = currentMand;
+    }
+  }
+
+  // 2b. Handle direct amenity additions in latest message
+  if (userMsgText) {
+    if (/\b(?:pool|heated\s*pool|swimming\s*pool)\b/i.test(userMsgText)) {
+      merged.requiresPool = true;
+      if (!merged.keyAmenities.includes('Pool')) merged.keyAmenities.push('Pool');
     }
   }
 
