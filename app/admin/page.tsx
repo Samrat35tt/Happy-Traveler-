@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { createClient } from "@/lib/supabase/client";
 import { HappyTravelerLogo } from "@/components/HappyTravelerIcons";
 import { AdminHotelsView } from "@/components/AdminHotelsView";
 import { AdminDashboardView } from "@/components/AdminDashboardView";
@@ -40,10 +41,28 @@ export default function AdminPortalPage() {
   // STRICTLY 5 NAVIGATION OPTIONS:
   // 1. Dashboard, 2. Hotels, 3. Reports, 4. Data Upload, 5. System Settings
   const [activeMenu, setActiveMenu] = useState<AdminMenuOption>("Data Upload");
+  const [adminEmail, setAdminEmail] = useState<string>("info@salesoxe.com");
   const [searchQuery, setSearchQuery] = useState("");
   const [isCsvModalOpen, setIsCsvModalOpen] = useState(false);
   const [isAddHotelModalOpen, setIsAddHotelModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem("admin_user_email");
+      if (stored) {
+        setAdminEmail(stored);
+      } else {
+        const supabase = createClient();
+        supabase.auth.getUser().then(({ data: { user } }) => {
+          if (user?.email) {
+            setAdminEmail(user.email);
+            localStorage.setItem("admin_user_email", user.email);
+          }
+        }).catch(() => {});
+      }
+    } catch (e) {}
+  }, []);
 
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [newHotelForm, setNewHotelForm] = useState({
@@ -186,11 +205,11 @@ export default function AdminPortalPage() {
           {/* Admin Identity */}
           <div className="flex items-center gap-2.5 px-1 py-1">
             <div className="w-8 h-8 rounded-full bg-[#4B5F9B] text-white font-bold text-xs flex items-center justify-center shrink-0">
-              S
+              {adminEmail ? adminEmail.charAt(0).toUpperCase() : "S"}
             </div>
             <div className="min-w-0">
               <div className="text-xs font-bold text-white truncate">Super Admin</div>
-              <div className="text-[10.5px] text-white/60 truncate">superadmin@happytraveler.com</div>
+              <div className="text-[10.5px] text-white/60 truncate">{adminEmail}</div>
             </div>
           </div>
 

@@ -31,6 +31,13 @@ export default function AdminLoginPage() {
         throw new Error(data.error || 'Invalid Admin Credentials.');
       }
 
+      // Store authentic admin email for display in Admin Portal
+      if (data.user?.email) {
+        try {
+          localStorage.setItem('admin_user_email', data.user.email);
+        } catch (e) {}
+      }
+
       // Successful admin authentication -> redirect to Admin Portal
       router.push('/admin');
     } catch (err: any) {
@@ -87,7 +94,7 @@ export default function AdminLoginPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="superadmin@happytraveler.com"
+                placeholder="info@salesoxe.com"
                 className="w-full pl-10 pr-4 py-3 bg-[#ECF1F9] hover:bg-[#F5F3EF] focus:bg-white text-sm text-gray-800 rounded-xl border border-transparent focus:border-[#004d40] focus:ring-2 focus:ring-[#004d40]/20 outline-none transition-all placeholder:text-gray-400"
               />
             </div>
