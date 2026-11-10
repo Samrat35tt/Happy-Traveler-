@@ -280,8 +280,16 @@ WITH CHECK (auth.uid() = user_id OR public.is_admin());
 
 CREATE POLICY "Users can manage only their own chat messages" 
 ON public.chat_messages FOR ALL 
-USING (auth.uid() = user_id OR public.is_admin())
-WITH CHECK (auth.uid() = user_id OR public.is_admin());
+USING (
+    ((auth.uid() = user_id) AND EXISTS (
+        SELECT 1 FROM public.chat_sessions WHERE id = chat_messages.session_id AND user_id = auth.uid()
+    )) OR public.is_admin()
+)
+WITH CHECK (
+    ((auth.uid() = user_id) AND EXISTS (
+        SELECT 1 FROM public.chat_sessions WHERE id = chat_messages.session_id AND user_id = auth.uid()
+    )) OR public.is_admin()
+);
 
 -- ------------------------------------------------------------------------------
 -- Upload Batches & Audit Logs (Admin Restricted)

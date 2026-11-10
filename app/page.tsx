@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
 import {
   HappyTravelerLogo,
@@ -48,6 +48,7 @@ import {
   Sparkles,
   Scale,
   SlidersHorizontal,
+  Loader2,
 } from "lucide-react";
 
 export interface ChatMessage {
@@ -206,6 +207,24 @@ const CHAT_STORAGE_KEY = "happytraveler_chat_sessions_v1";
 const LOCAL_SAVED_HOTELS_KEY = "happytraveler_saved_hotels_v1";
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function getChatStorageKey(userId?: string): string {
+  if (userId && UUID_REGEX.test(userId)) {
+    return `happytraveler_chat_sessions_${userId}`;
+  }
+  return CHAT_STORAGE_KEY;
+}
+
+function generateUUID(): string {
+  if (typeof window !== "undefined" && window.crypto && typeof window.crypto.randomUUID === "function") {
+    return window.crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
 function trackClientEvent(eventName: string, properties: Record<string, any> = {}) {
   try {
     fetch("/api/analytics/events", {
@@ -228,11 +247,18 @@ export default function HappyTravelerApp() {
     "chats" | "profile" | "trips" | "saved" | "edit-profile"
   >("chats");
 
+  // History loading and error states
+  const [isHistoryLoading, setIsHistoryLoading] = useState(false);
+  const [historyLoadError, setHistoryLoadError] = useState<string | null>(null);
+
   // Chat sessions state - lazy initialized to avoid blocking hydration or re-running on re-render
   const [chatSessions, setChatSessions] = useState<ChatSession[]>(() => {
     if (typeof window === "undefined") return [];
     try {
-      const stored = localStorage.getItem(CHAT_STORAGE_KEY);
+      const storedSession = localStorage.getItem("happytraveler_session_user");
+      const sessionUser = storedSession ? JSON.parse(storedSession) : null;
+      const scopedKey = getChatStorageKey(sessionUser?.id);
+      const stored = localStorage.getItem(scopedKey) || localStorage.getItem(CHAT_STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);
         if (Array.isArray(parsed)) return parsed;
@@ -308,6 +334,82 @@ export default function HappyTravelerApp() {
   const inputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
+  // Load chat history from Supabase with full error handling and retry support
+  const reloadChatHistory = useCallback(async (userId?: string) => {
+    const targetUserId = userId || currentUser?.id;
+    if (!targetUserId || !UUID_REGEX.test(targetUserId)) return;
+
+    setIsHistoryLoading(true);
+    setHistoryLoadError(null);
+    try {
+      const { data: dbSessions, error: sessErr } = await supabase
+        .from("chat_sessions")
+        .select("id, user_id, title, created_at, updated_at, chat_messages(*)")
+        .eq("user_id", targetUserId)
+        .order("updated_at", { ascending: false });
+
+      if (sessErr) {
+        console.error("Failed to load chat history from Supabase:", sessErr);
+        setHistoryLoadError("Unable to load saved conversations.");
+      } else if (Array.isArray(dbSessions)) {
+        const restoredSessions: ChatSession[] = dbSessions.map((s: any) => {
+          const msgs: any[] = Array.isArray(s.chat_messages) ? s.chat_messages : [];
+          msgs.sort((a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime());
+
+          const mappedMessages: ChatMessage[] = msgs.map((m: any) => {
+            const p = m.hotels_payload && typeof m.hotels_payload === "object" ? m.hotels_payload : {};
+            return {
+              id: m.id,
+              sender: m.sender === "user" ? "user" : "assistant",
+              text: m.content || "",
+              timestamp: new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+              horizontalHotels: Array.isArray(p.horizontalHotels) ? p.horizontalHotels : undefined,
+              potentialMatches: Array.isArray(p.potentialMatches) ? p.potentialMatches : undefined,
+              phase6Output: p.phase6Output || undefined,
+              phase7Response: p.phase7Response || undefined,
+              responseType: p.responseType || undefined,
+              comparison: p.comparison || undefined,
+              noMatchDetails: p.noMatchDetails || undefined,
+            };
+          });
+
+          return {
+            id: s.id,
+            title: s.title || "Family Trip Discussion",
+            updatedAt: s.updated_at || s.created_at,
+            messages: mappedMessages,
+          };
+        });
+
+        setChatSessions(restoredSessions);
+        try {
+          localStorage.setItem(getChatStorageKey(targetUserId), JSON.stringify(restoredSessions));
+        } catch (e) {}
+
+        if (restoredSessions.length > 0) {
+          const targetSession = (activeSessionId && restoredSessions.find((s) => s.id === activeSessionId)) || restoredSessions[0];
+          if (targetSession) {
+            setActiveSessionId(targetSession.id);
+            setActiveRecentChat(targetSession.title);
+            setMessages(targetSession.messages);
+
+            const lastAssistantWithContext = [...targetSession.messages].reverse().find(
+              (m) => m.sender === "assistant" && m.phase6Output
+            );
+            if (lastAssistantWithContext?.phase6Output) {
+              setLatestPhase6Output(lastAssistantWithContext.phase6Output);
+            }
+          }
+        }
+      }
+    } catch (err) {
+      console.error("Error loading chat history:", err);
+      setHistoryLoadError("Unable to load saved conversations.");
+    } finally {
+      setIsHistoryLoading(false);
+    }
+  }, [supabase, currentUser?.id, activeSessionId]);
+
   // Fast session revalidation in background without blocking initial paint
   useEffect(() => {
     let isMounted = true;
@@ -379,16 +481,33 @@ export default function HappyTravelerApp() {
               return merged;
             });
           }
+
+          // Hydrate persistent conversations from Supabase
+          if (UUID_REGEX.test(user.id)) {
+            await reloadChatHistory(user.id);
+          }
         }
       } catch (err) {
         console.warn("Background auth revalidation note:", err);
       }
     }
     loadAuth();
+
+    // Listen to real-time authentication events (e.g. login, token refresh)
+    const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if ((event === "SIGNED_IN" || event === "USER_UPDATED") && session?.user && isMounted) {
+        setProfileVersion((v) => v + 1);
+        if (UUID_REGEX.test(session.user.id)) {
+          reloadChatHistory(session.user.id);
+        }
+      }
+    });
+
     return () => {
       isMounted = false;
+      authListener?.subscription?.unsubscribe();
     };
-  }, []);
+  }, [profileVersion, reloadChatHistory, supabase]);
 
   // Re-sync saved hotels whenever active tab changes
   useEffect(() => {
@@ -404,16 +523,16 @@ export default function HappyTravelerApp() {
   }, [currentTab]);
 
   // Save sessions to localStorage whenever updated
-  const persistSessions = (updated: ChatSession[]) => {
+  const persistSessions = (updated: ChatSession[], userId?: string) => {
     setChatSessions(updated);
     try {
-      localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(updated));
+      localStorage.setItem(getChatStorageKey(userId || currentUser?.id), JSON.stringify(updated));
     } catch (e) {
       console.warn("Failed to persist sessions", e);
     }
   };
 
-  // Sign out user and purge all session data to guarantee privacy and zero data leakage
+  // Sign out user and purge in-memory session data without deleting persistent database history
   const handleSignOut = async () => {
     setIsUserMenuOpen(false);
     try {
@@ -422,7 +541,7 @@ export default function HappyTravelerApp() {
       console.warn("Sign out error", e);
     }
 
-    // 1. Thoroughly purge all stored user & session data from localStorage and sessionStorage
+    // 1. Purge active auth tokens and user session cache from localStorage
     if (typeof window !== "undefined") {
       try {
         const keysToRemove: string[] = [];
@@ -430,7 +549,8 @@ export default function HappyTravelerApp() {
           const key = localStorage.key(i);
           if (
             key &&
-            (key.startsWith("happytraveler_") ||
+            (key.startsWith("happytraveler_session_user") ||
+             key.startsWith("happytraveler_user_profile") ||
              key.startsWith("sb-") ||
              key.includes("supabase"))
           ) {
@@ -614,6 +734,15 @@ export default function HappyTravelerApp() {
     setActiveSessionId(session.id);
     setActiveRecentChat(session.title || "Chat");
     setMessages(Array.isArray(session.messages) ? session.messages.filter(Boolean) : []);
+
+    // Restore travel context from last assistant message
+    const lastAssistantWithContext = [...(session.messages || [])].reverse().find(
+      (m) => m.sender === "assistant" && m.phase6Output
+    );
+    if (lastAssistantWithContext?.phase6Output) {
+      setLatestPhase6Output(lastAssistantWithContext.phase6Output);
+    }
+
     setCurrentTab("chats");
     setIsSidebarOpen(false);
     setIsViewAllChatsOpen(false);
@@ -622,13 +751,29 @@ export default function HappyTravelerApp() {
   // Rename existing chat session
   const handleRenameSession = (sessionId: string) => {
     if (!renameTitleInput.trim()) return;
+    const newTitle = renameTitleInput.trim();
     const updated = chatSessions.map((s) =>
-      s.id === sessionId ? { ...s, title: renameTitleInput.trim(), updatedAt: new Date().toISOString() } : s
+      s.id === sessionId ? { ...s, title: newTitle, updatedAt: new Date().toISOString() } : s
     );
-    persistSessions(updated);
+    persistSessions(updated, currentUser?.id);
     if (activeSessionId === sessionId) {
-      setActiveRecentChat(renameTitleInput.trim());
+      setActiveRecentChat(newTitle);
     }
+
+    if (currentUser?.id && UUID_REGEX.test(currentUser.id)) {
+      supabase
+        .from("chat_sessions")
+        .update({
+          title: newTitle,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", sessionId)
+        .eq("user_id", currentUser.id)
+        .then(({ error }) => {
+          if (error) console.warn("Failed to rename session in Supabase:", error);
+        });
+    }
+
     setRenamingSessionId(null);
     setRenameTitleInput("");
     showToast("Chat renamed successfully.");
@@ -638,10 +783,22 @@ export default function HappyTravelerApp() {
   const handleDeleteSession = (sessionId: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     const updated = chatSessions.filter((s) => s.id !== sessionId);
-    persistSessions(updated);
+    persistSessions(updated, currentUser?.id);
     if (activeSessionId === sessionId) {
       handleNewChat();
     }
+
+    if (currentUser?.id && UUID_REGEX.test(currentUser.id)) {
+      supabase
+        .from("chat_sessions")
+        .delete()
+        .eq("id", sessionId)
+        .eq("user_id", currentUser.id)
+        .then(({ error }) => {
+          if (error) console.warn("Failed to delete session in Supabase:", error);
+        });
+    }
+
     showToast("Chat deleted.");
   };
 
@@ -654,8 +811,9 @@ export default function HappyTravelerApp() {
       setCurrentTab("chats");
     }
 
+    const userMsgId = generateUUID();
     const userMsg: ChatMessage = {
-      id: Date.now().toString(),
+      id: userMsgId,
       sender: "user",
       text,
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
@@ -671,8 +829,8 @@ export default function HappyTravelerApp() {
     let currentSessionId = activeSessionId;
     let currentSessionTitle = activeRecentChat;
 
-    if (!currentSessionId) {
-      currentSessionId = `session-${Date.now()}`;
+    if (!currentSessionId || !UUID_REGEX.test(currentSessionId)) {
+      currentSessionId = generateUUID();
       currentSessionTitle = text.slice(0, 36) + (text.length > 36 ? "..." : "");
       setActiveSessionId(currentSessionId);
       setActiveRecentChat(currentSessionTitle);
@@ -714,8 +872,9 @@ export default function HappyTravelerApp() {
         }
       }
 
+      const assistantMsgId = generateUUID();
       const assistantMsg: ChatMessage = {
-        id: (Date.now() + 1).toString(),
+        id: assistantMsgId,
         sender: "assistant",
         text: replyText.replace(/\*\*/g, ""),
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
@@ -738,6 +897,7 @@ export default function HappyTravelerApp() {
         updatedSessions = [...chatSessions];
         updatedSessions[existingIndex] = {
           ...updatedSessions[existingIndex],
+          title: currentSessionTitle || updatedSessions[existingIndex].title,
           messages: finalMessages,
           updatedAt: new Date().toISOString(),
         };
@@ -750,11 +910,60 @@ export default function HappyTravelerApp() {
         };
         updatedSessions = [newSession, ...chatSessions];
       }
-      persistSessions(updatedSessions);
+      updatedSessions.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+      persistSessions(updatedSessions, currentUser?.id);
+
+      // Asynchronously persist to Supabase if authenticated
+      if (currentUser?.id && UUID_REGEX.test(currentUser.id)) {
+        const uid = currentUser.id;
+        const sid = currentSessionId;
+        const stitle = currentSessionTitle;
+        (async () => {
+          try {
+            await supabase.from("chat_sessions").upsert({
+              id: sid,
+              user_id: uid,
+              title: stitle || "Family Trip Discussion",
+              updated_at: new Date().toISOString(),
+            });
+
+            await supabase.from("chat_messages").upsert([
+              {
+                id: userMsgId,
+                session_id: sid,
+                user_id: uid,
+                sender: "user",
+                content: userMsg.text,
+                hotels_payload: {},
+                created_at: new Date().toISOString(),
+              },
+              {
+                id: assistantMsgId,
+                session_id: sid,
+                user_id: uid,
+                sender: "assistant",
+                content: assistantMsg.text,
+                hotels_payload: {
+                  horizontalHotels: assistantMsg.horizontalHotels || [],
+                  potentialMatches: assistantMsg.potentialMatches || [],
+                  phase6Output: assistantMsg.phase6Output || null,
+                  phase7Response: assistantMsg.phase7Response || null,
+                  responseType: assistantMsg.responseType || 'GENERAL_MESSAGE',
+                  comparison: assistantMsg.comparison || null,
+                  noMatchDetails: assistantMsg.noMatchDetails || null,
+                },
+                created_at: new Date().toISOString(),
+              },
+            ]);
+          } catch (dbErr) {
+            console.warn("Failed to persist chat to Supabase database:", dbErr);
+          }
+        })();
+      }
     } catch (err) {
       console.error("Chat error:", err);
       const errorMsg: ChatMessage = {
-        id: (Date.now() + 1).toString(),
+        id: generateUUID(),
         sender: "assistant",
         text: "Unable to reach the assistant server right now. Please ensure your connection is active and try again.",
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
@@ -870,7 +1079,22 @@ export default function HappyTravelerApp() {
             </div>
 
             <div className="space-y-1">
-              {chatSessions.length === 0 ? (
+              {isHistoryLoading ? (
+                <div className="flex items-center gap-2 px-2.5 py-3 text-xs text-[#4B5F9B]/70">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#4B5F9B]" />
+                  <span>Loading conversations...</span>
+                </div>
+              ) : historyLoadError ? (
+                <div className="px-2.5 py-2 text-xs text-amber-700 bg-amber-50 rounded-xl flex items-center justify-between">
+                  <span className="truncate">{historyLoadError}</span>
+                  <button
+                    onClick={() => reloadChatHistory(currentUser?.id)}
+                    className="ml-2 underline font-semibold shrink-0 hover:text-amber-900"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : chatSessions.length === 0 ? (
                 <div className="px-2 py-3 text-xs text-[#4B5F9B]/60 italic">
                   No conversations yet. Start a new chat!
                 </div>
@@ -1394,7 +1618,22 @@ export default function HappyTravelerApp() {
             </div>
 
             <div className="overflow-y-auto flex-1 space-y-2 pr-1">
-              {chatSessions.length === 0 ? (
+              {isHistoryLoading ? (
+                <div className="flex items-center justify-center gap-2 py-12 text-sm text-[#4B5F9B]/70">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#4B5F9B]" />
+                  <span>Loading saved conversations...</span>
+                </div>
+              ) : historyLoadError ? (
+                <div className="p-4 text-center text-sm text-amber-700 bg-amber-50 rounded-2xl">
+                  <p>{historyLoadError}</p>
+                  <button
+                    onClick={() => reloadChatHistory(currentUser?.id)}
+                    className="mt-2 px-3 py-1 bg-[#4B5F9B] text-white text-xs rounded-xl hover:bg-[#3d4e80]"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : chatSessions.length === 0 ? (
                 <div className="text-center py-12 text-gray-400 text-sm">
                   No saved conversations yet. Start chatting to create your first session!
                 </div>
