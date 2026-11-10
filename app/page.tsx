@@ -333,6 +333,19 @@ export default function HappyTravelerApp() {
 
   const inputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const userMenuRef = useRef<HTMLDivElement>(null);
+
+  // Close account menu dropdown when clicking outside
+  useEffect(() => {
+    if (!isUserMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setIsUserMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [isUserMenuOpen]);
 
   // Load chat history from Supabase with full error handling and retry support
   const reloadChatHistory = useCallback(async (userId?: string) => {
@@ -1176,7 +1189,7 @@ export default function HappyTravelerApp() {
       {/* MAIN VIEW AREA */}
       <main className="flex-1 flex flex-col h-full overflow-hidden bg-[#ECF1F9] relative">
         {/* Top Header Bar */}
-        <header className="flex items-center justify-between px-6 sm:px-8 pt-4 pb-2.5 shrink-0 bg-[#ECF1F9]/90 backdrop-blur-md border-b border-[#d4deec]">
+        <header className="relative z-30 flex items-center justify-between px-6 sm:px-8 pt-4 pb-2.5 shrink-0 bg-[#ECF1F9]/90 backdrop-blur-md border-b border-[#d4deec]">
           <button
             onClick={() => setIsSidebarOpen(true)}
             className="lg:hidden p-2 text-[#4B5F9B] hover:bg-[#F5F3EF] rounded-xl transition-colors"
@@ -1209,7 +1222,7 @@ export default function HappyTravelerApp() {
             </button>
 
             {/* User Avatar & Dropdown */}
-            <div className="relative">
+            <div ref={userMenuRef} className="relative">
               <button
                 onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
                 className="flex items-center gap-1.5 p-1 rounded-full hover:bg-[#F5F3EF] transition-colors"
