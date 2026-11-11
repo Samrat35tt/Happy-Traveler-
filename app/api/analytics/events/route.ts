@@ -12,6 +12,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { ingestProductEvent } from '@/lib/intelligence/analytics-engine';
+import { getAuthenticatedUser } from '@/lib/auth/server-auth';
 import {
   MAX_BODY_BYTES,
   MAX_BATCH_SIZE,
@@ -99,12 +100,16 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const { user: authenticatedUser } = await getAuthenticatedUser(req);
+    const verifiedUserId = authenticatedUser?.id || null;
+
     if (isBatch) {
       const results = [];
       let anyInvalid = false;
 
       for (const ev of eventsToProcess) {
-        const res = await ingestProductEvent(ev);
+        const sanitizedInput = ev && typeof ev === 'object' ? { ...ev, userId: verifiedUserId } : ev;
+        const res = await ingestProductEvent(sanitizedInput);
         results.push(res);
         if (!res.accepted) anyInvalid = true;
       }
@@ -133,7 +138,8 @@ export async function POST(req: NextRequest) {
     }
 
     // 5. Single Event Ingestion Handling
-    const result = await ingestProductEvent(body);
+    const sanitizedBody = body && typeof body === 'object' ? { ...body, userId: verifiedUserId } : body;
+    const result = await ingestProductEvent(sanitizedBody);
 
     if (!result.accepted) {
       abuseMetrics.validationFailedCount++;

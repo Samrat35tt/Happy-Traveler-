@@ -20,6 +20,14 @@ import {
   MapPin,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import {
+  CACHE_KEYS,
+  getStoredSessionUserId,
+  isValidUserUuid,
+  purgeOtherUserCaches,
+  readUserScopedCache,
+  writeUserScopedCache,
+} from "@/lib/auth/client-cache";
 
 interface MyTripsViewProps {
   onSelectTrip: (tripId: string) => void;
@@ -68,24 +76,13 @@ export function getTripTagIcon(tag: any) {
 
 export const renderTripTagIcon = (label: string) => getTripTagIcon(label);
 
-const LOCAL_TRIPS_KEY = "happytraveler_trips_v1";
-
 export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
   const supabase = createClient();
   const [activeTab, setActiveTab] = useState<"upcoming" | "past">("upcoming");
   const [trips, setTrips] = useState<Trip[]>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const local = localStorage.getItem(LOCAL_TRIPS_KEY);
-        if (local) {
-          const parsed = JSON.parse(local);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            return parsed.filter(Boolean);
-          }
-        }
-      } catch (e) {}
-    }
-    return [];
+    const activeUserId = getStoredSessionUserId();
+    const cached = readUserScopedCache<Trip[]>(CACHE_KEYS.TRIPS, activeUserId);
+    return Array.isArray(cached) ? cached.filter(Boolean) : [];
   });
   const [isLoading, setIsLoading] = useState(false);
 
@@ -103,13 +100,23 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
   const [families, setFamilies] = useState<Array<{ id: string; displayName: string }>>([]);
   const [selectedFamilyId, setSelectedFamilyId] = useState<string>("");
 
-  // Background revalidation without blocking initial 0ms render
+  // Background revalidation strictly scoped to authenticated user
   useEffect(() => {
     let isMounted = true;
     async function loadTripsAndFamilies() {
       try {
         const { data: { session } } = await supabase.auth.getSession();
         const user = session?.user;
+
+        if (!user || !isValidUserUuid(user.id)) {
+          if (isMounted) {
+            setTrips([]);
+            setFamilies([]);
+          }
+          return;
+        }
+
+        purgeOtherUserCaches(user.id);
 
         // Fetch families for trip linking (§8)
         fetch("/api/family")
@@ -124,14 +131,14 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
           })
           .catch(() => {});
 
-        if (user && isMounted) {
+        if (isMounted) {
           const { data, error } = await supabase
             .from("trips")
             .select("*")
             .eq("user_id", user.id)
             .order("start_date", { ascending: true });
 
-          if (!error && data && data.length > 0 && isMounted) {
+          if (!error && Array.isArray(data) && isMounted) {
             const mapped: Trip[] = data.map((t: any) => ({
               id: t.id,
               title: t.title,
@@ -150,9 +157,7 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
               ],
             }));
             setTrips(mapped);
-            try {
-              localStorage.setItem(LOCAL_TRIPS_KEY, JSON.stringify(mapped));
-            } catch (e) {}
+            writeUserScopedCache(CACHE_KEYS.TRIPS, user.id, mapped);
           }
         }
       } catch (err) {
@@ -219,9 +224,9 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
     const updated = [createdTrip, ...(trips || []).filter(Boolean)];
     setTrips(updated);
     try {
-      localStorage.setItem(LOCAL_TRIPS_KEY, JSON.stringify(updated));
       const { data: { user } } = await supabase.auth.getUser();
-      if (user) {
+      if (user && isValidUserUuid(user.id)) {
+        writeUserScopedCache(CACHE_KEYS.TRIPS, user.id, updated);
         await supabase.from("trips").insert({
           user_id: user.id,
           family_id: selectedFamilyId || null,

@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { getAuthenticatedUser } from '@/lib/auth/server-auth';
 import { updateTraveler, removeTraveler } from '@/lib/family/family-service';
 
 export async function PATCH(
@@ -10,16 +10,13 @@ export async function PATCH(
 ) {
   try {
     const { travelerId } = params;
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
-    const effectiveUserId = user?.id || req.headers.get('x-user-id');
-    if (!effectiveUserId) {
+    const { user, supabase } = await getAuthenticatedUser(req);
+    if (!user) {
       return NextResponse.json({ success: false, error: 'Unauthorized.' }, { status: 401 });
     }
 
     const body = await req.json();
-    const success = await updateTraveler(travelerId, effectiveUserId, body, user ? supabase : undefined);
+    const success = await updateTraveler(travelerId, user.id, body, supabase);
 
     return NextResponse.json({ success });
   } catch (err: any) {
@@ -34,15 +31,12 @@ export async function DELETE(
 ) {
   try {
     const { travelerId } = params;
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
-    const effectiveUserId = user?.id || req.headers.get('x-user-id');
-    if (!effectiveUserId) {
+    const { user, supabase } = await getAuthenticatedUser(req);
+    if (!user) {
       return NextResponse.json({ success: false, error: 'Unauthorized.' }, { status: 401 });
     }
 
-    const success = await removeTraveler(travelerId, effectiveUserId, user ? supabase : undefined);
+    const success = await removeTraveler(travelerId, user.id, supabase);
     return NextResponse.json({ success });
   } catch (err: any) {
     const status = err.message?.includes('Unauthorized') ? 403 : 500;

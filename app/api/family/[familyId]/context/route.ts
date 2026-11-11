@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { getAuthenticatedUser } from '@/lib/auth/server-auth';
 import { buildFamilyContext } from '@/lib/family/context-api';
 import { checkUserFamilyAccess } from '@/lib/family/family-service';
 
@@ -15,16 +15,19 @@ export async function GET(
 ) {
   try {
     const { familyId } = params;
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
-    const effectiveUserId = user?.id || req.headers.get('x-user-id') || 'local-user';
+    const { user, supabase } = await getAuthenticatedUser(req);
+    if (!user) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized: User is not authenticated.' },
+        { status: 401 }
+      );
+    }
 
     const isAuthorized = await checkUserFamilyAccess(
       familyId,
-      effectiveUserId,
+      user.id,
       'VIEW',
-      user ? supabase : undefined
+      supabase
     );
 
     if (!isAuthorized) {
@@ -40,9 +43,9 @@ export async function GET(
 
     const contextPayload = await buildFamilyContext(
       familyId,
-      effectiveUserId,
+      user.id,
       { tripId, travelStartDate },
-      user ? supabase : undefined
+      supabase
     );
 
     return NextResponse.json({ success: true, context: contextPayload });

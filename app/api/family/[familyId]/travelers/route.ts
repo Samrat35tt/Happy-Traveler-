@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { getAuthenticatedUser } from '@/lib/auth/server-auth';
 import { addTravelerToFamily, getFamilyById } from '@/lib/family/family-service';
 
 /**
@@ -14,12 +14,12 @@ export async function GET(
 ) {
   try {
     const familyId = params.familyId;
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
+    const { user, supabase } = await getAuthenticatedUser(req);
+    if (!user) {
+      return NextResponse.json({ success: false, error: 'Unauthorized.' }, { status: 401 });
+    }
 
-    const effectiveUserId = user?.id || req.headers.get('x-user-id') || 'local-user';
-
-    const family = await getFamilyById(familyId, effectiveUserId, user ? supabase : undefined);
+    const family = await getFamilyById(familyId, user.id, supabase);
     if (!family) {
       return NextResponse.json({ success: false, error: 'Family not found.' }, { status: 404 });
     }
@@ -41,11 +41,8 @@ export async function POST(
 ) {
   try {
     const familyId = params.familyId;
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
-    const effectiveUserId = user?.id || req.headers.get('x-user-id');
-    if (!effectiveUserId) {
+    const { user, supabase } = await getAuthenticatedUser(req);
+    if (!user) {
       return NextResponse.json({ success: false, error: 'Unauthorized.' }, { status: 401 });
     }
 
@@ -58,7 +55,7 @@ export async function POST(
 
     const traveler = await addTravelerToFamily(
       familyId,
-      effectiveUserId,
+      user.id,
       {
         category,
         displayName,
@@ -68,7 +65,7 @@ export async function POST(
         accommodationRequirements,
         accessibilityRequirements,
       },
-      user ? supabase : undefined
+      supabase
     );
 
     return NextResponse.json({ success: true, traveler }, { status: 201 });

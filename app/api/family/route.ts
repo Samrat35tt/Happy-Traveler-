@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { getAuthenticatedUser } from '@/lib/auth/server-auth';
 import { createFamily, listUserFamilies } from '@/lib/family/family-service';
 
 /**
@@ -10,13 +10,15 @@ import { createFamily, listUserFamilies } from '@/lib/family/family-service';
  */
 export async function GET(req: NextRequest) {
   try {
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
+    const { user, supabase } = await getAuthenticatedUser(req);
+    if (!user) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized: User is not authenticated.' },
+        { status: 401 }
+      );
+    }
 
-    // Support test / header authentication in testing environments
-    const effectiveUserId = user?.id || req.headers.get('x-user-id') || 'local-user';
-
-    const families = await listUserFamilies(effectiveUserId, user ? supabase : undefined);
+    const families = await listUserFamilies(user.id, supabase);
     return NextResponse.json({ success: true, families });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
@@ -29,12 +31,12 @@ export async function GET(req: NextRequest) {
  */
 export async function POST(req: NextRequest) {
   try {
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
-    const effectiveUserId = user?.id || req.headers.get('x-user-id');
-    if (!effectiveUserId) {
-      return NextResponse.json({ success: false, error: 'Unauthorized: User is not authenticated.' }, { status: 401 });
+    const { user, supabase } = await getAuthenticatedUser(req);
+    if (!user) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized: User is not authenticated.' },
+        { status: 401 }
+      );
     }
 
     const body = await req.json();
@@ -45,10 +47,10 @@ export async function POST(req: NextRequest) {
     }
 
     const family = await createFamily(
-      effectiveUserId,
+      user.id,
       displayName.trim(),
       defaultPreferences || {},
-      user ? supabase : undefined
+      supabase
     );
 
     return NextResponse.json({ success: true, family }, { status: 201 });

@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit } from '@/lib/rate-limiter';
 import { isIpBlacklisted, blacklistIp } from '@/lib/security/ip-jail';
 import { inspectSecurityThreat } from '@/lib/engine/security-guard';
+import { getAuthenticatedUser } from '@/lib/auth/server-auth';
 
 export async function POST(req: NextRequest) {
   let isBengali = false;
@@ -132,9 +133,10 @@ export async function POST(req: NextRequest) {
       }
 
       if (!isPlaceholder && supabase) {
+        const { user: authenticatedUser } = await getAuthenticatedUser(req);
         const destinationTerm = result.parsedIntent?.destination || (typeof destination === 'string' ? destination : 'Orlando, FL');
         const resultsCount = Array.isArray(result.recommendedHotels) ? result.recommendedHotels.length : 0;
-        const validUserId = body.userId && /^[0-9a-f-]{36}$/i.test(body.userId) ? body.userId : null;
+        const verifiedUserId = authenticatedUser?.id || null;
 
         // Async non-blocking write to Supabase
         Promise.resolve(
@@ -142,7 +144,7 @@ export async function POST(req: NextRequest) {
             query_text: trimmedMessage,
             destination: destinationTerm,
             results_count: resultsCount,
-            user_id: validUserId,
+            user_id: verifiedUserId,
             session_id: body.sessionId || null,
           })
         )

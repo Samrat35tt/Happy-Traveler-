@@ -31,6 +31,14 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import {
+  CACHE_KEYS,
+  getStoredSessionUserId,
+  isValidUserUuid,
+  purgeOtherUserCaches,
+  readUserScopedCache,
+  writeUserScopedCache,
+} from "@/lib/auth/client-cache";
 
 interface ProfileViewProps {
   onSelectTrip: () => void;
@@ -53,15 +61,15 @@ export function ProfileView({
     accountStatus: string;
     isGuest: boolean;
   }>(() => {
-    if (typeof window !== "undefined") {
+    const activeUserId = getStoredSessionUserId();
+    if (activeUserId && typeof window !== "undefined") {
       try {
-        const localProf = localStorage.getItem("happytraveler_user_profile_v1");
+        const parsed = readUserScopedCache<any>(CACHE_KEYS.USER_PROFILE, activeUserId);
         const storedSession = localStorage.getItem("happytraveler_session_user");
-        const parsed = localProf ? JSON.parse(localProf) : null;
         const sessionUser = storedSession ? JSON.parse(storedSession) : null;
-        if (parsed || sessionUser) {
+        if (parsed || sessionUser?.id === activeUserId) {
           return {
-            id: sessionUser?.id || "local-user",
+            id: activeUserId,
             fullName: parsed?.fullName || sessionUser?.fullName || "Traveler",
             email: parsed?.email || sessionUser?.email || "",
             location: parsed?.location || sessionUser?.location || "Not set",
@@ -78,7 +86,7 @@ export function ProfileView({
       location: "Global",
       travelStyle: "Family Leisure",
       accountStatus: "ACTIVE",
-      isGuest: false,
+      isGuest: true,
     };
   });
 
@@ -98,42 +106,21 @@ export function ProfileView({
       accessibilityRequirements?: string[];
     }[]
   >(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const localFam = localStorage.getItem("happytraveler_family_members_v1");
-        if (localFam) {
-          const parsed = JSON.parse(localFam);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-        }
-      } catch (e) {}
-    }
-    return [];
+    const activeUserId = getStoredSessionUserId();
+    const cached = readUserScopedCache<any[]>(CACHE_KEYS.FAMILY_MEMBERS, activeUserId);
+    return Array.isArray(cached) ? cached : [];
   });
 
   const [latestTrip, setLatestTrip] = useState<any | null>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const localTrips = localStorage.getItem("happytraveler_trips_v1");
-        if (localTrips) {
-          const parsed = JSON.parse(localTrips);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed[0];
-        }
-      } catch (e) {}
-    }
-    return null;
+    const activeUserId = getStoredSessionUserId();
+    const cached = readUserScopedCache<any[]>(CACHE_KEYS.TRIPS, activeUserId);
+    return Array.isArray(cached) && cached.length > 0 ? cached[0] : null;
   });
 
   const [latestSavedHotel, setLatestSavedHotel] = useState<any | null>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const localSaved = localStorage.getItem("happytraveler_saved_hotels_v1");
-        if (localSaved) {
-          const parsed = JSON.parse(localSaved);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed[0];
-        }
-      } catch (e) {}
-    }
-    return null;
+    const activeUserId = getStoredSessionUserId();
+    const cached = readUserScopedCache<any[]>(CACHE_KEYS.SAVED_HOTELS, activeUserId);
+    return Array.isArray(cached) && cached.length > 0 ? cached[0] : null;
   });
 
   const [isLoading, setIsLoading] = useState(false);
@@ -149,7 +136,8 @@ export function ProfileView({
         const { data: { session } } = await supabase.auth.getSession();
         const user = session?.user;
 
-        if (user && isMounted) {
+        if (user && isValidUserUuid(user.id) && isMounted) {
+          purgeOtherUserCaches(user.id);
           // Parallel background revalidation without blocking UI
           const [profileRes, membersRes, tripsRes, savedRes, familiesRes] = await Promise.allSettled([
             supabase.from("profiles").select("*").eq("id", user.id).single(),
@@ -163,48 +151,69 @@ export function ProfileView({
 
           if (profileRes.status === "fulfilled" && profileRes.value.data) {
             const profile = profileRes.value.data;
-            setUserProfile((prev) => ({
+            const nextProfile = {
               id: user.id,
-              fullName: profile.full_name || prev.fullName || "Traveler",
-              email: user.email || profile.email || prev.email,
-              location: profile.location || prev.location || "Not set",
-              travelStyle: profile.travel_style || prev.travelStyle || "Family Leisure",
+              fullName: profile.full_name || "Traveler",
+              email: user.email || profile.email || "",
+              location: profile.location || "Not set",
+              travelStyle: profile.travel_style || "Family Leisure",
               accountStatus: profile.account_status || "ACTIVE",
               isGuest: false,
-            }));
+            };
+            setUserProfile(nextProfile);
+            writeUserScopedCache(CACHE_KEYS.USER_PROFILE, user.id, nextProfile);
+          } else {
+            setUserProfile({
+              id: user.id,
+              fullName: user.user_metadata?.full_name || "Traveler",
+              email: user.email || "",
+              location: "Not set",
+              travelStyle: "Family Leisure",
+              accountStatus: "ACTIVE",
+              isGuest: false,
+            });
           }
 
-          if (familiesRes.status === "fulfilled" && familiesRes.value?.success && Array.isArray(familiesRes.value.families)) {
+          if (familiesRes.status === "fulfilled" && familiesRes.value?.success && Array.isArray(familiesRes.value.families) && familiesRes.value.families.length > 0) {
             const famList = familiesRes.value.families;
             setFamilies(famList);
-            if (famList.length > 0) {
-              setSelectedFamilyId(famList[0].id);
-              if (famList[0].travelers && famList[0].travelers.length > 0) {
-                setFamilyMembers(famList[0].travelers.map((t: any) => ({
-                  id: t.id,
-                  name: t.displayName || t.name || "Traveler",
-                  relationship: t.relationship || t.category?.toLowerCase() || "member",
-                  category: t.category,
-                  ageBand: t.ageBand,
-                  accommodationRequirements: t.accommodationRequirements || [],
-                  accessibilityRequirements: t.accessibilityRequirements || [],
-                })));
-              }
-            }
-          } else if (membersRes.status === "fulfilled" && membersRes.value.data && membersRes.value.data.length > 0) {
+            setSelectedFamilyId(famList[0].id);
+            const travelers = Array.isArray(famList[0].travelers) ? famList[0].travelers : [];
+            setFamilyMembers(travelers.map((t: any) => ({
+              id: t.id,
+              name: t.displayName || t.name || "Traveler",
+              relationship: t.relationship || t.category?.toLowerCase() || "member",
+              category: t.category,
+              ageBand: t.ageBand,
+              accommodationRequirements: t.accommodationRequirements || [],
+              accessibilityRequirements: t.accessibilityRequirements || [],
+            })));
+          } else if (membersRes.status === "fulfilled" && Array.isArray(membersRes.value.data)) {
             setFamilyMembers(membersRes.value.data);
-            try {
-              localStorage.setItem("happytraveler_family_members_v1", JSON.stringify(membersRes.value.data));
-            } catch (e) {}
+            writeUserScopedCache(CACHE_KEYS.FAMILY_MEMBERS, user.id, membersRes.value.data);
           }
 
-          if (tripsRes.status === "fulfilled" && tripsRes.value.data && tripsRes.value.data.length > 0) {
-            setLatestTrip(tripsRes.value.data[0]);
+          if (tripsRes.status === "fulfilled" && Array.isArray(tripsRes.value.data)) {
+            setLatestTrip(tripsRes.value.data[0] || null);
           }
 
-          if (savedRes.status === "fulfilled" && savedRes.value.data && savedRes.value.data.length > 0) {
-            setLatestSavedHotel(savedRes.value.data[0]);
+          if (savedRes.status === "fulfilled" && Array.isArray(savedRes.value.data)) {
+            setLatestSavedHotel(savedRes.value.data[0] || null);
           }
+        } else if (isMounted) {
+          setFamilies([]);
+          setSelectedFamilyId(null);
+          setFamilyMembers([]);
+          setLatestTrip(null);
+          setLatestSavedHotel(null);
+          setUserProfile({
+            fullName: "Traveler",
+            email: "",
+            location: "Global",
+            travelStyle: "Family Leisure",
+            accountStatus: "ACTIVE",
+            isGuest: true,
+          });
         }
       } catch (err) {
         console.warn("Fast profile revalidation note:", err);

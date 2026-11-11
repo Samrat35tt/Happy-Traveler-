@@ -17,6 +17,7 @@ import { submitUserFeedback, getInMemoryFeedback } from '@/lib/intelligence/feed
 import { checkRateLimit, extractClientIp } from '@/lib/intelligence/abuse-protection';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
+import { getAuthenticatedUser } from '@/lib/auth/server-auth';
 
 const MAX_PAYLOAD_BYTES = 16 * 1024; // 16KB
 const HOTEL_ID_REGEX = /^[a-zA-Z0-9_\-]{2,64}$/;
@@ -192,8 +193,10 @@ export async function POST(req: NextRequest) {
     }
 
     // 7. Submit Feedback with Strict Invariant (isVerifiedEvidence: false)
+    // Derive userId strictly from verified server auth session, never from untrusted client body
+    const { user: authenticatedUser } = await getAuthenticatedUser(req);
     const result = await submitUserFeedback({
-      userId: body.userId || null,
+      userId: authenticatedUser?.id || null,
       hotelId: body.hotelId ? String(body.hotelId).trim() : null,
       hotelName: sanitizedHotelName,
       recommendationRequestId: body.recommendationRequestId ? String(body.recommendationRequestId).slice(0, 100) : null,

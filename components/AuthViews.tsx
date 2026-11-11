@@ -12,6 +12,11 @@ import {
 } from "lucide-react";
 import { HappyTravelerLogo } from "./HappyTravelerIcons";
 import { createClient } from "@/lib/supabase/client";
+import {
+  CACHE_KEYS,
+  purgeAllUserClientCaches,
+  writeUserScopedCache,
+} from "@/lib/auth/client-cache";
 
 export type AuthMode = "login" | "register" | "forgot";
 
@@ -107,17 +112,15 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
         fullName: userName,
       };
 
-      // 2. Persist real authenticated session
+      // 2. Purge any prior user's client caches before persisting new authenticated session
+      purgeAllUserClientCaches();
       localStorage.setItem("happytraveler_session_user", JSON.stringify(sessionPayload));
-      localStorage.setItem(
-        "happytraveler_user_profile_v1",
-        JSON.stringify({
-          fullName: userName,
-          email: data.user.email || email.trim(),
-          location: "Global",
-          travelStyle: "Family Focused",
-        })
-      );
+      writeUserScopedCache(CACHE_KEYS.USER_PROFILE, userId, {
+        fullName: userName,
+        email: data.user.email || email.trim(),
+        location: "Global",
+        travelStyle: "Family Focused",
+      });
 
       showToast(`Welcome back, ${userName}! Redirecting...`);
       setTimeout(() => {
@@ -204,16 +207,14 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
           email: email.trim(),
           fullName: fullName.trim(),
         };
+        purgeAllUserClientCaches();
         localStorage.setItem("happytraveler_session_user", JSON.stringify(sessionPayload));
-        localStorage.setItem(
-          "happytraveler_user_profile_v1",
-          JSON.stringify({
-            fullName: fullName.trim(),
-            email: email.trim(),
-            location: "Global",
-            travelStyle: "Family Focused",
-          })
-        );
+        writeUserScopedCache(CACHE_KEYS.USER_PROFILE, userId, {
+          fullName: fullName.trim(),
+          email: email.trim(),
+          location: "Global",
+          travelStyle: "Family Focused",
+        });
         showToast(`Account created for ${fullName}! Welcome to HappyTraveler.`);
         setTimeout(() => {
           router.push("/");
@@ -231,16 +232,14 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
               email: email.trim(),
               fullName: fullName.trim(),
             };
+            purgeAllUserClientCaches();
             localStorage.setItem("happytraveler_session_user", JSON.stringify(sessionPayload));
-            localStorage.setItem(
-              "happytraveler_user_profile_v1",
-              JSON.stringify({
-                fullName: fullName.trim(),
-                email: email.trim(),
-                location: "Global",
-                travelStyle: "Family Focused",
-              })
-            );
+            writeUserScopedCache(CACHE_KEYS.USER_PROFILE, userId, {
+              fullName: fullName.trim(),
+              email: email.trim(),
+              location: "Global",
+              travelStyle: "Family Focused",
+            });
             showToast(`Account created for ${fullName}! Welcome to HappyTraveler.`);
             setTimeout(() => {
               router.push("/");

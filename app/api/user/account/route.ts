@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabase/server';
+import { getAuthenticatedUser } from '@/lib/auth/server-auth';
 import {
   getUserProfile,
   updateUserProfile,
@@ -14,27 +14,24 @@ import {
  */
 export async function GET(req: NextRequest) {
   try {
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
-    const effectiveUserId = user?.id || req.headers.get('x-user-id');
-    if (!effectiveUserId) {
+    const { user, supabase } = await getAuthenticatedUser(req);
+    if (!user) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized: User is not authenticated.' },
         { status: 401 }
       );
     }
 
-    const profile = await getUserProfile(effectiveUserId, user ? supabase : undefined);
+    const profile = await getUserProfile(user.id, supabase);
 
     if (!profile) {
       // If profile does not exist yet, return minimal record
       return NextResponse.json({
         success: true,
         profile: {
-          id: effectiveUserId,
-          email: user?.email || null,
-          displayName: user?.user_metadata?.name || null,
+          id: user.id,
+          email: user.email || null,
+          displayName: user.user_metadata?.name || null,
           accountStatus: 'ACTIVE',
           preferredLanguage: 'en',
           countryRegion: null,
@@ -57,11 +54,8 @@ export async function GET(req: NextRequest) {
  */
 export async function PATCH(req: NextRequest) {
   try {
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
-    const effectiveUserId = user?.id || req.headers.get('x-user-id');
-    if (!effectiveUserId) {
+    const { user, supabase } = await getAuthenticatedUser(req);
+    if (!user) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized: User is not authenticated.' },
         { status: 401 }
@@ -72,7 +66,7 @@ export async function PATCH(req: NextRequest) {
     const { displayName, avatarUrl, preferredLanguage, countryRegion, timezone } = body;
 
     const updated = await updateUserProfile(
-      effectiveUserId,
+      user.id,
       {
         fullName: displayName,
         avatarUrl,
@@ -80,7 +74,7 @@ export async function PATCH(req: NextRequest) {
         countryOrRegion: countryRegion,
         timezone,
       },
-      user ? supabase : undefined
+      supabase
     );
 
     return NextResponse.json({ success: true, profile: updated });
@@ -95,11 +89,8 @@ export async function PATCH(req: NextRequest) {
  */
 export async function DELETE(req: NextRequest) {
   try {
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
-    const effectiveUserId = user?.id || req.headers.get('x-user-id');
-    if (!effectiveUserId) {
+    const { user, supabase } = await getAuthenticatedUser(req);
+    if (!user) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized: User is not authenticated.' },
         { status: 401 }
@@ -115,9 +106,9 @@ export async function DELETE(req: NextRequest) {
     }
 
     const deletionRequest = await requestAccountDeletion(
-      effectiveUserId,
+      user.id,
       reason,
-      user ? supabase : undefined
+      supabase
     );
 
     return NextResponse.json({

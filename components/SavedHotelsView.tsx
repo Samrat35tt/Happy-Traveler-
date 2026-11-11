@@ -20,6 +20,14 @@ import {
   Sparkles,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import {
+  CACHE_KEYS,
+  getStoredSessionUserId,
+  isValidUserUuid,
+  purgeOtherUserCaches,
+  readUserScopedCache,
+  writeUserScopedCache,
+} from "@/lib/auth/client-cache";
 
 export interface SavedHotelItem extends HotelData {
   notes?: string;
@@ -32,9 +40,6 @@ interface SavedHotelsViewProps {
   onAskAssistant: (hotel: HotelData) => void;
 }
 
-const LOCAL_SAVED_KEY = "happytraveler_saved_hotels_v1";
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
 export function SavedHotelsView({
   onViewDetails,
   onAskAssistant,
@@ -44,37 +49,31 @@ export function SavedHotelsView({
   const [comparedHotels, setComparedHotels] = useState<string[]>([]);
   const [isCompareModalOpen, setIsCompareModalOpen] = useState(false);
   const [savedList, setSavedList] = useState<SavedHotelItem[]>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const local = localStorage.getItem(LOCAL_SAVED_KEY);
-        if (local) {
-          const parsed = JSON.parse(local);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            return parsed;
-          }
-        }
-      } catch (e) {}
-    }
-    return [];
+    const activeUserId = getStoredSessionUserId();
+    const cached = readUserScopedCache<SavedHotelItem[]>(
+      CACHE_KEYS.SAVED_HOTELS,
+      activeUserId
+    );
+    return Array.isArray(cached) ? cached : [];
   });
   const [isLoading, setIsLoading] = useState(false);
 
-  // Background revalidation without blocking initial 0ms render
+  // Background revalidation strictly scoped to authenticated user (never merges local caches)
   useEffect(() => {
     let isMounted = true;
     async function fetchSaved() {
       try {
-        let dbMapped: SavedHotelItem[] = [];
         const { data: { session } } = await supabase.auth.getSession();
         const user = session?.user;
-        if (user && UUID_REGEX.test(user.id) && isMounted) {
+        if (user && isValidUserUuid(user.id) && isMounted) {
+          purgeOtherUserCaches(user.id);
           const { data, error } = await supabase
             .from("saved_hotels")
             .select("*, hotels(*)")
             .eq("user_id", user.id);
 
-          if (!error && data && data.length > 0 && isMounted) {
-            dbMapped = data.map((item: any) => {
+          if (!error && Array.isArray(data) && isMounted) {
+            const dbMapped: SavedHotelItem[] = data.map((item: any) => {
               const h = item.hotels || {};
               return {
                 id: item.hotel_id || h.id || `saved-${item.id}`,
@@ -99,40 +98,11 @@ export function SavedHotelsView({
                 notes: item.notes || "Saved hotel",
               };
             });
+            setSavedList(dbMapped);
+            writeUserScopedCache(CACHE_KEYS.SAVED_HOTELS, user.id, dbMapped);
           }
-        }
-
-        // Read local storage saved hotels (safe JSON parse)
-        let localHotels: SavedHotelItem[] = [];
-        try {
-          const local = localStorage.getItem(LOCAL_SAVED_KEY);
-          if (local) {
-            const parsed = JSON.parse(local);
-            if (Array.isArray(parsed)) {
-              localHotels = parsed;
-            }
-          }
-        } catch (e) {
-          console.warn("Failed to parse local saved hotels:", e);
-        }
-
-        // Multi-source merge and deduplication: Supabase takes precedence, local items merged without overwriting
-        const map = new Map<string, SavedHotelItem>();
-        for (const h of dbMapped) {
-          if (h && h.id) map.set(h.id, h);
-        }
-        for (const h of localHotels) {
-          if (h && h.id && !map.has(h.id)) {
-            map.set(h.id, h);
-          }
-        }
-
-        if (isMounted) {
-          const merged = Array.from(map.values());
-          setSavedList(merged);
-          try {
-            localStorage.setItem(LOCAL_SAVED_KEY, JSON.stringify(merged));
-          } catch (e) {}
+        } else if (isMounted) {
+          setSavedList([]);
         }
       } catch (err) {
         console.warn("Fast saved hotels revalidation note:", err);
@@ -157,9 +127,9 @@ export function SavedHotelsView({
     setSavedList(updated);
     setComparedHotels((prev) => prev.filter((item) => item !== id));
     try {
-      localStorage.setItem(LOCAL_SAVED_KEY, JSON.stringify(updated));
       const { data: { user } } = await supabase.auth.getUser();
-      if (user?.id && UUID_REGEX.test(user.id)) {
+      if (user?.id && isValidUserUuid(user.id)) {
+        writeUserScopedCache(CACHE_KEYS.SAVED_HOTELS, user.id, updated);
         await supabase
           .from("saved_hotels")
           .delete()

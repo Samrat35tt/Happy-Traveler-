@@ -26,6 +26,16 @@ import { SavedHotelsView } from "@/components/SavedHotelsView";
 import { ProductionToast } from "@/components/ProductionToast";
 import { createClient } from "@/lib/supabase/client";
 import {
+  CACHE_KEYS,
+  UUID_REGEX,
+  getStoredSessionUserId,
+  isValidUserUuid,
+  purgeAllUserClientCaches,
+  purgeOtherUserCaches,
+  readUserScopedCache,
+  writeUserScopedCache,
+} from "@/lib/auth/client-cache";
+import {
   Plus,
   HelpCircle,
   Menu,
@@ -203,15 +213,11 @@ function mapApiHotelsToHorizontal(hotels: any[]): HorizontalCardHotel[] {
   });
 }
 
-const CHAT_STORAGE_KEY = "happytraveler_chat_sessions_v1";
-const LOCAL_SAVED_HOTELS_KEY = "happytraveler_saved_hotels_v1";
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function getChatStorageKey(userId?: string): string {
-  if (userId && UUID_REGEX.test(userId)) {
-    return `happytraveler_chat_sessions_${userId}`;
+function getChatStorageKey(userId?: string): string | null {
+  if (isValidUserUuid(userId)) {
+    return `${CACHE_KEYS.CHAT_SESSIONS}_${userId}`;
   }
-  return CHAT_STORAGE_KEY;
+  return null;
 }
 
 function generateUUID(): string {
@@ -251,22 +257,14 @@ export default function HappyTravelerApp() {
   const [isHistoryLoading, setIsHistoryLoading] = useState(false);
   const [historyLoadError, setHistoryLoadError] = useState<string | null>(null);
 
-  // Chat sessions state - lazy initialized to avoid blocking hydration or re-running on re-render
+  // Chat sessions state - lazy initialized strictly scoped to authenticated session UUID
   const [chatSessions, setChatSessions] = useState<ChatSession[]>(() => {
-    if (typeof window === "undefined") return [];
-    try {
-      const storedSession = localStorage.getItem("happytraveler_session_user");
-      const sessionUser = storedSession ? JSON.parse(storedSession) : null;
-      const scopedKey = getChatStorageKey(sessionUser?.id);
-      const stored = localStorage.getItem(scopedKey) || localStorage.getItem(CHAT_STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed)) return parsed;
-      }
-    } catch (e) {
-      console.warn("Failed to read initial chat sessions", e);
-    }
-    return [];
+    const activeUserId = getStoredSessionUserId();
+    const cached = readUserScopedCache<ChatSession[]>(
+      CACHE_KEYS.CHAT_SESSIONS,
+      activeUserId
+    );
+    return Array.isArray(cached) ? cached : [];
   });
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const activeSessionIdRef = useRef<string | null>(null);
@@ -297,35 +295,34 @@ export default function HappyTravelerApp() {
   const [isComparisonModalOpen, setIsComparisonModalOpen] = useState(false);
   const [feedbackHotel, setFeedbackHotel] = useState<HotelData | null>(null);
   const [savedHotels, setSavedHotels] = useState<any[]>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const storedSaved = localStorage.getItem(LOCAL_SAVED_HOTELS_KEY);
-        if (storedSaved) {
-          const parsed = JSON.parse(storedSaved);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-        }
-      } catch (e) {}
-    }
-    return [];
+    const activeUserId = getStoredSessionUserId();
+    const cached = readUserScopedCache<any[]>(
+      CACHE_KEYS.SAVED_HOTELS,
+      activeUserId
+    );
+    return Array.isArray(cached) ? cached : [];
   });
 
-  // Authenticated user state initialized immediately from cache for 0ms render
+  // Authenticated user state initialized strictly from verified user-scoped cache (no shared fallback)
   const [currentUser, setCurrentUser] = useState<{
     id?: string;
     email?: string;
     fullName?: string;
     location?: string;
   } | null>(() => {
-    if (typeof window !== "undefined") {
+    const activeUserId = getStoredSessionUserId();
+    if (activeUserId && typeof window !== "undefined") {
       try {
-        const localProf = localStorage.getItem("happytraveler_user_profile_v1");
+        const parsed = readUserScopedCache<any>(
+          CACHE_KEYS.USER_PROFILE,
+          activeUserId
+        );
         const storedSession = localStorage.getItem("happytraveler_session_user");
-        const parsed = localProf ? JSON.parse(localProf) : null;
         const sessionUser = storedSession ? JSON.parse(storedSession) : null;
-        if (parsed || sessionUser) {
+        if (parsed || sessionUser?.id === activeUserId) {
           return {
-            id: sessionUser?.id || "local-user",
-            email: parsed?.email || sessionUser?.email || "info@salesoxe.com",
+            id: activeUserId,
+            email: parsed?.email || sessionUser?.email || "",
             fullName: parsed?.fullName || sessionUser?.fullName || "Traveler",
             location: parsed?.location || sessionUser?.location || "Not set",
           };
@@ -399,9 +396,7 @@ export default function HappyTravelerApp() {
         });
 
         setChatSessions(restoredSessions);
-        try {
-          localStorage.setItem(getChatStorageKey(targetUserId), JSON.stringify(restoredSessions));
-        } catch (e) {}
+        writeUserScopedCache(CACHE_KEYS.CHAT_SESSIONS, targetUserId, restoredSessions);
 
         // ONLY update active conversation if the user currently has an explicit active session open
         // NEVER auto-select or force-open an old conversation when in clean new chat state (activeSessionId is null)
@@ -436,27 +431,37 @@ export default function HappyTravelerApp() {
       try {
         const { data: { session } } = await supabase.auth.getSession();
         const user = session?.user;
-        if (user && isMounted) {
+        if (user && isValidUserUuid(user.id) && isMounted) {
+          purgeOtherUserCaches(user.id);
           const [profileRes, savedRes] = await Promise.allSettled([
             supabase.from("profiles").select("full_name, email, location").eq("id", user.id).single(),
-            UUID_REGEX.test(user.id)
-              ? supabase.from("saved_hotels").select("*, hotels(*)").eq("user_id", user.id)
-              : Promise.resolve({ data: [] }),
+            supabase.from("saved_hotels").select("*, hotels(*)").eq("user_id", user.id),
           ]);
 
           if (!isMounted) return;
 
           if (profileRes.status === "fulfilled" && profileRes.value.data) {
             const profile = profileRes.value.data;
-            setCurrentUser({
+            const nextUser = {
               id: user.id,
               email: user.email || profile.email || "",
               fullName: profile.full_name || user.user_metadata?.full_name || "Traveler",
               location: profile.location || "Not set",
-            });
+            };
+            setCurrentUser(nextUser);
+            writeUserScopedCache(CACHE_KEYS.USER_PROFILE, user.id, nextUser);
+          } else {
+            const fallbackUser = {
+              id: user.id,
+              email: user.email || "",
+              fullName: user.user_metadata?.full_name || "Traveler",
+              location: "Not set",
+            };
+            setCurrentUser(fallbackUser);
+            writeUserScopedCache(CACHE_KEYS.USER_PROFILE, user.id, fallbackUser);
           }
 
-          if (savedRes.status === "fulfilled" && (savedRes.value as any)?.data?.length > 0) {
+          if (savedRes.status === "fulfilled" && Array.isArray((savedRes.value as any)?.data)) {
             const dbSaved = (savedRes.value as any).data;
             const mapped = dbSaved.map((item: any) => {
               const h = item.hotels || {};
@@ -483,28 +488,19 @@ export default function HappyTravelerApp() {
                 notes: item.notes || "Saved hotel",
               };
             });
-            setSavedHotels((prev) => {
-              const hotelMap = new globalThis.Map<string, HorizontalCardHotel>();
-              for (const h of mapped) {
-                if (h && h.id) hotelMap.set(h.id, h);
-              }
-              for (const h of prev) {
-                if (h && h.id && !hotelMap.has(h.id)) {
-                  hotelMap.set(h.id, h);
-                }
-              }
-              const merged = Array.from(hotelMap.values());
-              try {
-                localStorage.setItem(LOCAL_SAVED_HOTELS_KEY, JSON.stringify(merged));
-              } catch (e) {}
-              return merged;
-            });
+            setSavedHotels(mapped);
+            writeUserScopedCache(CACHE_KEYS.SAVED_HOTELS, user.id, mapped);
+          } else {
+            setSavedHotels([]);
+            writeUserScopedCache(CACHE_KEYS.SAVED_HOTELS, user.id, []);
           }
 
           // Hydrate persistent conversations from Supabase
-          if (UUID_REGEX.test(user.id)) {
-            await reloadChatHistory(user.id);
-          }
+          await reloadChatHistory(user.id);
+        } else if (isMounted) {
+          setCurrentUser(null);
+          setSavedHotels([]);
+          setChatSessions([]);
         }
       } catch (err) {
         console.warn("Background auth revalidation note:", err);
@@ -512,13 +508,32 @@ export default function HappyTravelerApp() {
     }
     loadAuth();
 
-    // Listen to real-time authentication events (e.g. login, token refresh)
+    // Listen to real-time authentication events (login, logout, account switch)
     const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
+      if (event === "SIGNED_OUT" && isMounted) {
+        purgeAllUserClientCaches();
+        setCurrentUser(null);
+        setSavedHotels([]);
+        setChatSessions([]);
+        setMessages([]);
+        setActiveSessionId(null);
+        activeSessionIdRef.current = null;
+        return;
+      }
       if ((event === "SIGNED_IN" || event === "USER_UPDATED") && session?.user && isMounted) {
-        setProfileVersion((v) => v + 1);
-        if (UUID_REGEX.test(session.user.id)) {
+        if (isValidUserUuid(session.user.id)) {
+          purgeOtherUserCaches(session.user.id);
+          localStorage.setItem(
+            "happytraveler_session_user",
+            JSON.stringify({
+              id: session.user.id,
+              email: session.user.email || "",
+              fullName: session.user.user_metadata?.full_name || "Traveler",
+            })
+          );
           reloadChatHistory(session.user.id);
         }
+        setProfileVersion((v) => v + 1);
       }
     });
 
@@ -528,30 +543,31 @@ export default function HappyTravelerApp() {
     };
   }, [profileVersion, reloadChatHistory, supabase]);
 
-  // Re-sync saved hotels whenever active tab changes
+  // Re-sync saved hotels strictly from authenticated user's scoped cache when switching tabs
   useEffect(() => {
-    try {
-      const local = localStorage.getItem(LOCAL_SAVED_HOTELS_KEY);
-      if (local) {
-        const parsed = JSON.parse(local);
-        if (Array.isArray(parsed)) {
-          setSavedHotels(parsed);
-        }
-      }
-    } catch (e) {}
-  }, [currentTab]);
+    if (!isValidUserUuid(currentUser?.id)) {
+      return;
+    }
+    const cached = readUserScopedCache<any[]>(CACHE_KEYS.SAVED_HOTELS, currentUser.id);
+    if (Array.isArray(cached)) {
+      setSavedHotels(cached);
+    }
+  }, [currentTab, currentUser?.id]);
 
-  // Save sessions to localStorage whenever updated
+  // Save sessions to user-scoped localStorage whenever updated
   const persistSessions = (updated: ChatSession[], userId?: string) => {
     setChatSessions(updated);
-    try {
-      localStorage.setItem(getChatStorageKey(userId || currentUser?.id), JSON.stringify(updated));
-    } catch (e) {
-      console.warn("Failed to persist sessions", e);
+    const key = getChatStorageKey(userId || currentUser?.id);
+    if (key) {
+      try {
+        localStorage.setItem(key, JSON.stringify(updated));
+      } catch (e) {
+        console.warn("Failed to persist sessions", e);
+      }
     }
   };
 
-  // Sign out user and purge in-memory session data without deleting persistent database history
+  // Sign out user and purge ALL client caches & in-memory state to prevent cross-user leakage
   const handleSignOut = async () => {
     setIsUserMenuOpen(false);
     try {
@@ -560,28 +576,8 @@ export default function HappyTravelerApp() {
       console.warn("Sign out error", e);
     }
 
-    // 1. Purge active auth tokens and user session cache from localStorage
-    if (typeof window !== "undefined") {
-      try {
-        const keysToRemove: string[] = [];
-        for (let i = 0; i < localStorage.length; i++) {
-          const key = localStorage.key(i);
-          if (
-            key &&
-            (key.startsWith("happytraveler_session_user") ||
-             key.startsWith("happytraveler_user_profile") ||
-             key.startsWith("sb-") ||
-             key.includes("supabase"))
-          ) {
-            keysToRemove.push(key);
-          }
-        }
-        keysToRemove.forEach((k) => localStorage.removeItem(k));
-        sessionStorage.clear();
-      } catch (err) {
-        console.warn("Error clearing storage on logout:", err);
-      }
-    }
+    // 1. Purge all user-scoped & auth caches from localStorage and sessionStorage
+    purgeAllUserClientCaches();
 
     // 2. Clear all in-memory React state to guarantee zero leakage
     setCurrentUser(null);
@@ -655,12 +651,8 @@ export default function HappyTravelerApp() {
     if (isAlreadySaved) {
       const updated = savedHotels.filter((h) => h.id !== hotel.id);
       setSavedHotels(updated);
-      try {
-        localStorage.setItem(LOCAL_SAVED_HOTELS_KEY, JSON.stringify(updated));
-      } catch (e) {
-        console.warn("Local storage unsave error", e);
-      }
-      if (currentUser?.id && UUID_REGEX.test(currentUser.id)) {
+      if (isValidUserUuid(currentUser?.id)) {
+        writeUserScopedCache(CACHE_KEYS.SAVED_HOTELS, currentUser.id, updated);
         try {
           await supabase
             .from("saved_hotels")
@@ -681,12 +673,8 @@ export default function HappyTravelerApp() {
       };
       const updated = [savedItem, ...savedHotels.filter((h) => h.id !== hotel.id)];
       setSavedHotels(updated);
-      try {
-        localStorage.setItem(LOCAL_SAVED_HOTELS_KEY, JSON.stringify(updated));
-      } catch (e) {
-        console.warn("Local storage save error", e);
-      }
-      if (currentUser?.id && UUID_REGEX.test(currentUser.id)) {
+      if (isValidUserUuid(currentUser?.id)) {
+        writeUserScopedCache(CACHE_KEYS.SAVED_HOTELS, currentUser.id, updated);
         try {
           await supabase.from("saved_hotels").upsert(
             {

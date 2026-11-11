@@ -30,6 +30,12 @@ import {
   Bed,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import {
+  CACHE_KEYS,
+  isValidUserUuid,
+  purgeOtherUserCaches,
+  writeUserScopedCache,
+} from "@/lib/auth/client-cache";
 
 interface EditProfileViewProps {
   onBack: () => void;
@@ -164,35 +170,9 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
             .select("*")
             .eq("user_id", user.id);
 
-          if (members && members.length > 0) {
-            setFamilyMembers(members);
-          }
+          setFamilyMembers(Array.isArray(members) ? members : []);
         } else {
-          // Fallback to local profile state only when unauthenticated (!user)
-          const localProf = localStorage.getItem("happytraveler_user_profile_v1");
-          if (localProf) {
-            try {
-              const parsed = JSON.parse(localProf);
-              if (parsed.fullName) setFullName(parsed.fullName);
-              if (parsed.email) setEmail(parsed.email);
-              if (parsed.location) setLocation(parsed.location);
-              if (parsed.travelStyle) {
-                const style = parsed.travelStyle.toLowerCase();
-                if (style.includes("relax")) setSelectedStyle("relaxed");
-                else if (style.includes("flex")) setSelectedStyle("flexible");
-                else setSelectedStyle("family");
-              }
-            } catch (e) {}
-          }
-          const localFams = localStorage.getItem("happytraveler_family_members_v1");
-          if (localFams) {
-            try {
-              const parsedFams = JSON.parse(localFams);
-              if (Array.isArray(parsedFams) && parsedFams.length > 0) {
-                setFamilyMembers(parsedFams);
-              }
-            } catch (e) {}
-          }
+          setFamilyMembers([]);
         }
       } catch (e) {
         console.warn("Failed to load user profile:", e);
@@ -242,9 +222,13 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
 
   const handleRemoveMember = async (id: string) => {
     setFamilyMembers((prev) => prev.filter((m) => m.id !== id));
-    if (userId && !id.startsWith("member-")) {
+    if (userId && isValidUserUuid(userId) && !id.startsWith("member-")) {
       try {
-        await supabase.from("family_members").delete().eq("id", id);
+        await supabase
+          .from("family_members")
+          .delete()
+          .eq("id", id)
+          .eq("user_id", userId);
       } catch (err) {
         console.warn("Failed to delete family member:", err);
       }
@@ -266,22 +250,27 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
     };
 
     try {
-      // 1. Immediately persist locally so changes are instant and permanent across all views
-      localStorage.setItem("happytraveler_user_profile_v1", JSON.stringify(profilePayload));
-      localStorage.setItem("happytraveler_family_members_v1", JSON.stringify(familyMembers));
+      const { data: { user } } = await supabase.auth.getUser();
+      const activeId = user?.id || userId;
+      if (isValidUserUuid(activeId)) {
+        purgeOtherUserCaches(activeId);
+        writeUserScopedCache(CACHE_KEYS.USER_PROFILE, activeId, profilePayload);
+        writeUserScopedCache(CACHE_KEYS.FAMILY_MEMBERS, activeId, familyMembers);
+      }
 
       const storedSession = localStorage.getItem("happytraveler_session_user");
-      if (storedSession) {
+      if (storedSession && isValidUserUuid(activeId)) {
         try {
           const sessionObj = JSON.parse(storedSession);
-          sessionObj.fullName = profilePayload.fullName;
-          sessionObj.email = profilePayload.email;
-          localStorage.setItem("happytraveler_session_user", JSON.stringify(sessionObj));
+          if (sessionObj.id === activeId) {
+            sessionObj.fullName = profilePayload.fullName;
+            sessionObj.email = profilePayload.email;
+            localStorage.setItem("happytraveler_session_user", JSON.stringify(sessionObj));
+          }
         } catch (e) {}
       }
 
       // 2. Sync to Supabase if session is authenticated
-      const { data: { user } } = await supabase.auth.getUser();
       if (user) {
         await supabase
           .from("profiles")
