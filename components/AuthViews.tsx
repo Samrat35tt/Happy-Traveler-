@@ -197,7 +197,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
         console.warn("Profiles table upsert warning:", upsertErr);
       }
 
-      // Check if session established or if confirmation email is required
+      // Check if session established or automatically sign in (email confirmation disabled)
       if (data.session) {
         const sessionPayload = {
           id: userId,
@@ -219,11 +219,42 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
           router.push("/");
         }, 700);
       } else {
-        // Supabase project requires email confirmation
-        showToast("Account created successfully! Please check your email to confirm, then sign in.");
+        // If session was not returned in signUp payload, sign in immediately
+        try {
+          const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+            email: email.trim(),
+            password,
+          });
+          if (!signInErr && signInData?.session) {
+            const sessionPayload = {
+              id: userId,
+              email: email.trim(),
+              fullName: fullName.trim(),
+            };
+            localStorage.setItem("happytraveler_session_user", JSON.stringify(sessionPayload));
+            localStorage.setItem(
+              "happytraveler_user_profile_v1",
+              JSON.stringify({
+                fullName: fullName.trim(),
+                email: email.trim(),
+                location: "Global",
+                travelStyle: "Family Focused",
+              })
+            );
+            showToast(`Account created for ${fullName}! Welcome to HappyTraveler.`);
+            setTimeout(() => {
+              router.push("/");
+            }, 700);
+            return;
+          }
+        } catch (autoLoginErr) {
+          console.warn("Auto-login error:", autoLoginErr);
+        }
+
+        showToast("Account created successfully! Redirecting to sign in...");
         setTimeout(() => {
           setMode("login");
-        }, 2000);
+        }, 1200);
       }
     } catch (err: any) {
       console.error("Registration error:", err);

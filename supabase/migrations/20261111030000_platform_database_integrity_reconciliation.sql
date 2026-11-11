@@ -27,12 +27,12 @@ BEGIN
   VALUES (
     NEW.id,
     NEW.email,
-    pg_catalog.coalesce(NEW.raw_user_meta_data->>'full_name', pg_catalog.split_part(NEW.email, '@', 1)),
+    COALESCE(NEW.raw_user_meta_data->>'full_name', pg_catalog.split_part(NEW.email, '@', 1)),
     'traveler'::text -- Strictly hardcoded: never trust user-supplied role during registration
   )
   ON CONFLICT (id) DO UPDATE SET
     email = EXCLUDED.email,
-    full_name = pg_catalog.coalesce(public.profiles.full_name, EXCLUDED.full_name);
+    full_name = COALESCE(public.profiles.full_name, EXCLUDED.full_name);
   RETURN NEW;
 END;
 $$;
