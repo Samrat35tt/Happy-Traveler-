@@ -11,6 +11,29 @@ import {
   syncUpdatedHotelStatus,
   getActiveHotelsRegistry,
 } from "@/lib/engine/decision-engine";
+import { parseFullCsv } from "@/lib/engine/csv-parser";
+import {
+  findDuplicateInRegistry,
+  evaluateHotelMatch,
+} from "@/lib/hotels/hotel-duplicate-detection";
+import {
+  applyHotelEnrichments,
+  getInMemoryChangeHistory,
+} from "@/lib/hotels/hotel-enrichment";
+import {
+  getAllCustomFieldDefinitions,
+  getActiveCustomFieldDefinitions,
+  saveCustomFieldDefinition,
+  toggleCustomFieldActive,
+} from "@/lib/hotels/custom-fields";
+import {
+  parseImportBuffer,
+  generateImportPreview,
+  executeBatchImport,
+  getInMemoryImportBatches,
+  getInMemoryImportRows,
+  resolveRowReview,
+} from "@/lib/hotels/import-service";
 
 async function checkAdminAuth(req: NextRequest): Promise<boolean> {
   // 1. Check HTTP-Only admin_session cookie issued by server admin auth
@@ -52,7 +75,6 @@ async function checkAdminAuth(req: NextRequest): Promise<boolean> {
   }
 
   // 3. Automated testing and isolated local dev environment fallback
-  // In non-production testing, allow if automated test runner header is provided
   if (process.env.NODE_ENV !== "production") {
     const authHeader = req.headers.get("authorization");
     const testHeader = req.headers.get("x-admin-auth");
@@ -67,8 +89,6 @@ async function checkAdminAuth(req: NextRequest): Promise<boolean> {
 
   return false;
 }
-
-import { parseFullCsv } from "@/lib/engine/csv-parser";
 
 // In-memory fallback for upload batches when database is offline or in local dev
 let inMemoryBatches: any[] = [];
@@ -89,7 +109,65 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
     }
 
-    const noCache = req.headers.get("cache-control")?.includes("no-cache") || req.nextUrl.searchParams.has("t");
+    const searchParams = req.nextUrl.searchParams;
+    const view = searchParams.get("view");
+
+    // ── Granular view: Batch Rows ──
+    if (view === "batch_rows") {
+      const batchId = searchParams.get("batch_id");
+      if (!batchId) {
+        return NextResponse.json({ success: false, error: "batch_id is required" }, { status: 400 });
+      }
+
+      const supabase = createAdminClient();
+      const isPlaceholder = !process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL.includes("placeholder-project");
+      let rows: any[] = [];
+
+      if (!isPlaceholder) {
+        try {
+          const { data, error } = await supabase
+            .from("hotel_import_rows")
+            .select("*")
+            .eq("batch_id", batchId)
+            .order("row_index", { ascending: true });
+          if (!error && data && data.length > 0) {
+            rows = data;
+          }
+        } catch (e) {
+          // fallback to in-memory
+        }
+      }
+
+      if (rows.length === 0) {
+        rows = getInMemoryImportRows(batchId);
+      }
+
+      return NextResponse.json({ success: true, batchId, rows });
+    }
+
+    // ── Granular view: Custom Field Definitions ──
+    if (view === "custom_fields") {
+      const fields = await getAllCustomFieldDefinitions();
+      return NextResponse.json({ success: true, customFields: fields });
+    }
+
+    // ── Granular view: Hotel Change History ──
+    if (view === "hotel_history") {
+      const hotelId = searchParams.get("hotel_id");
+      const supabase = createAdminClient();
+      let history: any[] = [];
+      try {
+        const query = supabase.from("hotel_change_history").select("*").order("created_at", { ascending: false });
+        if (hotelId) query.eq("hotel_id", hotelId);
+        const { data } = await query.limit(100);
+        if (data) history = data;
+      } catch (e) {
+        history = getInMemoryChangeHistory(hotelId || undefined);
+      }
+      return NextResponse.json({ success: true, history });
+    }
+
+    const noCache = req.headers.get("cache-control")?.includes("no-cache") || searchParams.has("t");
     const now = Date.now();
     if (!noCache && cachedAdminPayload && now - lastCacheTime < ADMIN_CACHE_TTL_MS) {
       return NextResponse.json(cachedAdminPayload, {
@@ -108,23 +186,30 @@ export async function GET(req: NextRequest) {
     let uploadBatches: any[] = [];
     let totalQueries = 0;
     let totalSaves = 0;
-
     let recentQueries: any[] = [];
+    let customFields: any[] = [];
 
     if (!isPlaceholder) {
-      const [hotelsRes, profilesRes, batchesRes, chatMsgRes, savedRes, queriesRes] = await Promise.allSettled([
+      const [hotelsRes, profilesRes, batchesRes, legacyBatchesRes, chatMsgRes, savedRes, queriesRes, customFieldsRes] = await Promise.allSettled([
         supabase.from("hotels").select("*").order("created_at", { ascending: false }),
         supabase.from("profiles").select("*").order("created_at", { ascending: false }),
+        supabase.from("hotel_import_batches").select("*").order("created_at", { ascending: false }),
         supabase.from("upload_batches").select("*").order("created_at", { ascending: false }),
         supabase.from("chat_messages").select("*", { count: "exact", head: true }),
         supabase.from("saved_hotels").select("*", { count: "exact", head: true }),
         supabase.from("search_queries").select("*", { count: "exact" }).order("created_at", { ascending: false }).limit(50),
+        supabase.from("hotel_custom_field_definitions").select("*").order("sort_order", { ascending: true }),
       ]);
 
       hotels = hotelsRes.status === "fulfilled" && !hotelsRes.value.error ? hotelsRes.value.data || [] : [];
       users = profilesRes.status === "fulfilled" && !profilesRes.value.error ? profilesRes.value.data || [] : [];
       totalUsers = users.length;
-      uploadBatches = batchesRes.status === "fulfilled" && !batchesRes.value.error ? batchesRes.value.data || [] : [];
+
+      // Combine granular hotel_import_batches and legacy upload_batches
+      const newBatches = batchesRes.status === "fulfilled" && !batchesRes.value.error ? batchesRes.value.data || [] : [];
+      const legacyBatches = legacyBatchesRes.status === "fulfilled" && !legacyBatchesRes.value.error ? legacyBatchesRes.value.data || [] : [];
+      uploadBatches = [...newBatches, ...legacyBatches];
+
       recentQueries = queriesRes.status === "fulfilled" && !queriesRes.value.error ? queriesRes.value.data || [] : [];
       
       const chatCount = chatMsgRes.status === "fulfilled" && !chatMsgRes.value.error ? chatMsgRes.value.count || 0 : 0;
@@ -132,10 +217,19 @@ export async function GET(req: NextRequest) {
       const sumHotelQueries = hotels.reduce((acc, h) => acc + (Number(h.queries_count) || 0), 0);
       totalQueries = Math.max(chatCount, searchCount, sumHotelQueries);
       totalSaves = savedRes.status === "fulfilled" && !savedRes.value.error ? savedRes.value.count || 0 : 0;
+
+      customFields = customFieldsRes.status === "fulfilled" && !customFieldsRes.value.error && customFieldsRes.value.data
+        ? customFieldsRes.value.data
+        : await getAllCustomFieldDefinitions();
     }
 
-    if (uploadBatches.length === 0 && inMemoryBatches.length > 0) {
-      uploadBatches = inMemoryBatches;
+    if (uploadBatches.length === 0) {
+      const inMemBatches = getInMemoryImportBatches();
+      uploadBatches = inMemBatches.length > 0 ? inMemBatches : inMemoryBatches;
+    }
+
+    if (customFields.length === 0) {
+      customFields = await getAllCustomFieldDefinitions();
     }
 
     // If Supabase returned 0 hotels, synchronize from active engine registry
@@ -157,6 +251,7 @@ export async function GET(req: NextRequest) {
         users,
         uploadBatches,
         recentQueries,
+        customFields,
       },
     };
 
@@ -188,305 +283,169 @@ export async function POST(req: NextRequest) {
     const { action } = body;
     invalidateAdminCache();
 
-    if (action === "upload_csv") {
-      const { fileName, csvContent } = body;
-      if (!csvContent || typeof csvContent !== "string") {
-        return NextResponse.json({ success: false, error: "CSV content required" }, { status: 400 });
+    // ── ACTION: Check Duplicate ──
+    if (action === "check_duplicate") {
+      const { hotel } = body;
+      if (!hotel || !hotel.name) {
+        return NextResponse.json({ success: false, error: "Hotel data with name is required" }, { status: 400 });
       }
 
-      const cleanCsv = csvContent.replace(/^\uFEFF/, "");
-      const parsedRows = parseFullCsv(cleanCsv);
-      if (parsedRows.length < 2) {
-        return NextResponse.json({ success: false, error: "CSV file is empty or missing headers" }, { status: 400 });
-      }
-
-      const rawHeaders = parsedRows[0];
-      // Normalize header keys: strip BOM, quotes, spaces, underscores, slashes, dashes
-      const headers = rawHeaders.map((h: string) => h.replace(/^\uFEFF/, "").toLowerCase().replace(/["'\s_\/-]/g, ""));
-      const records = [];
-
-      // Query existing hotel IDs from Supabase to prevent collisions with seeded hotels
-      const existingIdSet = new Set<string>();
+      let existingHotels = getActiveHotelsRegistry();
       if (!isPlaceholder) {
         try {
-          const { data: existingHotels } = await supabase.from("hotels").select("id");
-          if (existingHotels) {
-            existingHotels.forEach((h: any) => existingIdSet.add(String(h.id)));
-          }
-        } catch (e) {
-          // ignore
-        }
+          const { data } = await supabase.from("hotels").select("*");
+          if (data && data.length > 0) existingHotels = data;
+        } catch (e) {}
       }
 
-      for (let i = 1; i < parsedRows.length; i++) {
-        const cols = parsedRows[i];
-        if (cols.length === 0 || !cols[0]) continue;
+      const matchResult = findDuplicateInRegistry(hotel, existingHotels);
+      return NextResponse.json({ success: true, matchResult });
+    }
 
-        // Stop boundary guard: detect if we have reached the metadata guide footer
-        const firstCol = cols[0].trim();
-        if (
-          firstCol.includes("Data Guide") ||
-          firstCol.startsWith("Purpose") ||
-          firstCol.startsWith("Verification rule") ||
-          firstCol.startsWith("Dynamic facts") ||
-          firstCol.startsWith("Happy interpretation") ||
-          firstCol.startsWith("Recommended next") ||
-          firstCol.startsWith("Last verified") ||
-          firstCol.startsWith("Source priority")
-        ) {
-          break; // Stop processing further rows as they are editorial metadata
-        }
-
-        const record: Record<string, any> = {};
-        const rawRecord: Record<string, string> = {};
-        headers.forEach((h: string, idx: number) => {
-          record[h] = cols[idx] !== undefined ? cols[idx] : "";
-        });
-        rawHeaders.forEach((rh: string, idx: number) => {
-          rawRecord[rh] = cols[idx] !== undefined ? cols[idx] : "";
-        });
-
-        const mapping = body.columnMapping || {};
-        const getValue = (sysField: string, fallbacks: string[]): string => {
-          if (mapping[sysField]) {
-            const mappedHeader = mapping[sysField];
-            if (rawRecord[mappedHeader] !== undefined && rawRecord[mappedHeader] !== "") {
-              return rawRecord[mappedHeader];
-            }
-            const norm = mappedHeader.toLowerCase().replace(/["'\s_\/-]/g, "");
-            if (record[norm] !== undefined && record[norm] !== "") {
-              return record[norm];
-            }
-          }
-          for (const fb of fallbacks) {
-            if (record[fb] !== undefined && record[fb] !== "") return record[fb];
-          }
-          return "";
-        };
-
-        const name =
-          getValue("name", ["name", "hotel", "hotelname", "title", "property"]) || cols[0];
-
-        // Flexible and unique ID generation that never collides with seeded hotels
-        let id: string = String(getValue("id", ["id", "hotelid", "code"]) || "").trim();
-        if (!id || existingIdSet.has(id)) {
-          let candidateNum = 2000 + records.length + 1;
-          while (existingIdSet.has(`HT-${candidateNum}`)) {
-            candidateNum++;
-          }
-          id = `HT-${candidateNum}`;
-          existingIdSet.add(id);
-        } else {
-          existingIdSet.add(id);
-        }
-
-        // Intelligent destination detection based on property title or location
-        let destination = getValue("destination", ["destination", "city"]);
-        if (!destination) {
-          const nLower = name.toLowerCase();
-          if (nLower.includes("anaheim")) destination = "Anaheim, CA";
-          else if (nLower.includes("san diego")) destination = "San Diego, CA";
-          else if (nLower.includes("miami")) destination = "Miami, FL";
-          else if (nLower.includes("new york")) destination = "New York, NY";
-          else if (nLower.includes("washington")) destination = "Washington, DC";
-          else if (nLower.includes("chicago")) destination = "Chicago, IL";
-          else if (nLower.includes("denver")) destination = "Denver, CO";
-          else if (nLower.includes("austin")) destination = "Austin, TX";
-          else if (nLower.includes("honolulu")) destination = "Honolulu, HI";
-          else if (nLower.includes("hawaii") || nLower.includes("maui")) destination = "Maui, HI";
-          else destination = "Orlando, FL";
-        } else if (destination.toLowerCase() === "orlando" || destination.toLowerCase().includes("orlando")) {
-          destination = "Orlando, FL";
-        }
-        const location = getValue("location", ["location", "address"]) || destination;
-
-        // Category mapping strictly adheres to DB CHECK (category IN ('Resort', 'Hotel', 'Villa', 'Boutique', 'Apartment'))
-        const rawCategory = getValue("category", ["category", "happytravelercategory", "type"]) || "Resort";
-        let category = "Resort";
-        if (/villa|house|residence/i.test(rawCategory)) category = "Villa";
-        else if (/apartment|condo|flat/i.test(rawCategory)) category = "Apartment";
-        else if (/boutique/i.test(rawCategory)) category = "Boutique";
-        else if (/hotel/i.test(rawCategory) && !/resort/i.test(rawCategory)) category = "Hotel";
-        else category = "Resort";
-
-        // Curated HappyTraveler Family Fields
-        const bestFor = getValue("best_for", ["happysbestfor", "bestfor"]);
-        const roomSetup = getValue("room_setup", ["familycapacityroomsetup", "roomsetup", "capacity"]);
-        const connectingRooms = getValue("connecting_rooms_status", ["connectingrooms", "connectingroomsstatus"]) || "Not yet verified";
-        const kitchen = getValue("kitchen_type", ["kitchen", "kitchentype"]) || "Not yet verified";
-        const laundry = getValue("laundry_type", ["laundry", "laundrytype"]) || "Not yet verified";
-        const kidsClub = getValue("kids_club_age_range", ["kidsclubages", "kidsclub", "kidsclubagerange"]) || "Not yet verified";
-        const teenActivities = getValue("teen_activities", ["teenactivities"]);
-        const babyGear = getValue("baby_gear", ["babygearchildcare", "babygear", "childcare"]);
-        const poolFeatures = getValue("pool_features", ["poolswaterfeatures", "pools", "waterfeatures"]);
-        const accessibility = getValue("accessibility", ["accessibility"]);
-        const shuttleTransportation = getValue("shuttle_transportation", ["themeparktransportation", "transportation", "shuttle"]);
-        const airportTransportation = getValue("airport_transportation", ["airportcarseatinfo", "airport"]);
-        const diningAllergyInfo = getValue("dining_allergy_info", ["diningallergyinfo", "dining"]);
-
-        // Must Confirm Before Booking checklist
-        let mustConfirmChecklist: string[] = [];
-        const rawChecklist = getValue("must_confirm_checklist", ["mustconfirmbeforebooking", "mustconfirm"]);
-        if (rawChecklist) {
-          try {
-            const parsed = JSON.parse(rawChecklist);
-            if (Array.isArray(parsed)) mustConfirmChecklist = parsed;
-          } catch {
-            mustConfirmChecklist = String(rawChecklist).split(/[,;]/).map(s => s.trim()).filter(Boolean);
-          }
-        }
-
-        // Official sources & Last verified (guaranteeing valid Postgres DATE)
-        const officialSourceUrl = getValue("official_source_url", ["primaryofficialsource", "source"]);
-        const additionalSourceUrl = getValue("additional_source_url", ["additionalofficialsource"]);
-        const rawDate = getValue("last_verified_at", ["lastverified", "lastverifiedat"]);
-        let lastVerifiedAt = new Date().toISOString().split("T")[0];
-        if (rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate.trim())) {
-          lastVerifiedAt = rawDate.trim();
-        } else if (rawDate && !isNaN(Date.parse(rawDate)) && !/synthetic|not verified/i.test(rawDate)) {
-          lastVerifiedAt = new Date(rawDate).toISOString().split("T")[0];
-        }
-
-        // Pricing strictly from source record (no invented benchmark values)
-        let startingPrice = parseFloat(getValue("starting_price", ["price", "startingprice", "rate"])) || 0;
-
-        // Rating strictly from source record (never default to 4.7)
-        const rawRating = getValue("rating", ["stars", "review_rating"]);
-        const rating = rawRating ? parseFloat(rawRating) : 0;
-
-        // Infant Care Status derived from baby gear or childcare
-        let infantCareStatus = record["infantcarestatus"] || record["infantcare"] || "";
-        if (!infantCareStatus) {
-          if (/babysit|nanny|nursery|crib|childproof/i.test(babyGear)) {
-            infantCareStatus = "Available on request";
-          } else if (/no|none|not verified/i.test(babyGear)) {
-            infantCareStatus = "Not yet verified";
-          } else {
-            infantCareStatus = "";
-          }
-        }
-
-        // Auto-populate searchable amenities from verified attributes
-        let amenities: string[] = [];
-        const rawAmenities = record["amenities"] || record["features"];
-        if (rawAmenities) {
-          try {
-            const parsed = JSON.parse(rawAmenities);
-            if (Array.isArray(parsed)) amenities = parsed;
-          } catch {
-            amenities = String(rawAmenities).split(";").flatMap(s => s.split(",")).map(s => s.trim()).filter(Boolean);
-          }
-        }
-
-        if (poolFeatures && !/none|no\b|not yet/i.test(poolFeatures)) amenities.push("Pool");
-        if (/waterslide|water slide|lazy river|water park|waterpark|splash pad|action river/i.test(poolFeatures)) amenities.push("Water Park");
-        if (kidsClub && !/none|no supervised|not verified|not yet/i.test(kidsClub)) amenities.push("Kids Club");
-        if (kitchen && !/none|not yet/i.test(kitchen)) amenities.push("Kitchen");
-        if (laundry && !/none|not yet/i.test(laundry)) amenities.push("In-Suite Laundry");
-        if (shuttleTransportation && !/none|not yet/i.test(shuttleTransportation)) amenities.push("Theme Park Shuttle");
-        if (babyGear && /crib|babysit/i.test(babyGear)) amenities.push("Infant Care");
-        if (teenActivities && !/none|not yet/i.test(teenActivities)) amenities.push("Teen Activities");
-        if (accessibility && !/not yet/i.test(accessibility)) amenities.push("Accessible Rooms");
-        if (connectingRooms && !/not yet|none/i.test(connectingRooms)) amenities.push("Connecting Rooms");
-
-        // Deduplicate amenities (never assume default pool or kids club)
-        amenities = Array.from(new Set(amenities));
-
-        // Genuine resort image from CSV record only (never reuse other hotels' photos or default unsplash)
-        let imageUrl = record["imageurl"] || record["image"] || record["photo"] || "";
-
-        records.push({
-          id,
-          name,
-          destination,
-          location,
-          category,
-          rating,
-          starting_price: startingPrice,
-          kids_club_age_range: kidsClub,
-          infant_care_status: infantCareStatus,
-          connecting_rooms_status: connectingRooms,
-          status: "Active",
-          review_count: parseInt(getValue("review_count", ["reviews", "review_count", "reviewcount"]), 10) || 0,
-          queries_count: 0,
-          saves_count: 0,
-          image_url: imageUrl,
-          amenities,
-          best_for: bestFor || undefined,
-          room_setup: roomSetup || undefined,
-          kitchen_type: kitchen || undefined,
-          laundry_type: laundry || undefined,
-          teen_activities: teenActivities || undefined,
-          baby_gear: babyGear || undefined,
-          pool_features: poolFeatures || undefined,
-          accessibility: accessibility || undefined,
-          shuttle_transportation: shuttleTransportation || undefined,
-          airport_transportation: airportTransportation || undefined,
-          dining_allergy_info: diningAllergyInfo || undefined,
-          must_confirm_checklist: mustConfirmChecklist.length > 0 ? mustConfirmChecklist : undefined,
-          official_source_url: officialSourceUrl || undefined,
-          additional_source_url: additionalSourceUrl || undefined,
-          last_verified_at: lastVerifiedAt || undefined,
-        });
+    // ── ACTION: Enrich Hotel ──
+    if (action === "enrich_hotel") {
+      const { hotelId, enrichments, reason } = body;
+      if (!hotelId || !Array.isArray(enrichments)) {
+        return NextResponse.json({ success: false, error: "hotelId and enrichments array are required" }, { status: 400 });
       }
 
-      // 1. Immediately synchronize into the engine's active registry
-      syncUploadedHotels(records);
+      const result = await applyHotelEnrichments({
+        hotelId,
+        enrichments,
+        source: "ADMIN_MANUAL",
+        changeReason: reason || "Manual admin enrichment",
+      });
 
-      // 2. Persist to Supabase in chunks of 25 to guarantee schema compliance
+      invalidateAdminCache();
+      return NextResponse.json({ success: result.success, result });
+    }
+
+    // ── ACTION: Import Preview ──
+    if (action === "import_preview") {
+      const { fileName, fileContent, columnMapping } = body;
+      if (!fileContent || !fileName) {
+        return NextResponse.json({ success: false, error: "fileName and fileContent required" }, { status: 400 });
+      }
+
+      let existingHotels = getActiveHotelsRegistry();
       if (!isPlaceholder) {
         try {
-          for (let i = 0; i < records.length; i += 25) {
-            const chunk = records.slice(i, i + 25);
-            const { error: upsertErr } = await supabase.from("hotels").upsert(chunk);
-            if (upsertErr) {
-              console.error("[Supabase hotels upsert chunk error]:", upsertErr.message);
-              throw upsertErr;
-            }
-          }
-
-          await supabase.from("upload_batches").insert({
-            file_name: fileName || "hotels_import.csv",
-            file_type: body.category || "Hotels",
-            records_count: records.length,
-            success_count: records.length,
-            error_count: 0,
-            status: "Completed",
-          });
-        } catch (dbErr: any) {
-          console.error("[Supabase upload error]:", dbErr);
-          return NextResponse.json({
-            success: false,
-            error: `Failed to insert hotels into database: ${dbErr.message || String(dbErr)}`,
-          }, { status: 500 });
-        }
+          const { data } = await supabase.from("hotels").select("*");
+          if (data && data.length > 0) existingHotels = data;
+        } catch (e) {}
       }
 
-      // Record in-memory batch for instant response reflection
-      inMemoryBatches.unshift({
-        id: `batch-${Date.now()}`,
-        file_name: fileName || "hotels_import.csv",
-        file_type: body.category || "Hotels",
-        records_count: records.length,
-        success_count: records.length,
-        error_count: 0,
-        status: "Completed",
-        created_at: new Date().toISOString(),
+      const { headers, rows } = parseImportBuffer(fileContent, fileName);
+      const preview = await generateImportPreview(fileName, headers, rows, columnMapping || {}, existingHotels);
+
+      return NextResponse.json({
+        success: true,
+        preview,
+        headers,
+        totalRows: rows.length,
+      });
+    }
+
+    // ── ACTION: Upload CSV or Excel (Smart Import with Duplicate Detection) ──
+    if (action === "upload_csv" || action === "upload_import") {
+      const { fileName, csvContent, fileContent, columnMapping } = body;
+      const rawContent = fileContent || csvContent;
+      if (!rawContent || typeof rawContent !== "string") {
+        return NextResponse.json({ success: false, error: "File content required" }, { status: 400 });
+      }
+
+      const importResult = await executeBatchImport({
+        fileName: fileName || "hotels_import.csv",
+        fileBuffer: rawContent,
+        columnMapping: columnMapping || {},
+        uploadSource: "ADMIN_PORTAL",
       });
 
       invalidateAdminCache();
 
       return NextResponse.json({
         success: true,
-        message: `Successfully processed and synchronized ${records.length} hotel records with the AI Decision Engine.`,
-        count: records.length,
+        batch: importResult.batch,
+        message: `Import processed: ${importResult.batch.createdHotelsCount} created, ${importResult.batch.updatedHotelsCount} updated, ${importResult.batch.duplicateSkippedCount} duplicates skipped, ${importResult.batch.needsReviewCount} flagged for review.`,
+        count: importResult.batch.createdHotelsCount + importResult.batch.updatedHotelsCount,
       });
     }
 
+    // ── ACTION: Resolve Row Review ──
+    if (action === "resolve_review") {
+      const { batchId, rowIndex, decision } = body;
+      if (!batchId || rowIndex === undefined || !decision) {
+        return NextResponse.json({ success: false, error: "batchId, rowIndex, and decision are required" }, { status: 400 });
+      }
+
+      const res = await resolveRowReview({
+        batchId,
+        rowIndex,
+        decision,
+      });
+
+      invalidateAdminCache();
+      return NextResponse.json(res);
+    }
+
+    // ── ACTION: Save Custom Field Definition ──
+    if (action === "save_custom_field") {
+      const { field } = body;
+      if (!field || !field.displayName || !field.fieldType) {
+        return NextResponse.json({ success: false, error: "displayName and fieldType are required" }, { status: 400 });
+      }
+
+      const res = await saveCustomFieldDefinition(field);
+      invalidateAdminCache();
+      return NextResponse.json(res);
+    }
+
+    // ── ACTION: Toggle Custom Field Active Status ──
+    if (action === "toggle_custom_field") {
+      const { id } = body;
+      if (!id) {
+        return NextResponse.json({ success: false, error: "Custom field ID is required" }, { status: 400 });
+      }
+
+      const newState = await toggleCustomFieldActive(id);
+      invalidateAdminCache();
+      return NextResponse.json({ success: true, isActive: newState });
+    }
+
+    // ── ACTION: Add Hotel (Enhanced with Duplicate Detection) ──
     if (action === "add_hotel") {
-      const { hotel } = body;
+      const { hotel, force } = body;
       if (!hotel || !hotel.name) {
         return NextResponse.json({ success: false, error: "Hotel name is required" }, { status: 400 });
+      }
+
+      let existingHotels = getActiveHotelsRegistry();
+      if (!isPlaceholder) {
+        try {
+          const { data } = await supabase.from("hotels").select("*");
+          if (data && data.length > 0) existingHotels = data;
+        } catch (e) {}
+      }
+
+      // Run duplicate detection check before insertion unless explicitly forced
+      const matchResult = findDuplicateInRegistry(hotel, existingHotels);
+
+      if (!force && matchResult.outcome === "MATCHED_EXISTING_HOTEL") {
+        return NextResponse.json({
+          success: false,
+          duplicateDetected: true,
+          matchResult,
+          message: `Exact duplicate detected: "${matchResult.matchedHotelName}". Choose to enrich existing record or force create.`,
+        }, { status: 409 });
+      }
+
+      if (!force && matchResult.outcome === "POSSIBLE_DUPLICATE") {
+        return NextResponse.json({
+          success: false,
+          possibleDuplicateDetected: true,
+          matchResult,
+          message: `Possible duplicate detected: "${matchResult.matchedHotelName}" (${matchResult.confidenceScore}% confidence). Confirm before proceeding.`,
+        }, { status: 409 });
       }
 
       const rawPrice = hotel.startingPrice ?? hotel.starting_price;
@@ -511,6 +470,12 @@ export async function POST(req: NextRequest) {
         saves_count: 0,
         image_url: hotel.imageUrl || hotel.image_url || "",
         amenities: Array.isArray(hotel.amenities) ? hotel.amenities : [],
+        phone: hotel.phone || null,
+        website: hotel.website || null,
+        google_place_id: hotel.googlePlaceId || hotel.google_place_id || null,
+        latitude: hotel.latitude || null,
+        longitude: hotel.longitude || null,
+        custom_fields: hotel.customFields || hotel.custom_fields || {},
       };
 
       // 1. Immediately synchronize to AI Decision Engine
@@ -535,6 +500,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // ── ACTION: Update Hotel ──
     if (action === "update_hotel") {
       const { hotel } = body;
       if (!hotel || !hotel.id) {
@@ -567,6 +533,14 @@ export async function POST(req: NextRequest) {
       if (hotel.pool_features !== undefined) updatePayload.pool_features = hotel.pool_features;
       if (hotel.shuttle_transportation !== undefined) updatePayload.shuttle_transportation = hotel.shuttle_transportation;
       if (hotel.official_source_url !== undefined) updatePayload.official_source_url = hotel.official_source_url;
+      if (hotel.phone !== undefined) updatePayload.phone = hotel.phone;
+      if (hotel.website !== undefined) updatePayload.website = hotel.website;
+      if (hotel.google_place_id !== undefined || hotel.googlePlaceId !== undefined) {
+        updatePayload.google_place_id = hotel.google_place_id ?? hotel.googlePlaceId;
+      }
+      if (hotel.custom_fields !== undefined || hotel.customFields !== undefined) {
+        updatePayload.custom_fields = hotel.custom_fields ?? hotel.customFields;
+      }
 
       // 1. Sync updated hotel with Decision Engine
       syncAddedHotel({ id: hotel.id, ...updatePayload });
@@ -590,6 +564,7 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    // ── ACTION: Delete Hotel ──
     if (action === "delete_hotel") {
       const { id } = body;
       syncDeletedHotel(id);
@@ -607,6 +582,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, deletedId: id });
     }
 
+    // ── ACTION: Toggle Status ──
     if (action === "toggle_status") {
       const { id, currentStatus } = body;
       const newStatus = currentStatus === "Active" ? "Inactive" : "Active";

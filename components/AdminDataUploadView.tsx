@@ -20,8 +20,20 @@ import {
   ArrowRight,
   Check,
   HelpCircle,
+  Search,
+  Filter,
+  CheckSquare,
+  AlertCircle,
+  Sliders,
+  ChevronDown,
+  Layers,
+  ArrowUpRight,
+  UserCheck,
 } from "lucide-react";
+import * as XLSX from "xlsx";
 import { parseFullCsv } from "@/lib/engine/csv-parser";
+import { AdminCustomFieldsManager } from "./AdminCustomFieldsManager";
+import { CustomFieldDefinition } from "@/lib/hotels/types";
 
 interface AdminDataUploadViewProps {
   onShowToast: (msg: string) => void;
@@ -31,75 +43,95 @@ interface UploadBatch {
   id: string;
   file_name: string;
   file_type?: string;
+  total_rows?: number;
+  processed_rows?: number;
+  created_hotels_count?: number;
+  updated_hotels_count?: number;
+  duplicate_skipped_count?: number;
+  needs_review_count?: number;
+  failed_count?: number;
   records_count?: number;
   success_count?: number;
   error_count?: number;
   status: string;
   created_at: string;
+  column_mapping?: Record<string, string>;
 }
 
-interface ColumnPreview {
-  rawHeader: string;
-  sampleValue: string;
-  mappedField: string;
+interface BatchRowResult {
+  id?: string;
+  batch_id: string;
+  row_index: number;
+  hotel_name: string;
+  destination: string;
+  status: "CREATED" | "UPDATED" | "DUPLICATE_SKIPPED" | "NEEDS_REVIEW" | "FAILED";
+  matched_hotel_id?: string;
+  match_confidence?: string;
+  match_score?: number;
+  match_reasons?: string[];
+  conflicting_fields?: any[];
+  enrichment_fields?: any[];
+  error_message?: string;
+  review_decision?: string;
 }
 
 interface PendingFileImport {
   file: File;
   name: string;
-  csvText: string;
+  rawContent: string;
   rawHeaders: string[];
   sampleRow: string[];
   totalRows: number;
+  parsedMatrix: string[][];
 }
 
-export const PLATFORM_FIELDS = [
+const CORE_PLATFORM_FIELDS = [
   { key: "name", label: "Hotel Name * (Primary Identifier)", required: true },
   { key: "category", label: "Category (Resort, Villa, Hotel, Boutique)" },
   { key: "destination", label: "Destination (City, State)" },
   { key: "location", label: "Address / Property Location" },
-  { key: "best_for", label: "Happy's Best For (Target Family Audience)" },
+  { key: "starting_price", label: "Nightly Starting Rate / Price ($)" },
+  { key: "rating", label: "Rating (1.0 to 5.0)" },
+  { key: "phone", label: "Direct Hotel Phone Number" },
+  { key: "website", label: "Official Website / Source URL" },
+  { key: "google_place_id", label: "Google Place ID (Exact Match)" },
+  { key: "latitude", label: "Geographic Latitude" },
+  { key: "longitude", label: "Geographic Longitude" },
   { key: "room_setup", label: "Family Capacity / Room Setup (Bedding & Sleeps)" },
   { key: "connecting_rooms_status", label: "Connecting Rooms Policy (Guaranteed / Request)" },
   { key: "kitchen_type", label: "Kitchen Amenities (Full / Kitchenette / None)" },
   { key: "laundry_type", label: "Laundry Facilities (In-Unit / Shared / None)" },
   { key: "kids_club_age_range", label: "Kids Club & Age Eligibility (e.g. 4–12)" },
-  { key: "teen_activities", label: "Teen Activities (Arcades, Slides, Sports)" },
-  { key: "baby_gear", label: "Baby Gear & Childcare (Cribs, High Chairs, Nanny)" },
+  { key: "infant_care_status", label: "Infant Care / Babysitting Status" },
   { key: "pool_features", label: "Pools & Water Features (Lazy River, Waterpark)" },
-  { key: "accessibility", label: "ADA & Accessibility (Roll-in, Hoists)" },
   { key: "shuttle_transportation", label: "Theme Park Shuttle / Transit" },
-  { key: "airport_transportation", label: "Airport & Car Seat Transit" },
-  { key: "dining_allergy_info", label: "Dining & Allergy Accommodations" },
-  { key: "must_confirm_checklist", label: "Must Confirm Before Booking Checklist" },
-  { key: "official_source_url", label: "Primary Official Source URL" },
-  { key: "additional_source_url", label: "Additional Source URL" },
-  { key: "last_verified_at", label: "Last Verified Date" },
-  { key: "starting_price", label: "Nightly Starting Rate / Price" },
-  { key: "rating", label: "Rating (1.0 to 5.0)" },
 ];
 
-function autoMatchHeader(header: string): string {
+function autoMatchHeader(header: string, customKeys: string[] = []): string {
   const h = header.toLowerCase().replace(/["'\s_\/-]/g, "");
+
+  // Check custom fields first
+  for (const ck of customKeys) {
+    if (h === ck.toLowerCase().replace(/["'\s_\/-]/g, "")) {
+      return `cf_${ck}`;
+    }
+  }
+
   if (/hotel|property|title|resortname|name/i.test(h)) return "name";
   if (/happytravelercategory|category|type/i.test(h)) return "category";
-  if (/happysbestfor|bestfor|audience/i.test(h)) return "best_for";
   if (/familycapacity|roomsetup|capacity|bedrooms/i.test(h)) return "room_setup";
   if (/connectingrooms|connecting/i.test(h)) return "connecting_rooms_status";
   if (/kitchen|cooking/i.test(h)) return "kitchen_type";
   if (/laundry|washer|dryer/i.test(h)) return "laundry_type";
   if (/kidsclub|childrenclub|ages/i.test(h)) return "kids_club_age_range";
-  if (/teenactivities|teen|arcade/i.test(h)) return "teen_activities";
-  if (/babygear|childcare|infant|babysit|crib/i.test(h)) return "baby_gear";
+  if (/infant|babygear|childcare/i.test(h)) return "infant_care_status";
   if (/pools|waterfeatures|pool|waterpark|splash/i.test(h)) return "pool_features";
-  if (/accessibility|ada|wheelchair/i.test(h)) return "accessibility";
   if (/themeparktransportation|shuttle|skyliner|transportation|transit/i.test(h)) return "shuttle_transportation";
-  if (/airport|carseat|transfer/i.test(h)) return "airport_transportation";
-  if (/dining|allergy|allergies|food/i.test(h)) return "dining_allergy_info";
-  if (/mustconfirm|checklist|verification/i.test(h)) return "must_confirm_checklist";
-  if (/primaryofficialsource|officialsource|sourceurl|website|url/i.test(h)) return "official_source_url";
-  if (/additional|secondary/i.test(h)) return "additional_source_url";
-  if (/lastverified|verifieddate|date/i.test(h)) return "last_verified_at";
+  if (/primaryofficialsource|officialsource|sourceurl|website|url/i.test(h)) return "website";
+  if (/googleplaceid|placeid/i.test(h)) return "google_place_id";
+  if (/latitude|lat/i.test(h)) return "latitude";
+  if (/longitude|lon|lng/i.test(h)) return "longitude";
+  if (/phone|telephone|contact/i.test(h)) return "phone";
   if (/price|rate|nightly/i.test(h)) return "starting_price";
   if (/rating|stars|score/i.test(h)) return "rating";
   if (/destination|city|state/i.test(h)) return "destination";
@@ -109,56 +141,34 @@ function autoMatchHeader(header: string): string {
 
 export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
   const [activeCategory] = useState<"Hotels">("Hotels");
-
   const [isProcessing, setIsProcessing] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [uploadBatches, setUploadBatches] = useState<UploadBatch[]>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const cached = sessionStorage.getItem("happytraveler_admin_upload_cache");
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed.batches)) return parsed.batches;
-        }
-      } catch (e) {}
-    }
-    return [];
-  });
-  const [totalHotelsCount, setTotalHotelsCount] = useState<number>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const cached = sessionStorage.getItem("happytraveler_admin_upload_cache");
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (typeof parsed.totalHotels === "number") return parsed.totalHotels;
-        }
-      } catch (e) {}
-    }
-    return 0;
-  });
-  const [isLoading, setIsLoading] = useState(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const cached = sessionStorage.getItem("happytraveler_admin_upload_cache");
-        if (cached) return false;
-      } catch (e) {}
-    }
-    return true;
-  });
+  const [uploadBatches, setUploadBatches] = useState<UploadBatch[]>([]);
+  const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
 
   // Batch Details Inspection Modal
   const [selectedBatch, setSelectedBatch] = useState<UploadBatch | null>(null);
+  const [batchRows, setBatchRows] = useState<BatchRowResult[]>([]);
+  const [batchRowsLoading, setBatchRowsLoading] = useState(false);
+  const [rowStatusFilter, setRowStatusFilter] = useState<string>("ALL");
+  const [rowSearchTerm, setRowSearchTerm] = useState("");
 
-  // Interactive Column Mapping Modal State
+  // Interactive Column Mapping & Preview State
   const [pendingFile, setPendingFile] = useState<PendingFileImport | null>(null);
-  const [columnMappings, setColumnMappings] = useState<Record<string, string>>({}); // sysField -> rawHeader
+  const [columnMappings, setColumnMappings] = useState<Record<string, string>>({});
   const [isMappingModalOpen, setIsMappingModalOpen] = useState(false);
+  const [importPreview, setImportPreview] = useState<any | null>(null);
+  const [isPreviewLoading, setIsPreviewLoading] = useState(false);
 
-  // Fetch real data from Supabase via /api/admin/data
+  // Custom Fields Manager Modal
+  const [isCustomFieldsModalOpen, setIsCustomFieldsModalOpen] = useState(false);
+
+  // Fetch live admin data
   const fetchLiveAdminData = useCallback(async () => {
     try {
       setIsLoading(true);
-      const res = await fetch("/api/admin/data", {
+      const res = await fetch("/api/admin/data?t=" + Date.now(), {
         headers: {
           "x-admin-auth": "authenticated_super_admin",
           Authorization: "Bearer authenticated_super_admin",
@@ -167,13 +177,11 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
       if (res.ok) {
         const json = await res.json();
         if (json.success && json.data) {
-          const total = json.data.totalHotels || 0;
           const batches = Array.isArray(json.data.uploadBatches) ? json.data.uploadBatches : [];
-          setTotalHotelsCount(total);
           setUploadBatches(batches);
-          try {
-            sessionStorage.setItem("happytraveler_admin_upload_cache", JSON.stringify({ totalHotels: total, batches }));
-          } catch (e) {}
+          if (Array.isArray(json.data.customFields)) {
+            setCustomFields(json.data.customFields);
+          }
         }
       }
     } catch (err) {
@@ -187,77 +195,114 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
     fetchLiveAdminData();
   }, [fetchLiveAdminData]);
 
-  // Derived real KPI statistics (Zero demo numbers)
+  // Derived KPI statistics
   const totalBatches = uploadBatches.length;
-  const successfullyAdded =
-    uploadBatches.reduce((acc, b) => acc + (Number(b.success_count) || 0), 0) || totalHotelsCount;
-  const updatedCount = uploadBatches.reduce(
-    (acc, b) => acc + (b.status === "Updated" ? Number(b.records_count) || 0 : 0),
-    0
-  );
-  const failedCount = uploadBatches.reduce(
-    (acc, b) =>
-      acc + (Number(b.error_count) || (b.status === "Failed" ? Number(b.records_count) || 0 : 0)),
-    0
-  );
+  const createdCount = uploadBatches.reduce((acc, b) => acc + (b.created_hotels_count ?? b.success_count ?? 0), 0);
+  const updatedCount = uploadBatches.reduce((acc, b) => acc + (b.updated_hotels_count ?? 0), 0);
+  const skippedCount = uploadBatches.reduce((acc, b) => acc + (b.duplicate_skipped_count ?? 0), 0);
+  const needsReviewCount = uploadBatches.reduce((acc, b) => acc + (b.needs_review_count ?? 0), 0);
+  const failedCount = uploadBatches.reduce((acc, b) => acc + (b.failed_count ?? b.error_count ?? 0), 0);
 
-  // Handle file inspection for mapping workflow
-  const inspectCsvForMapping = (file: File) => {
-    if (!file.name.toLowerCase().endsWith(".csv")) {
-      onShowToast("Please select a valid .csv file.");
+  // File parsing for mapping
+  const inspectFileForMapping = async (file: File) => {
+    const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+    if (ext !== ".csv" && ext !== ".xlsx" && ext !== ".xls") {
+      onShowToast("Please upload a valid .csv, .xlsx, or .xls file.");
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      try {
-        const csvText = e.target?.result as string;
-        const parsed = parseFullCsv(csvText);
+    try {
+      let rawHeaders: string[] = [];
+      let parsedMatrix: string[][] = [];
+      let rawContent = "";
 
-        if (parsed.length < 2) {
+      if (ext === ".csv") {
+        const text = await file.text();
+        rawContent = text;
+        parsedMatrix = parseFullCsv(text.replace(/^\uFEFF/, ""));
+        if (parsedMatrix.length < 2) {
           onShowToast("CSV file is empty or missing headers.");
           return;
         }
-
-        const rawHeaders = parsed[0];
-        const sampleRow = parsed[1] || [];
-        const totalRows = parsed.slice(1).filter(
-          (r) =>
-            r.length > 0 &&
-            r[0].trim() !== "" &&
-            !r[0].includes("Data Guide") &&
-            !r[0].startsWith("Purpose")
-        ).length;
-
-        // Auto-match headers to platform fields
-        const initialMapping: Record<string, string> = {};
-        rawHeaders.forEach((rawH) => {
-          const sysField = autoMatchHeader(rawH);
-          if (sysField) {
-            initialMapping[sysField] = rawH;
-          }
-        });
-
-        setColumnMappings(initialMapping);
-        setPendingFile({
-          file,
-          name: file.name,
-          csvText,
-          rawHeaders,
-          sampleRow,
-          totalRows,
-        });
-        setIsMappingModalOpen(true);
-      } catch (err: any) {
-        onShowToast(err.message || "Failed to read CSV file.");
+        rawHeaders = parsedMatrix[0];
+      } else {
+        const buffer = await file.arrayBuffer();
+        const workbook = XLSX.read(buffer, { type: "array" });
+        const sheet = workbook.Sheets[workbook.SheetNames[0]];
+        const sheetData: string[][] = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: "" });
+        if (sheetData.length < 2) {
+          onShowToast("Excel sheet is empty or missing headers.");
+          return;
+        }
+        rawHeaders = sheetData[0].map(h => String(h || "").trim());
+        parsedMatrix = sheetData;
+        // Convert sheet to csv string for backend transmission
+        rawContent = XLSX.utils.sheet_to_csv(sheet);
       }
-    };
 
-    reader.onerror = () => onShowToast("Failed to read CSV file.");
-    reader.readAsText(file);
+      const sampleRow = parsedMatrix[1] || [];
+      const totalRows = parsedMatrix.slice(1).filter(
+        r => r.length > 0 && r[0] && !r[0].includes("Data Guide") && !r[0].startsWith("Purpose")
+      ).length;
+
+      // Auto-match headers to platform fields and active custom fields
+      const activeCustomKeys = customFields.filter(f => f.isActive).map(f => f.key);
+      const initialMapping: Record<string, string> = {};
+
+      rawHeaders.forEach(rawH => {
+        const sysField = autoMatchHeader(rawH, activeCustomKeys);
+        if (sysField) {
+          initialMapping[sysField] = rawH;
+        }
+      });
+
+      setColumnMappings(initialMapping);
+      setPendingFile({
+        file,
+        name: file.name,
+        rawContent,
+        rawHeaders,
+        sampleRow,
+        totalRows,
+        parsedMatrix,
+      });
+
+      // Fetch pre-import duplicate preview
+      fetchImportPreview(file.name, rawContent, initialMapping);
+      setIsMappingModalOpen(true);
+    } catch (err: any) {
+      onShowToast(err.message || "Failed to inspect file.");
+    }
   };
 
-  // Execute confirmed import with user-approved mappings
+  const fetchImportPreview = async (fileName: string, fileContent: string, mapping: Record<string, string>) => {
+    try {
+      setIsPreviewLoading(true);
+      const res = await fetch("/api/admin/data", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-auth": "authenticated_super_admin",
+          Authorization: "Bearer authenticated_super_admin",
+        },
+        body: JSON.stringify({
+          action: "import_preview",
+          fileName,
+          fileContent,
+          columnMapping: mapping,
+        }),
+      });
+      const json = await res.json();
+      if (json.success && json.preview) {
+        setImportPreview(json.preview);
+      }
+    } catch (e) {
+      console.warn("Preview warning:", e);
+    } finally {
+      setIsPreviewLoading(false);
+    }
+  };
+
   const executeConfirmedImport = async () => {
     if (!pendingFile) return;
 
@@ -271,10 +316,9 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
           Authorization: "Bearer authenticated_super_admin",
         },
         body: JSON.stringify({
-          action: "upload_csv",
+          action: "upload_import",
           fileName: pendingFile.name,
-          category: activeCategory,
-          csvContent: pendingFile.csvText,
+          fileContent: pendingFile.rawContent,
           columnMapping: columnMappings,
         }),
       });
@@ -287,149 +331,238 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
           sessionStorage.removeItem("happytraveler_admin_hotels_cache");
           window.dispatchEvent(new CustomEvent("happytraveler:refresh_hotels"));
         } catch (e) {}
-        onShowToast(
-          `File ${pendingFile.name} imported! (${json.count || 0} hotels synchronized with Supabase & RAG engine)`
-        );
+        onShowToast(json.message || `File ${pendingFile.name} processed successfully!`);
         setIsMappingModalOpen(false);
         setPendingFile(null);
+        setImportPreview(null);
         await fetchLiveAdminData();
       } else {
-        onShowToast(json.error || "Failed to process CSV file.");
+        onShowToast(json.error || "Failed to process import.");
       }
     } catch (err: any) {
       setIsProcessing(false);
-      onShowToast(err.message || "Network error while uploading CSV.");
+      onShowToast(err.message || "Network error while uploading file.");
     }
   };
 
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files[0]) {
-      inspectCsvForMapping(e.target.files[0]);
-      e.target.value = "";
+  // Inspect batch rows for granular review
+  const openBatchDetails = async (batch: UploadBatch) => {
+    setSelectedBatch(batch);
+    setRowStatusFilter("ALL");
+    setRowSearchTerm("");
+    setBatchRowsLoading(true);
+    try {
+      const res = await fetch(`/api/admin/data?view=batch_rows&batch_id=${batch.id}`, {
+        headers: {
+          "x-admin-auth": "authenticated_super_admin",
+          Authorization: "Bearer authenticated_super_admin",
+        },
+      });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && Array.isArray(json.rows)) {
+          setBatchRows(json.rows);
+        }
+      }
+    } catch (e) {
+      console.error("[openBatchDetails error]:", e);
+    } finally {
+      setBatchRowsLoading(false);
     }
   };
 
-  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setIsDragging(false);
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      inspectCsvForMapping(e.dataTransfer.files[0]);
+  const handleResolveReview = async (rowIndex: number, decision: "APPROVED_NEW" | "APPROVED_MERGE" | "REJECTED") => {
+    if (!selectedBatch) return;
+    try {
+      const res = await fetch("/api/admin/data", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-auth": "authenticated_super_admin",
+          Authorization: "Bearer authenticated_super_admin",
+        },
+        body: JSON.stringify({
+          action: "resolve_review",
+          batchId: selectedBatch.id,
+          rowIndex,
+          decision,
+        }),
+      });
+      const json = await res.json();
+      if (json.success) {
+        setBatchRows(prev =>
+          prev.map(r =>
+            r.row_index === rowIndex
+              ? {
+                  ...r,
+                  status: decision === "APPROVED_NEW" ? "CREATED" : decision === "APPROVED_MERGE" ? "UPDATED" : "DUPLICATE_SKIPPED",
+                  review_decision: decision,
+                }
+              : r
+          )
+        );
+        onShowToast(`Review resolved: ${decision}`);
+        fetchLiveAdminData();
+      } else {
+        onShowToast(json.error || "Failed to resolve review.");
+      }
+    } catch (e: any) {
+      onShowToast(e.message || "Error resolving review.");
     }
   };
 
-  // Filter batches by category if selected
-  const filteredBatches = uploadBatches.filter((b) => {
-    if (activeCategory === "Hotels") {
-      return !b.file_type || b.file_type === "Hotels" || b.file_type === "CSV";
+  const exportErrorReportCsv = () => {
+    if (!selectedBatch || batchRows.length === 0) return;
+    const header = "Row Index,Hotel Name,Destination,Status,Match Score,Error / Conflict Message\n";
+    const body = batchRows
+      .map(
+        r =>
+          `${r.row_index},"${(r.hotel_name || "").replace(/"/g, '""')}","${(r.destination || "").replace(/"/g, '""')}",${r.status},${r.match_score || 0},"${(r.error_message || r.match_reasons?.join("; ") || "").replace(/"/g, '""')}"`
+      )
+      .join("\n");
+    const blob = new Blob([header + body], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `import_report_${selectedBatch.id}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Combine core platform fields with active custom fields for mapping
+  const allMappableFields = [
+    ...CORE_PLATFORM_FIELDS,
+    ...customFields
+      .filter(f => f.isActive)
+      .map(f => ({
+        key: `cf_${f.key}`,
+        label: `[Custom] ${f.displayName} (${f.fieldType})`,
+        required: f.isRequired,
+      })),
+  ];
+
+  // Filter batch rows
+  const filteredRows = batchRows.filter(r => {
+    if (rowStatusFilter !== "ALL" && r.status !== rowStatusFilter) return false;
+    if (rowSearchTerm && !r.hotel_name.toLowerCase().includes(rowSearchTerm.toLowerCase())) {
+      return false;
     }
-    return b.file_type === activeCategory;
+    return true;
   });
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-200 font-sans pb-10">
-      {/* 1. TOP TITLE */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div className="space-y-6 font-sans pb-10">
+      {/* 1. TOP TITLE & ACTION BAR */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-white p-5 rounded-2xl border border-gray-200/80 shadow-2xs">
         <div>
-          <h1 className="text-2xl sm:text-[26px] font-bold text-[#4B5F9B] tracking-tight leading-tight">
-            Data Upload (CSV)
+          <h1 className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight">
+            Hotel Import Management &amp; Deduplication Dashboard
           </h1>
-          <p className="text-xs sm:text-[13px] text-[#4B5F9B]/75 mt-0.5">
-            Bulk upload and manage verified hotels, destinations, and inventory with Supabase.
+          <p className="text-xs text-gray-500 mt-1">
+            Bulk upload CSV/Excel files, map custom fields, inspect duplicate matches, and resolve records requiring review.
           </p>
         </div>
 
-        <button
-          onClick={fetchLiveAdminData}
-          disabled={isLoading}
-          className="self-start sm:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 bg-white border border-[#d4deec] hover:bg-[#ECF1F9] text-[#4B5F9B] rounded-xl text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
-          title="Refresh Supabase data"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
-          <span>Refresh Data</span>
-        </button>
-      </div>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <button
+            onClick={() => setIsCustomFieldsModalOpen(true)}
+            className="inline-flex items-center gap-2 px-3.5 py-2 bg-[#ECF1F9] hover:bg-[#d8e3f5] text-[#4B5F9B] rounded-xl text-xs font-semibold shadow-2xs transition-all cursor-pointer"
+          >
+            <Sliders className="w-4 h-4" />
+            <span>Manage Custom Fields ({customFields.filter(f => f.isActive).length})</span>
+          </button>
 
-      {/* 2. CATEGORY: HOTELS ONLY */}
-      <div className="flex items-center gap-2">
-        <div className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-[#4B5F9B] text-white shadow-2xs">
-          <Bed className="w-3.5 h-3.5" />
-          <span>Hotels Inventory</span>
+          <button
+            onClick={fetchLiveAdminData}
+            disabled={isLoading}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-[#d4deec] hover:bg-[#ECF1F9] text-[#4B5F9B] rounded-xl text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin" : ""}`} />
+            <span>Refresh</span>
+          </button>
         </div>
       </div>
 
-      {/* 3. ROW 1: Upload Box (Left) & CSV Guidelines (Right) */}
+      {/* 2. ROW 1: Upload Box & Guidelines */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* Left: Drag and Drop Upload Card (8 cols) */}
+        {/* Left: Drag and Drop Upload Card */}
         <div
-          onDragOver={(e) => {
+          onDragOver={e => {
             e.preventDefault();
             setIsDragging(true);
           }}
           onDragLeave={() => setIsDragging(false)}
-          onDrop={handleDrop}
+          onDrop={e => {
+            e.preventDefault();
+            setIsDragging(false);
+            if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+              inspectFileForMapping(e.dataTransfer.files[0]);
+            }
+          }}
           className={`lg:col-span-8 bg-white rounded-2xl border-2 border-dashed ${
             isDragging ? "border-[#4B5F9B] bg-[#ECF1F9]/70" : "border-[#c2d3ea] bg-[#F7FAFD]"
-          } p-8 sm:p-10 text-center flex flex-col items-center justify-center min-h-[250px] transition-all`}
+          } p-8 text-center flex flex-col items-center justify-center min-h-[230px] transition-all`}
         >
-          {/* Cloud Icon container */}
-          <div className="w-14 h-14 rounded-2xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center mb-3 shadow-2xs">
-            <UploadCloud className="w-7 h-7 stroke-[2]" />
+          <div className="w-12 h-12 rounded-2xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center mb-2 shadow-2xs">
+            <UploadCloud className="w-6 h-6 stroke-[2]" />
           </div>
 
           <h3 className="text-base font-bold text-gray-900">
-            Upload {activeCategory} Data (CSV)
+            Upload Hotel Inventory (CSV or Excel)
           </h3>
           <p className="text-xs text-gray-500 mt-1 max-w-md">
-            Drag and drop your CSV file here, or click below to inspect and map columns to platform fields.
+            Drag and drop your .csv, .xlsx, or .xls file here to run duplicate detection and field mapping.
           </p>
 
-          {/* Hidden input & Choose CSV File button */}
           <input
             type="file"
-            accept=".csv"
+            accept=".csv, .xlsx, .xls"
             id="csv-file-upload-input"
             className="hidden"
-            onChange={handleFileSelect}
+            onChange={e => {
+              if (e.target.files && e.target.files[0]) {
+                inspectFileForMapping(e.target.files[0]);
+                e.target.value = "";
+              }
+            }}
           />
           <label
             htmlFor="csv-file-upload-input"
-            className={`mt-4 inline-flex items-center justify-center gap-2 bg-[#4B5F9B] hover:bg-[#3d4e80] text-white text-xs font-bold px-6 py-2.5 rounded-xl cursor-pointer shadow-sm transition-all active:scale-[0.98] ${
-              isProcessing ? "opacity-60 pointer-events-none" : ""
-            }`}
+            className="mt-3.5 inline-flex items-center justify-center gap-2 bg-[#4B5F9B] hover:bg-[#3d4e80] text-white text-xs font-bold px-6 py-2.5 rounded-xl cursor-pointer shadow-sm transition-all active:scale-[0.98]"
           >
             <Upload className="w-3.5 h-3.5 stroke-[2.2]" />
-            <span>{isProcessing ? "Processing CSV..." : "Choose CSV File & Map Fields"}</span>
+            <span>Select File to Preview &amp; Map</span>
           </label>
 
-          <p className="text-[11px] text-gray-400 mt-3 font-medium">
-            Supported format: CSV &nbsp;|&nbsp; Max file size: 50 MB &nbsp;|&nbsp; Automatic column mapping available
+          <p className="text-[11px] text-gray-400 mt-2.5 font-medium">
+            Supported: .csv, .xlsx, .xls &nbsp;|&nbsp; Smart Duplicate Detection &nbsp;|&nbsp; Dynamic Custom Fields
           </p>
         </div>
 
-        {/* Right: CSV Guidelines Card (4 cols) */}
-        <div className="lg:col-span-4 bg-white rounded-2xl border border-[#d4deec] p-6 shadow-2xs flex flex-col justify-between min-h-[250px]">
+        {/* Right: Smart Deduplication Rules Card */}
+        <div className="lg:col-span-4 bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs flex flex-col justify-between">
           <div>
-            <div className="flex items-center gap-2 mb-3.5 text-sm font-bold text-gray-900">
-              <FileSpreadsheet className="w-4.5 h-4.5 text-[#4B5F9B]" />
-              <span>CSV Guidelines</span>
+            <div className="flex items-center gap-2 mb-3 text-sm font-bold text-gray-900">
+              <Sparkles className="w-4 h-4 text-[#4B5F9B]" />
+              <span>Smart Deduplication Rules</span>
             </div>
 
-            <ul className="space-y-2.5 text-xs text-gray-600">
+            <ul className="space-y-2 text-xs text-gray-600">
               <li className="flex items-start gap-2">
-                <span className="text-[#4B5F9B] font-bold text-xs mt-0.5">✔</span>
-                <span>Supports any CSV file with customizable column-to-field mapping.</span>
+                <span className="text-emerald-600 font-bold text-xs mt-0.5">✔</span>
+                <span><strong>New Hotels:</strong> Verified &amp; inserted with unique IDs.</span>
               </li>
               <li className="flex items-start gap-2">
-                <span className="text-[#4B5F9B] font-bold text-xs mt-0.5">✔</span>
-                <span>Official 19-column HappyTraveler format auto-matches automatically.</span>
+                <span className="text-blue-600 font-bold text-xs mt-0.5">✔</span>
+                <span><strong>Exact Match:</strong> Enriched with new non-empty verified data.</span>
               </li>
               <li className="flex items-start gap-2">
-                <span className="text-[#4B5F9B] font-bold text-xs mt-0.5">✔</span>
-                <span>Unverified policies should be marked as &quot;Not yet verified&quot;.</span>
+                <span className="text-amber-600 font-bold text-xs mt-0.5">✔</span>
+                <span><strong>Possible Match:</strong> Held in review to prevent duplicate records.</span>
               </li>
               <li className="flex items-start gap-2">
-                <span className="text-[#4B5F9B] font-bold text-xs mt-0.5">✔</span>
-                <span>Editorial footer guide is preserved and halted before row 11.</span>
+                <span className="text-purple-600 font-bold text-xs mt-0.5">✔</span>
+                <span><strong>Custom Fields:</strong> Auto-mapped and populated into database.</span>
               </li>
             </ul>
           </div>
@@ -437,434 +570,471 @@ export function AdminDataUploadView({ onShowToast }: AdminDataUploadViewProps) {
           <a
             href="/sample-data/HappyTraveler_Family_Hotels_Template.csv"
             download="HappyTraveler_Family_Hotels_Template.csv"
-            onClick={() => onShowToast("Downloading HappyTraveler_Family_Hotels_Template.csv")}
-            className="mt-4 flex items-center justify-center gap-2 w-full bg-[#ECF1F9] text-[#4B5F9B] hover:bg-[#d8e3f5] py-2.5 rounded-xl text-xs font-bold shadow-2xs transition-colors"
+            onClick={() => onShowToast("Downloading template...")}
+            className="mt-3.5 flex items-center justify-center gap-2 w-full bg-[#ECF1F9] text-[#4B5F9B] hover:bg-[#d8e3f5] py-2 rounded-xl text-xs font-bold shadow-2xs transition-colors"
           >
-            <Download className="w-3.5 h-3.5 stroke-[2.2]" />
-            <span>Download Standard CSV Template</span>
+            <Download className="w-3.5 h-3.5" />
+            <span>Download Sample CSV Template</span>
           </a>
         </div>
       </div>
 
-      {/* 4. ROW 2: 5 SUMMARY KPI CARDS (Real Supabase Metrics, Zero Overlap) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3">
-        {/* Total Hotels */}
-        <div className="bg-white rounded-2xl border border-[#d4deec] p-3.5 sm:p-4 shadow-2xs flex items-center gap-3 min-w-0 overflow-hidden">
-          <div className="w-10 h-10 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center shrink-0">
-            <Bed className="w-5 h-5 stroke-[2]" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-lg sm:text-xl font-bold text-gray-900 tracking-tight leading-tight truncate">
-              {totalHotelsCount.toLocaleString()}
-            </div>
-            <div className="text-[11px] sm:text-xs text-gray-500 font-medium truncate mt-0.5">
-              Total Hotels
-            </div>
-          </div>
+      {/* 3. ROW 2: 6 SUMMARY KPI CARDS */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
+        <div className="bg-white rounded-xl border border-gray-200/80 p-4 shadow-2xs">
+          <div className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Total Batches</div>
+          <div className="text-xl font-bold text-gray-900 mt-1">{totalBatches}</div>
         </div>
 
-        {/* Upload Batches */}
-        <div className="bg-white rounded-2xl border border-[#d4deec] p-3.5 sm:p-4 shadow-2xs flex items-center gap-3 min-w-0 overflow-hidden">
-          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-            <Upload className="w-5 h-5 stroke-[2]" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-lg sm:text-xl font-bold text-gray-900 tracking-tight leading-tight truncate">
-              {totalBatches.toLocaleString()}
-            </div>
-            <div className="text-[11px] sm:text-xs text-gray-500 font-medium truncate mt-0.5">
-              Upload Batches
-            </div>
-          </div>
+        <div className="bg-white rounded-xl border border-gray-200/80 p-4 shadow-2xs">
+          <div className="text-[11px] font-semibold text-emerald-700 uppercase tracking-wider">Created New</div>
+          <div className="text-xl font-bold text-emerald-600 mt-1">{createdCount}</div>
         </div>
 
-        {/* Successfully Added */}
-        <div className="bg-white rounded-2xl border border-[#d4deec] p-3.5 sm:p-4 shadow-2xs flex items-center gap-3 min-w-0 overflow-hidden">
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-            <CheckCircle2 className="w-5 h-5 stroke-[2]" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-lg sm:text-xl font-bold text-gray-900 tracking-tight leading-tight truncate">
-              {successfullyAdded.toLocaleString()}
-            </div>
-            <div className="text-[11px] sm:text-xs text-gray-500 font-medium truncate mt-0.5">
-              Successfully Added
-            </div>
-          </div>
+        <div className="bg-white rounded-xl border border-gray-200/80 p-4 shadow-2xs">
+          <div className="text-[11px] font-semibold text-blue-700 uppercase tracking-wider">Updated / Enriched</div>
+          <div className="text-xl font-bold text-blue-600 mt-1">{updatedCount}</div>
         </div>
 
-        {/* Updated */}
-        <div className="bg-white rounded-2xl border border-[#d4deec] p-3.5 sm:p-4 shadow-2xs flex items-center gap-3 min-w-0 overflow-hidden">
-          <div className="w-10 h-10 rounded-xl bg-[#fef3c7] text-[#d97706] flex items-center justify-center shrink-0">
-            <AlertTriangle className="w-5 h-5 stroke-[2]" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-lg sm:text-xl font-bold text-gray-900 tracking-tight leading-tight truncate">
-              {updatedCount.toLocaleString()}
-            </div>
-            <div className="text-[11px] sm:text-xs text-gray-500 font-medium truncate mt-0.5">
-              Updated
-            </div>
-          </div>
+        <div className="bg-white rounded-xl border border-gray-200/80 p-4 shadow-2xs">
+          <div className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider">Skipped Duplicates</div>
+          <div className="text-xl font-bold text-gray-600 mt-1">{skippedCount}</div>
         </div>
 
-        {/* Failed / Skipped */}
-        <div className="bg-white rounded-2xl border border-[#d4deec] p-3.5 sm:p-4 shadow-2xs flex items-center gap-3 min-w-0 overflow-hidden col-span-2 sm:col-span-1">
-          <div className="w-10 h-10 rounded-xl bg-[#fee2e2] text-[#ef4444] flex items-center justify-center shrink-0">
-            <X className="w-5 h-5 stroke-[2.2]" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="text-lg sm:text-xl font-bold text-gray-900 tracking-tight leading-tight truncate">
-              {failedCount.toLocaleString()}
-            </div>
-            <div className="text-[11px] sm:text-xs text-gray-500 font-medium truncate mt-0.5">
-              Failed / Skipped
-            </div>
-          </div>
+        <div className="bg-white rounded-xl border border-gray-200/80 p-4 shadow-2xs">
+          <div className="text-[11px] font-semibold text-amber-700 uppercase tracking-wider">Needs Review</div>
+          <div className="text-xl font-bold text-amber-600 mt-1">{needsReviewCount}</div>
+        </div>
+
+        <div className="bg-white rounded-xl border border-gray-200/80 p-4 shadow-2xs">
+          <div className="text-[11px] font-semibold text-red-700 uppercase tracking-wider">Failed Rows</div>
+          <div className="text-xl font-bold text-red-600 mt-1">{failedCount}</div>
         </div>
       </div>
 
-      {/* 5. ROW 3: Recent Uploads Table (Clean Full Width) */}
-      <div className="bg-white rounded-2xl border border-[#d4deec] p-5 shadow-2xs">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
+      {/* 4. ROW 3: UPLOAD BATCHES HISTORY TABLE */}
+      <div className="bg-white rounded-2xl border border-gray-200/80 shadow-2xs overflow-hidden">
+        <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
           <div>
-            <h2 className="text-sm sm:text-base font-bold text-gray-900">
-              Recent Uploads History
-            </h2>
-            <p className="text-xs text-gray-500 mt-0.5">
-              Live batch execution log recorded and synchronized with Supabase.
-            </p>
+            <h3 className="text-base font-bold text-gray-900">Upload History &amp; Batches</h3>
+            <p className="text-xs text-gray-500">Click any batch to inspect row-level outcomes and resolve duplicate reviews.</p>
           </div>
-
-          <span className="text-xs font-semibold text-gray-500">
-            Total records logged: <strong className="text-gray-900">{filteredBatches.length}</strong>
-          </span>
+          <span className="text-xs text-gray-400 font-semibold">{uploadBatches.length} Total Uploads</span>
         </div>
 
-        {filteredBatches.length === 0 ? (
-          <div className="py-14 text-center border border-dashed border-[#d4deec] rounded-xl bg-gray-50/50">
-            <div className="w-12 h-12 rounded-2xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center mx-auto mb-3">
-              <FileSpreadsheet className="w-6 h-6 stroke-[1.8]" />
-            </div>
-            <p className="text-sm font-bold text-gray-800">No Upload Batches Recorded</p>
-            <p className="text-xs text-gray-500 mt-1 max-w-sm mx-auto">
-              Upload your CSV file above to ingest hotel inventory and view live sync history.
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs min-w-[700px]">
-              <thead>
-                <tr className="border-b border-gray-100 text-[10.5px] uppercase font-bold text-gray-400">
-                  <th className="pb-3 font-semibold w-10">#</th>
-                  <th className="pb-3 font-semibold">File Name</th>
-                  <th className="pb-3 font-semibold">Category</th>
-                  <th className="pb-3 font-semibold text-right">Records</th>
-                  <th className="pb-3 font-semibold text-center">Status</th>
-                  <th className="pb-3 font-semibold">Uploaded By</th>
-                  <th className="pb-3 font-semibold">Date &amp; Time</th>
-                  <th className="pb-3 font-semibold text-right">Actions</th>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-[#ECF1F9]/60 text-gray-600 font-semibold border-b border-gray-200 uppercase tracking-wider text-[11px]">
+              <tr>
+                <th className="px-5 py-3">File Name</th>
+                <th className="px-4 py-3">Format</th>
+                <th className="px-4 py-3">Uploaded</th>
+                <th className="px-4 py-3 text-center">Status</th>
+                <th className="px-4 py-3 text-right">Rows</th>
+                <th className="px-4 py-3 text-right">Created</th>
+                <th className="px-4 py-3 text-right">Enriched</th>
+                <th className="px-4 py-3 text-right">Review</th>
+                <th className="px-5 py-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 font-medium text-gray-700">
+              {isLoading ? (
+                <tr>
+                  <td colSpan={9} className="text-center py-10 text-gray-400">Loading batch history...</td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-50">
-                {filteredBatches.map((batch, idx) => {
-                  const status = batch.status || "Completed";
-                  const statusBadge =
-                    status === "Completed"
-                      ? "bg-[#ECF1F9] text-[#4B5F9B]"
-                      : status === "Failed"
-                      ? "bg-[#fee2e2] text-[#b91c1c]"
-                      : "bg-[#fef3c7] text-[#92400e]";
-                  const statusDot =
-                    status === "Completed"
-                      ? "bg-[#4B5F9B]"
-                      : status === "Failed"
-                      ? "bg-[#ef4444]"
-                      : "bg-[#d97706]";
+              ) : uploadBatches.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="text-center py-10 text-gray-400">No upload batches yet. Upload your first hotel file above.</td>
+                </tr>
+              ) : (
+                uploadBatches.map(b => (
+                  <tr key={b.id} className="hover:bg-[#F8FAFC] transition-colors">
+                    <td className="px-5 py-3.5">
+                      <div className="font-semibold text-gray-900 flex items-center gap-2">
+                        <FileSpreadsheet className="w-4 h-4 text-[#4B5F9B] shrink-0" />
+                        <span className="truncate max-w-xs">{b.file_name}</span>
+                      </div>
+                      <div className="text-[10px] text-gray-400 font-mono mt-0.5">ID: {b.id.slice(0, 18)}</div>
+                    </td>
 
-                  const formattedDate = batch.created_at
-                    ? new Date(batch.created_at).toLocaleString("en-US", {
-                        month: "short",
-                        day: "numeric",
-                        year: "numeric",
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })
-                    : "Recently";
+                    <td className="px-4 py-3.5">
+                      <span className="px-2 py-0.5 rounded bg-gray-100 text-gray-700 font-semibold text-[10px]">
+                        {b.file_type || "CSV"}
+                      </span>
+                    </td>
 
-                  return (
-                    <tr key={batch.id || idx} className="hover:bg-gray-50/70 transition-colors">
-                      <td className="py-3 text-gray-400 font-bold text-[11px]">{idx + 1}</td>
-                      <td className="py-3 font-semibold text-gray-900 text-[12px]">
-                        {batch.file_name}
-                      </td>
-                      <td className="py-3">
-                        <span className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-[#ECF1F9] text-[#4B5F9B]">
-                          {batch.file_type || "Hotels"}
-                        </span>
-                      </td>
-                      <td className="py-3 text-right font-bold text-gray-900 text-[11.5px]">
-                        {(batch.records_count || batch.success_count || 0).toLocaleString()}
-                      </td>
-                      <td className="py-3 text-center">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${statusBadge}`}
-                        >
-                          <span className={`w-1.5 h-1.5 rounded-full ${statusDot}`} />
-                          <span>{status}</span>
-                        </span>
-                      </td>
-                      <td className="py-3 text-gray-600 text-[11.5px]">Admin</td>
-                      <td className="py-3 text-gray-500 text-[11.5px] whitespace-nowrap">
-                        {formattedDate}
-                      </td>
-                      <td className="py-3 text-right">
-                        <div className="flex items-center justify-end gap-1 text-gray-400">
-                          <button
-                            onClick={() => setSelectedBatch(batch)}
-                            className="p-1.5 hover:text-[#4B5F9B] hover:bg-[#ECF1F9] rounded-lg transition-colors cursor-pointer"
-                            title="View Batch Details"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
+                    <td className="px-4 py-3.5 text-gray-500 whitespace-nowrap">
+                      {new Date(b.created_at).toLocaleDateString()} {new Date(b.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </td>
+
+                    <td className="px-4 py-3.5 text-center">
+                      <span
+                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${
+                          b.status === "Completed" || b.status === "COMPLETED"
+                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            : b.status === "COMPLETED_WITH_ERRORS"
+                            ? "bg-amber-50 text-amber-700 border border-amber-200"
+                            : b.status === "Failed" || b.status === "FAILED"
+                            ? "bg-red-50 text-red-700 border border-red-200"
+                            : "bg-blue-50 text-blue-700 border border-blue-200"
+                        }`}
+                      >
+                        {b.status}
+                      </span>
+                    </td>
+
+                    <td className="px-4 py-3.5 text-right font-bold text-gray-900">
+                      {b.total_rows ?? b.records_count ?? 0}
+                    </td>
+
+                    <td className="px-4 py-3.5 text-right font-bold text-emerald-600">
+                      {b.created_hotels_count ?? b.success_count ?? 0}
+                    </td>
+
+                    <td className="px-4 py-3.5 text-right font-bold text-blue-600">
+                      {b.updated_hotels_count ?? 0}
+                    </td>
+
+                    <td className="px-4 py-3.5 text-right font-bold text-amber-600">
+                      {b.needs_review_count ?? 0}
+                    </td>
+
+                    <td className="px-5 py-3.5 text-right">
+                      <button
+                        onClick={() => openBatchDetails(b)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#ECF1F9] hover:bg-[#d8e3f5] text-[#4B5F9B] rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Inspect Rows</span>
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      {/* 6. INTERACTIVE CSV COLUMN MAPPING MODAL */}
+      {/* 5. INTERACTIVE COLUMN MAPPING & PREVIEW MODAL */}
       {isMappingModalOpen && pendingFile && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-3xl shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col border border-[#d4deec] overflow-hidden">
-            {/* Modal Header */}
-            <div className="px-6 py-5 border-b border-gray-100 flex items-center justify-between bg-[#F8FAFD]">
-              <div>
-                <div className="flex items-center gap-2">
-                  <FileSpreadsheet className="w-5 h-5 text-[#4B5F9B]" />
-                  <h2 className="text-base sm:text-lg font-bold text-gray-900">
-                    Map CSV Columns to Platform Fields
-                  </h2>
-                </div>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  File: <strong className="text-gray-800">{pendingFile.name}</strong> •{" "}
-                  <span className="text-[#4B5F9B] font-semibold">
-                    {pendingFile.totalRows} records detected
-                  </span>
-                  . Verify how your CSV columns map to our database.
-                </p>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl max-w-4xl w-full p-6 shadow-2xl border border-gray-100 max-h-[90vh] flex flex-col">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100 shrink-0">
+              <div className="flex items-center gap-2 text-gray-900 font-bold text-base">
+                <FileSpreadsheet className="w-5 h-5 text-[#4B5F9B]" />
+                <span>Map Columns &amp; Preview: {pendingFile.name}</span>
               </div>
-
               <button
                 onClick={() => {
                   setIsMappingModalOpen(false);
                   setPendingFile(null);
+                  setImportPreview(null);
                 }}
-                className="p-2 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-full transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            {/* Modal Body: Column Mapping Table */}
-            <div className="p-6 overflow-y-auto space-y-4">
-              <div className="bg-[#ECF1F9]/50 border border-[#4B5F9B]/20 rounded-2xl p-4 flex items-start gap-3">
-                <Sparkles className="w-5 h-5 text-[#4B5F9B] shrink-0 mt-0.5" />
-                <div className="text-xs text-[#2A3756] leading-relaxed">
-                  <strong>Smart Column Auto-Detection:</strong> We evaluated the column headers in your file and pre-mapped matching platform fields. You can review, reassign, or skip any column before importing.
-                </div>
-              </div>
-
-              <div className="border border-gray-200 rounded-2xl overflow-hidden">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-gray-50 border-b border-gray-200 text-gray-600 font-semibold">
-                    <tr>
-                      <th className="py-3 px-4 w-[35%]">Your CSV Column</th>
-                      <th className="py-3 px-3 w-[25%]">Sample Data (Row 1)</th>
-                      <th className="py-3 px-2 w-[5%] text-center"></th>
-                      <th className="py-3 px-4 w-[35%]">Platform Database Field</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {pendingFile.rawHeaders.map((rawHeader, idx) => {
-                      const sampleVal = pendingFile.sampleRow[idx] || "—";
-                      // Find which system field is currently mapped to this rawHeader
-                      const currentSysField = Object.keys(columnMappings).find(
-                        (k) => columnMappings[k] === rawHeader
-                      ) || "";
-
-                      return (
-                        <tr key={idx} className="hover:bg-gray-50/60 transition-colors">
-                          <td className="py-3 px-4">
-                            <div className="font-bold text-gray-900 text-[12.5px]">
-                              {rawHeader}
-                            </div>
-                            <div className="text-[10.5px] text-gray-400">Column #{idx + 1}</div>
-                          </td>
-
-                          <td className="py-3 px-3">
-                            <div
-                              className="text-gray-600 font-medium text-[11px] truncate max-w-[200px]"
-                              title={sampleVal}
-                            >
-                              {sampleVal}
-                            </div>
-                          </td>
-
-                          <td className="py-3 px-2 text-center text-gray-400">
-                            <ArrowRight className="w-3.5 h-3.5 mx-auto text-[#4B5F9B]" />
-                          </td>
-
-                          <td className="py-3 px-4">
-                            <select
-                              value={currentSysField}
-                              onChange={(e) => {
-                                const newSys = e.target.value;
-                                setColumnMappings((prev) => {
-                                  const updated = { ...prev };
-                                  // Remove any old mapping pointing to rawHeader
-                                  Object.keys(updated).forEach((k) => {
-                                    if (updated[k] === rawHeader) delete updated[k];
-                                  });
-                                  if (newSys) {
-                                    updated[newSys] = rawHeader;
-                                  }
-                                  return updated;
-                                });
-                              }}
-                              className={`w-full text-xs font-semibold rounded-xl border px-3 py-2 transition-all cursor-pointer ${
-                                currentSysField
-                                  ? "border-[#4B5F9B] bg-white text-gray-900 focus:ring-2 focus:ring-[#4B5F9B]/30"
-                                  : "border-gray-300 bg-gray-50 text-gray-500"
-                              }`}
-                            >
-                              <option value="">[ Do Not Import / Skip ]</option>
-                              {PLATFORM_FIELDS.map((f) => (
-                                <option key={f.key} value={f.key}>
-                                  {f.label}
-                                </option>
-                              ))}
-                            </select>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* Modal Footer */}
-            <div className="px-6 py-4 bg-gray-50 border-t border-gray-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-              <div className="text-xs text-gray-500">
-                Mapped fields:{" "}
-                <strong className="text-[#4B5F9B]">
-                  {Object.keys(columnMappings).length} of {PLATFORM_FIELDS.length} platform fields
-                </strong>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsMappingModalOpen(false);
-                    setPendingFile(null);
-                  }}
-                  className="px-4 py-2 text-xs font-semibold text-gray-700 bg-white border border-gray-300 rounded-xl hover:bg-gray-100 transition-colors cursor-pointer"
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="button"
-                  onClick={executeConfirmedImport}
-                  disabled={isProcessing}
-                  className="px-5 py-2 text-xs font-bold text-white bg-[#4B5F9B] hover:bg-[#3d4e80] rounded-xl shadow-xs transition-colors flex items-center gap-2 cursor-pointer disabled:opacity-60"
-                >
-                  {isProcessing ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Ingesting &amp; Synchronizing...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-                      <span>Confirm &amp; Import ({pendingFile.totalRows} Hotels)</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* 7. BATCH DETAILS MODAL (Real batch inspection, zero dummy toast popups) */}
-      {selectedBatch && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-xs animate-in fade-in duration-150">
-          <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6 border border-[#d4deec] animate-in zoom-in-95 duration-150">
-            <div className="flex items-center justify-between pb-4 border-b border-gray-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-[#ECF1F9] text-[#4B5F9B] flex items-center justify-center">
-                  <FileSpreadsheet className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-sm font-bold text-gray-900 truncate">{selectedBatch.file_name}</h3>
-                  <p className="text-[11px] text-gray-500">Batch ID: {selectedBatch.id}</p>
-                </div>
-              </div>
-              <button
-                onClick={() => setSelectedBatch(null)}
-                className="w-8 h-8 rounded-lg hover:bg-gray-100 flex items-center justify-center text-gray-400 hover:text-gray-700 cursor-pointer"
+                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="py-4 space-y-3 text-xs">
-              <div className="flex justify-between py-1.5 border-b border-gray-50">
-                <span className="text-gray-500">Category</span>
-                <span className="font-semibold text-gray-900">{selectedBatch.file_type || "Hotels"}</span>
-              </div>
-              <div className="flex justify-between py-1.5 border-b border-gray-50">
-                <span className="text-gray-500">Processed Records</span>
-                <span className="font-bold text-gray-900">
-                  {(selectedBatch.records_count || selectedBatch.success_count || 0).toLocaleString()} hotels
-                </span>
-              </div>
-              <div className="flex justify-between py-1.5 border-b border-gray-50">
-                <span className="text-gray-500">Execution Status</span>
-                <span className="font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full text-[11px]">
-                  {selectedBatch.status || "Completed"}
-                </span>
-              </div>
-              <div className="flex justify-between py-1.5 border-b border-gray-50">
-                <span className="text-gray-500">Execution Timestamp</span>
-                <span className="text-gray-700 font-medium">
-                  {selectedBatch.created_at ? new Date(selectedBatch.created_at).toLocaleString() : "Recently"}
-                </span>
-              </div>
-              <div className="flex justify-between py-1.5 border-b border-gray-50">
-                <span className="text-gray-500">Decision Engine Cache</span>
-                <span className="font-semibold text-[#4B5F9B] bg-[#ECF1F9] px-2 py-0.5 rounded-full text-[11px]">
-                  Active &amp; Queryable
-                </span>
+            <div className="overflow-y-auto py-4 space-y-5 flex-1 pr-1">
+              {/* Pre-import Duplicate Detection Summary */}
+              {importPreview && (
+                <div className="bg-[#ECF1F9]/70 rounded-2xl p-4 border border-[#d4deec]">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-[#4B5F9B]" />
+                      <span className="font-bold text-xs text-gray-900">Pre-Import Deduplication Analysis</span>
+                    </div>
+                    <span className="text-[11px] font-semibold text-gray-600">
+                      Total Rows: {pendingFile.totalRows}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-3 mt-3">
+                    <div className="bg-white rounded-xl p-3 border border-gray-200">
+                      <div className="text-[10px] text-gray-500 font-semibold uppercase">New Hotels Detected</div>
+                      <div className="text-lg font-bold text-emerald-600 mt-0.5">{importPreview.newHotelsCount}</div>
+                    </div>
+                    <div className="bg-white rounded-xl p-3 border border-gray-200">
+                      <div className="text-[10px] text-gray-500 font-semibold uppercase">Existing Matches / Duplicates</div>
+                      <div className="text-lg font-bold text-blue-600 mt-0.5">{importPreview.detectedDuplicatesCount}</div>
+                    </div>
+                    <div className="bg-white rounded-xl p-3 border border-gray-200">
+                      <div className="text-[10px] text-gray-500 font-semibold uppercase">Action Strategy</div>
+                      <div className="text-xs font-semibold text-gray-800 mt-1">Smart Merge &amp; Review</div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Column Mapping Table */}
+              <div>
+                <h4 className="font-bold text-xs text-gray-900 uppercase tracking-wider mb-2">
+                  Map Platform &amp; Custom Fields
+                </h4>
+                <div className="border border-gray-200 rounded-xl overflow-hidden">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-200 text-[11px]">
+                      <tr>
+                        <th className="px-4 py-2.5">Platform Field</th>
+                        <th className="px-4 py-2.5">Mapped File Column</th>
+                        <th className="px-4 py-2.5">Sample Value (Row 1)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-100 text-gray-700">
+                      {allMappableFields.map(f => {
+                        const currentMapped = columnMappings[f.key] || "";
+                        const sampleIdx = pendingFile.rawHeaders.indexOf(currentMapped);
+                        const sampleVal = sampleIdx >= 0 ? pendingFile.sampleRow[sampleIdx] : "—";
+                        return (
+                          <tr key={f.key} className="hover:bg-gray-50/60">
+                            <td className="px-4 py-2.5 font-semibold text-gray-800">
+                              {f.label}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <select
+                                value={currentMapped}
+                                onChange={e => {
+                                  const updated = { ...columnMappings, [f.key]: e.target.value };
+                                  setColumnMappings(updated);
+                                }}
+                                className="w-full border border-gray-200 rounded-lg px-2.5 py-1 text-xs outline-none focus:border-[#4B5F9B]"
+                              >
+                                <option value="">-- Do not import --</option>
+                                {pendingFile.rawHeaders.map((rh, idx) => (
+                                  <option key={idx} value={rh}>
+                                    {rh}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="px-4 py-2.5 text-gray-500 font-mono text-[11px] truncate max-w-xs">
+                              {sampleVal || "—"}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
 
-            <div className="pt-2 flex justify-end">
+            <div className="pt-3 border-t border-gray-100 flex items-center justify-between shrink-0">
               <button
-                onClick={() => setSelectedBatch(null)}
-                className="px-4 py-2 bg-[#4B5F9B] text-white rounded-xl text-xs font-semibold hover:bg-[#3d4e80] transition-colors cursor-pointer"
+                type="button"
+                onClick={() => {
+                  setIsMappingModalOpen(false);
+                  setPendingFile(null);
+                  setImportPreview(null);
+                }}
+                className="px-4 py-2 border border-gray-200 rounded-xl font-semibold text-gray-700 hover:bg-gray-50 cursor-pointer text-xs"
               >
-                Close Details
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                disabled={isProcessing}
+                onClick={executeConfirmedImport}
+                className="inline-flex items-center gap-2 px-6 py-2.5 bg-[#4B5F9B] hover:bg-[#3d4e80] text-white rounded-xl font-semibold cursor-pointer shadow-xs text-xs disabled:opacity-50"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{isProcessing ? "Processing Import..." : "Execute Smart Import"}</span>
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 6. BATCH DETAILS & ROW-LEVEL INSPECTION MODAL */}
+      {selectedBatch && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl max-w-5xl w-full p-6 shadow-2xl border border-gray-100 max-h-[92vh] flex flex-col">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100 shrink-0">
+              <div>
+                <div className="flex items-center gap-2 text-gray-900 font-bold text-base">
+                  <FileSpreadsheet className="w-5 h-5 text-[#4B5F9B]" />
+                  <span>Row-Level Inspection: {selectedBatch.file_name}</span>
+                </div>
+                <div className="text-xs text-gray-400 font-mono mt-0.5">Batch ID: {selectedBatch.id}</div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={exportErrorReportCsv}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-semibold cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export Report (CSV)</span>
+                </button>
+                <button
+                  onClick={() => setSelectedBatch(null)}
+                  className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Filter & Search Bar */}
+            <div className="py-3 flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 shrink-0">
+              <div className="flex items-center gap-2">
+                <Filter className="w-4 h-4 text-gray-400" />
+                <span className="text-xs font-semibold text-gray-600">Filter Status:</span>
+                <select
+                  value={rowStatusFilter}
+                  onChange={e => setRowStatusFilter(e.target.value)}
+                  className="border border-gray-200 rounded-lg px-2.5 py-1 text-xs outline-none focus:border-[#4B5F9B]"
+                >
+                  <option value="ALL">All Statuses ({batchRows.length})</option>
+                  <option value="CREATED">CREATED</option>
+                  <option value="UPDATED">UPDATED (Enriched)</option>
+                  <option value="DUPLICATE_SKIPPED">DUPLICATE_SKIPPED</option>
+                  <option value="NEEDS_REVIEW">NEEDS_REVIEW</option>
+                  <option value="FAILED">FAILED</option>
+                </select>
+              </div>
+
+              <div className="relative w-64">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-gray-400" />
+                <input
+                  type="text"
+                  placeholder="Search hotel name..."
+                  value={rowSearchTerm}
+                  onChange={e => setRowSearchTerm(e.target.value)}
+                  className="w-full pl-8 pr-3 py-1.5 border border-gray-200 rounded-lg text-xs outline-none focus:border-[#4B5F9B]"
+                />
+              </div>
+            </div>
+
+            {/* Rows Table */}
+            <div className="overflow-y-auto py-2 flex-1">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-200 text-[11px] sticky top-0">
+                  <tr>
+                    <th className="px-4 py-2.5">Row</th>
+                    <th className="px-4 py-2.5">Hotel Property</th>
+                    <th className="px-4 py-2.5">Destination</th>
+                    <th className="px-4 py-2.5">Status</th>
+                    <th className="px-4 py-2.5">Match &amp; Details</th>
+                    <th className="px-4 py-2.5 text-right">Review Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 text-gray-700 font-medium">
+                  {batchRowsLoading ? (
+                    <tr>
+                      <td colSpan={6} className="text-center py-10 text-gray-400">Loading rows...</td>
+                    </tr>
+                  ) : filteredRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="text-center py-10 text-gray-400">No rows matching the filter.</td>
+                    </tr>
+                  ) : (
+                    filteredRows.map(r => (
+                      <tr key={r.row_index} className="hover:bg-gray-50/70">
+                        <td className="px-4 py-3 font-mono text-gray-400">#{r.row_index}</td>
+                        <td className="px-4 py-3 font-semibold text-gray-900">{r.hotel_name}</td>
+                        <td className="px-4 py-3 text-gray-500">{r.destination || "—"}</td>
+
+                        <td className="px-4 py-3">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              r.status === "CREATED"
+                                ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                : r.status === "UPDATED"
+                                ? "bg-blue-50 text-blue-700 border border-blue-200"
+                                : r.status === "DUPLICATE_SKIPPED"
+                                ? "bg-gray-100 text-gray-600 border border-gray-200"
+                                : r.status === "NEEDS_REVIEW"
+                                ? "bg-amber-50 text-amber-700 border border-amber-200"
+                                : "bg-red-50 text-red-700 border border-red-200"
+                            }`}
+                          >
+                            {r.status}
+                          </span>
+                        </td>
+
+                        <td className="px-4 py-3 max-w-sm">
+                          {r.error_message ? (
+                            <div className="text-red-600 text-[11px] font-medium">{r.error_message}</div>
+                          ) : r.match_reasons && r.match_reasons.length > 0 ? (
+                            <div className="space-y-0.5">
+                              <div className="text-[11px] text-gray-700 font-medium">
+                                Score: {r.match_score || 0}% ({r.match_confidence || "MODERATE"})
+                              </div>
+                              <div className="text-[10px] text-gray-400 truncate">
+                                {r.match_reasons.join(" • ")}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-gray-400 text-[11px]">New Property</span>
+                          )}
+                        </td>
+
+                        <td className="px-4 py-3 text-right">
+                          {r.status === "NEEDS_REVIEW" ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                onClick={() => handleResolveReview(r.row_index, "APPROVED_NEW")}
+                                className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-semibold cursor-pointer"
+                                title="Approve as distinct new property"
+                              >
+                                Approve New
+                              </button>
+                              <button
+                                onClick={() => handleResolveReview(r.row_index, "APPROVED_MERGE")}
+                                className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded text-[10px] font-semibold cursor-pointer"
+                                title="Enrich existing hotel"
+                              >
+                                Merge
+                              </button>
+                              <button
+                                onClick={() => handleResolveReview(r.row_index, "REJECTED")}
+                                className="px-2 py-1 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded text-[10px] font-semibold cursor-pointer"
+                                title="Reject and skip duplicate"
+                              >
+                                Skip
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-gray-400 text-[11px]">Settled</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 7. CUSTOM FIELDS MANAGER MODAL */}
+      {isCustomFieldsModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl max-w-4xl w-full p-6 shadow-2xl border border-gray-100 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-gray-100 mb-4">
+              <div className="flex items-center gap-2 text-gray-900 font-bold text-base">
+                <Sliders className="w-5 h-5 text-[#4B5F9B]" />
+                <span>Custom Hotel Fields Configuration</span>
+              </div>
+              <button
+                onClick={() => {
+                  setIsCustomFieldsModalOpen(false);
+                  fetchLiveAdminData();
+                }}
+                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <AdminCustomFieldsManager
+              onShowToast={onShowToast}
+              onFieldsUpdated={updated => setCustomFields(updated)}
+            />
           </div>
         </div>
       )}

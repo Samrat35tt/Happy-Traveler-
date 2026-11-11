@@ -27,6 +27,7 @@ import {
   Sparkles,
   Activity,
   ExternalLink,
+  AlertTriangle,
 } from "lucide-react";
 
 export type AdminMenuOption =
@@ -66,6 +67,18 @@ export default function AdminPortalPage() {
   }, []);
 
   const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [adminCustomFields, setAdminCustomFields] = useState<any[]>([]);
+  const [customFieldValues, setCustomFieldValues] = useState<Record<string, any>>({});
+  const [duplicateMatchState, setDuplicateMatchState] = useState<{
+    isOpen: boolean;
+    result: any;
+    payload: any;
+  }>({
+    isOpen: false,
+    result: null,
+    payload: null,
+  });
+
   const [newHotelForm, setNewHotelForm] = useState({
     name: "",
     destination: "Orlando, FL",
@@ -73,7 +86,26 @@ export default function AdminPortalPage() {
     kidsClub: "Ages 4–12",
     infantCare: "Available (Certified Nanny)",
     connectingRooms: "Guaranteed at booking",
+    phone: "",
+    website: "",
+    googlePlaceId: "",
   });
+
+  useEffect(() => {
+    fetch("/api/admin/data?view=custom_fields", {
+      headers: {
+        "x-admin-auth": "authenticated_super_admin",
+        Authorization: "Bearer authenticated_super_admin",
+      },
+    })
+      .then(res => res.json())
+      .then(json => {
+        if (json.success && Array.isArray(json.customFields)) {
+          setAdminCustomFields(json.customFields.filter((f: any) => f.isActive));
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -470,7 +502,7 @@ export default function AdminPortalPage() {
       {/* ADD NEW HOTEL MODAL */}
       {isAddHotelModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/45 backdrop-blur-xs">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95 duration-200">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-gray-100 animate-in fade-in zoom-in-95 duration-200 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-gray-100">
               <div className="flex items-center gap-2 text-gray-900 font-bold text-base">
                 <Building2 className="w-5 h-5 text-[#4B5F9B]" />
@@ -478,13 +510,13 @@ export default function AdminPortalPage() {
               </div>
               <button
                 onClick={() => setIsAddHotelModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center"
+                className="w-8 h-8 rounded-full bg-gray-100 hover:bg-gray-200 text-gray-600 flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="mt-4 space-y-3 text-xs">
+            <div className="mt-4 space-y-3.5 text-xs">
               <div>
                 <label className="font-semibold text-gray-700 block mb-1">Hotel Property Name *</label>
                 <input
@@ -495,6 +527,7 @@ export default function AdminPortalPage() {
                   className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#4B5F9B]"
                 />
               </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">Location / City</label>
@@ -517,6 +550,30 @@ export default function AdminPortalPage() {
                   />
                 </div>
               </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Phone Number</label>
+                  <input
+                    type="text"
+                    placeholder="(407) 824-2000"
+                    value={newHotelForm.phone}
+                    onChange={(e) => setNewHotelForm({ ...newHotelForm, phone: e.target.value })}
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs outline-none focus:border-[#4B5F9B]"
+                  />
+                </div>
+                <div>
+                  <label className="font-semibold text-gray-700 block mb-1">Official Website</label>
+                  <input
+                    type="url"
+                    placeholder="https://disneyworld.disney.go.com"
+                    value={newHotelForm.website}
+                    onChange={(e) => setNewHotelForm({ ...newHotelForm, website: e.target.value })}
+                    className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs outline-none focus:border-[#4B5F9B]"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="font-semibold text-gray-700 block mb-1">Kids Club Ages</label>
                 <input
@@ -527,6 +584,7 @@ export default function AdminPortalPage() {
                   className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm outline-none focus:border-[#4B5F9B]"
                 />
               </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-semibold text-gray-700 block mb-1">Infant Care Status</label>
@@ -555,6 +613,62 @@ export default function AdminPortalPage() {
                   </select>
                 </div>
               </div>
+
+              {/* DYNAMIC CUSTOM FIELDS SECTION */}
+              {adminCustomFields.length > 0 && (
+                <div className="pt-3 border-t border-gray-100">
+                  <div className="text-[11px] font-bold text-gray-600 uppercase tracking-wider mb-2">
+                    Dynamic Custom Attributes
+                  </div>
+                  <div className="space-y-3">
+                    {adminCustomFields.map((cf) => (
+                      <div key={cf.key}>
+                        <label className="font-semibold text-gray-700 block mb-1">
+                          {cf.displayName} {cf.isRequired && <span className="text-red-500">*</span>}
+                        </label>
+                        {cf.fieldType === "DROPDOWN" && cf.options && cf.options.length > 0 ? (
+                          <select
+                            value={customFieldValues[cf.key] || ""}
+                            onChange={(e) =>
+                              setCustomFieldValues({ ...customFieldValues, [cf.key]: e.target.value })
+                            }
+                            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs outline-none focus:border-[#4B5F9B]"
+                          >
+                            <option value="">-- Select option --</option>
+                            {cf.options.map((opt: string, i: number) => (
+                              <option key={i} value={opt}>
+                                {opt}
+                              </option>
+                            ))}
+                          </select>
+                        ) : cf.fieldType === "BOOLEAN" ? (
+                          <label className="flex items-center gap-2 cursor-pointer mt-1">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(customFieldValues[cf.key])}
+                              onChange={(e) =>
+                                setCustomFieldValues({ ...customFieldValues, [cf.key]: e.target.checked })
+                              }
+                              className="rounded border-gray-300 text-[#4B5F9B] focus:ring-[#4B5F9B] w-4 h-4"
+                            />
+                            <span className="text-gray-700 text-xs">Enabled</span>
+                          </label>
+                        ) : (
+                          <input
+                            type={cf.fieldType === "NUMBER" ? "number" : "text"}
+                            placeholder={cf.placeholder || `Enter ${cf.displayName}`}
+                            value={customFieldValues[cf.key] || ""}
+                            onChange={(e) =>
+                              setCustomFieldValues({ ...customFieldValues, [cf.key]: e.target.value })
+                            }
+                            className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs outline-none focus:border-[#4B5F9B]"
+                          />
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="mt-6 flex items-center justify-end gap-3 pt-3 border-t border-gray-100">
@@ -568,6 +682,27 @@ export default function AdminPortalPage() {
                 disabled={!newHotelForm.name.trim()}
                 onClick={async () => {
                   try {
+                    const hotelPayload = {
+                      name: newHotelForm.name.trim(),
+                      destination: newHotelForm.destination || "Orlando, FL",
+                      starting_price:
+                        newHotelForm.startingPrice.trim() !== "" &&
+                        !isNaN(Number(newHotelForm.startingPrice)) &&
+                        Number(newHotelForm.startingPrice) > 0
+                          ? Number(newHotelForm.startingPrice)
+                          : null,
+                      kids_club_age_range: newHotelForm.kidsClub || "Ages 4–12",
+                      infant_care_status: newHotelForm.infantCare,
+                      connecting_rooms_status: newHotelForm.connectingRooms,
+                      phone: newHotelForm.phone.trim() || undefined,
+                      website: newHotelForm.website.trim() || undefined,
+                      googlePlaceId: newHotelForm.googlePlaceId.trim() || undefined,
+                      customFields: customFieldValues,
+                      category: "Resort",
+                      rating: null,
+                      amenities: ["Pool", "Kids Club", "Family Suites"],
+                    };
+
                     const res = await fetch("/api/admin/data", {
                       method: "POST",
                       headers: {
@@ -577,20 +712,22 @@ export default function AdminPortalPage() {
                       },
                       body: JSON.stringify({
                         action: "add_hotel",
-                        hotel: {
-                          name: newHotelForm.name.trim(),
-                          destination: newHotelForm.destination || "Orlando, FL",
-                          starting_price: newHotelForm.startingPrice.trim() !== "" && !isNaN(Number(newHotelForm.startingPrice)) && Number(newHotelForm.startingPrice) > 0 ? Number(newHotelForm.startingPrice) : null,
-                          kids_club_age_range: newHotelForm.kidsClub || "Ages 4–12",
-                          infant_care_status: newHotelForm.infantCare,
-                          connecting_rooms_status: newHotelForm.connectingRooms,
-                          category: "Resort",
-                          rating: null,
-                          amenities: ["Pool", "Kids Club", "Family Suites"],
-                        },
+                        hotel: hotelPayload,
                       }),
                     });
+
                     const json = await res.json();
+
+                    // Duplicate detection intercepted!
+                    if (res.status === 409 && (json.duplicateDetected || json.possibleDuplicateDetected)) {
+                      setDuplicateMatchState({
+                        isOpen: true,
+                        result: json.matchResult,
+                        payload: hotelPayload,
+                      });
+                      return;
+                    }
+
                     setIsAddHotelModalOpen(false);
                     if (json.success) {
                       try {
@@ -605,7 +742,11 @@ export default function AdminPortalPage() {
                         kidsClub: "Ages 4–12",
                         infantCare: "Available (Certified Nanny)",
                         connectingRooms: "Guaranteed at booking",
+                        phone: "",
+                        website: "",
+                        googlePlaceId: "",
                       });
+                      setCustomFieldValues({});
                     } else {
                       showToast(json.error || "Failed to add hotel.");
                     }
@@ -616,6 +757,139 @@ export default function AdminPortalPage() {
                 className="inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-[#4B5F9B] hover:bg-[#3d4e80] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-semibold shadow-xs hover:shadow transition-all active:scale-[0.98] whitespace-nowrap cursor-pointer"
               >
                 Save Hotel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DUPLICATE DETECTION RESOLUTION MODAL */}
+      {duplicateMatchState.isOpen && duplicateMatchState.result && (
+        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-gray-100">
+            <div className="flex items-center gap-2.5 pb-3 border-b border-gray-100 text-amber-700">
+              <AlertTriangle className="w-6 h-6 shrink-0 text-amber-600" />
+              <div>
+                <h3 className="font-bold text-base text-gray-900">
+                  Duplicate Hotel Match Detected
+                </h3>
+                <p className="text-xs text-gray-500">
+                  Confidence: {duplicateMatchState.result.confidenceScore}% (
+                  {duplicateMatchState.result.confidence})
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-4 space-y-3 text-xs text-gray-700">
+              <div className="bg-amber-50/70 border border-amber-200/70 rounded-xl p-3">
+                <div className="font-semibold text-gray-900">
+                  Matches Existing Record:
+                </div>
+                <div className="text-sm font-bold text-[#4B5F9B] mt-0.5">
+                  {duplicateMatchState.result.matchedHotelName}
+                </div>
+                <div className="text-[11px] text-gray-500 font-mono mt-0.5">
+                  ID: {duplicateMatchState.result.matchedHotelId}
+                </div>
+              </div>
+
+              <div>
+                <div className="font-semibold text-gray-800 mb-1">Match Reasons:</div>
+                <ul className="list-disc pl-4 space-y-1 text-gray-600">
+                  {duplicateMatchState.result.matchReasons.map((r: string, idx: number) => (
+                    <li key={idx}>{r}</li>
+                  ))}
+                </ul>
+              </div>
+
+              {duplicateMatchState.result.enrichableFields &&
+                duplicateMatchState.result.enrichableFields.length > 0 && (
+                  <div className="bg-blue-50/70 border border-blue-200/70 rounded-xl p-3">
+                    <div className="font-semibold text-blue-900">
+                      Genuinely New Information Found (
+                      {duplicateMatchState.result.enrichableFields.length} attributes):
+                    </div>
+                    <div className="text-[11px] text-blue-800 mt-1">
+                      {duplicateMatchState.result.enrichableFields
+                        .map((f: any) => f.field)
+                        .join(", ")}
+                    </div>
+                  </div>
+                )}
+            </div>
+
+            <div className="mt-6 flex flex-col sm:flex-row items-center justify-end gap-2.5 pt-3 border-t border-gray-100">
+              <button
+                onClick={() => setDuplicateMatchState({ isOpen: false, result: null, payload: null })}
+                className="w-full sm:w-auto px-4 py-2 border border-gray-200 rounded-xl font-semibold text-gray-700 hover:bg-gray-50 text-xs cursor-pointer"
+              >
+                Cancel / Edit
+              </button>
+
+              {duplicateMatchState.result.enrichableFields &&
+                duplicateMatchState.result.enrichableFields.length > 0 && (
+                  <button
+                    onClick={async () => {
+                      try {
+                        const res = await fetch("/api/admin/data", {
+                          method: "POST",
+                          headers: {
+                            "Content-Type": "application/json",
+                            "x-admin-auth": "authenticated_super_admin",
+                            Authorization: "Bearer authenticated_super_admin",
+                          },
+                          body: JSON.stringify({
+                            action: "enrich_hotel",
+                            hotelId: duplicateMatchState.result.matchedHotelId,
+                            enrichments: duplicateMatchState.result.enrichableFields,
+                            reason: "Admin manual registration smart enrichment",
+                          }),
+                        });
+                        const json = await res.json();
+                        setDuplicateMatchState({ isOpen: false, result: null, payload: null });
+                        setIsAddHotelModalOpen(false);
+                        if (json.success) {
+                          showToast(`Existing hotel "${duplicateMatchState.result.matchedHotelName}" enriched with new verified data!`);
+                        }
+                      } catch (e: any) {
+                        showToast(e.message || "Enrichment failed");
+                      }
+                    }}
+                    className="w-full sm:w-auto px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-semibold text-xs cursor-pointer shadow-xs"
+                  >
+                    Enrich Existing Hotel
+                  </button>
+                )}
+
+              <button
+                onClick={async () => {
+                  try {
+                    const res = await fetch("/api/admin/data", {
+                      method: "POST",
+                      headers: {
+                        "Content-Type": "application/json",
+                        "x-admin-auth": "authenticated_super_admin",
+                        Authorization: "Bearer authenticated_super_admin",
+                      },
+                      body: JSON.stringify({
+                        action: "add_hotel",
+                        hotel: duplicateMatchState.payload,
+                        force: true, // Bypass duplicate check with explicit admin decision
+                      }),
+                    });
+                    const json = await res.json();
+                    setDuplicateMatchState({ isOpen: false, result: null, payload: null });
+                    setIsAddHotelModalOpen(false);
+                    if (json.success) {
+                      showToast(`Hotel created as separate record: "${duplicateMatchState.payload.name}"`);
+                    }
+                  } catch (e: any) {
+                    showToast(e.message || "Creation failed");
+                  }
+                }}
+                className="w-full sm:w-auto px-4 py-2 bg-gray-800 hover:bg-black text-white rounded-xl font-semibold text-xs cursor-pointer shadow-xs"
+              >
+                Create As Separate Record Anyway
               </button>
             </div>
           </div>

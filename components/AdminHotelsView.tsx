@@ -305,6 +305,7 @@ export function AdminHotelsView({
         room_setup: editFormData.roomSetup,
         pool_features: editFormData.poolFeatures,
         official_source_url: editFormData.officialUrl,
+        custom_fields: editingHotel.raw?.custom_fields || {},
       };
 
       const res = await fetch("/api/admin/data", {

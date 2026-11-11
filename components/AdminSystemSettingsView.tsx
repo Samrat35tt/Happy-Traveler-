@@ -12,19 +12,21 @@ import {
   CheckCircle2,
   Save,
   Plus,
+  Sliders,
 } from "lucide-react";
 import { AdminUsersManagement } from "./AdminUsersManagement";
+import { AdminCustomFieldsManager } from "./AdminCustomFieldsManager";
 
 interface AdminSystemSettingsViewProps {
   onShowToast: (msg: string) => void;
-  defaultSubTab?: "users" | "roles" | "security";
+  defaultSubTab?: "users" | "roles" | "security" | "custom_fields";
 }
 
 export function AdminSystemSettingsView({
   onShowToast,
   defaultSubTab = "users",
 }: AdminSystemSettingsViewProps) {
-  const [subTab, setSubTab] = useState<"users" | "roles" | "security">(defaultSubTab);
+  const [subTab, setSubTab] = useState<"users" | "roles" | "security" | "custom_fields">(defaultSubTab);
 
   // Security & platform state toggles
   const [twoFactorEnforced, setTwoFactorEnforced] = useState(true);
@@ -89,8 +91,25 @@ export function AdminSystemSettingsView({
             <Settings className="w-4 h-4" />
             <span>Security &amp; API Configuration</span>
           </button>
+
+          <button
+            onClick={() => setSubTab("custom_fields")}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+              subTab === "custom_fields"
+                ? "bg-[#4B5F9B] text-white shadow-xs"
+                : "bg-white text-gray-700 border border-[#d4deec] hover:bg-[#ECF1F9]"
+            }`}
+          >
+            <Sliders className="w-4 h-4" />
+            <span>Custom Hotel Fields</span>
+          </button>
         </div>
       </div>
+
+      {/* 3. Sub-Tab 0: CUSTOM HOTEL FIELDS */}
+      {subTab === "custom_fields" && (
+        <AdminCustomFieldsManager onShowToast={onShowToast} />
+      )}
 
       {/* 3. Sub-Tab 1: USER ACCESS & MANAGEMENT (EXACT SCREEN FROM IMAGE) */}
       {subTab === "users" && (
