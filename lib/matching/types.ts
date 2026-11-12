@@ -21,6 +21,8 @@ import {
   RequirementPriority,
   RequirementCertainty,
 } from '../engine/types';
+import type { PersonalizationContextPayload } from '../intelligence/personalization-context-engine';
+export type { PersonalizationContextPayload };
 
 // =============================================================================
 // 1. MATCHING ENGINE VERSIONING & IDENTIFIERS
@@ -199,6 +201,9 @@ export interface MatchingInputRequirements {
 
   // All individual granular requirements with provenance
   rawRequirementsRegistry: Record<string, NormalizedRequirementItem>;
+
+  // Personalization & Traveler Understanding Context (§Phase 3 & Phase 4)
+  personalizationContext?: PersonalizationContextPayload;
 }
 
 // =============================================================================
@@ -306,6 +311,8 @@ export interface StructuredRecommendationExplanation {
   }[];
   rankingExplanation: string;
   naturalLanguageSummary: string;
+  personalizationHighlights?: string[];
+  familySuitabilitySummary?: string;
   evaluationTimestamp: string;
   scoringModelVersion: string;
 }
@@ -350,6 +357,8 @@ export interface RecommendedHotelCandidate {
   scoreComponents: HotelScoringResult['components'];
   dataQuality: HotelDataQualityAssessment;
   explanation: StructuredRecommendationExplanation;
+  personalizationHighlights?: string[];
+  familySuitabilitySummary?: string;
 
   // Claim Provenance
   claimProvenance: Record<string, ClaimProvenance>;

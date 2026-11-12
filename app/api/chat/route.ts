@@ -5,6 +5,7 @@ import { checkRateLimit } from '@/lib/rate-limiter';
 import { isIpBlacklisted, blacklistIp } from '@/lib/security/ip-jail';
 import { inspectSecurityThreat } from '@/lib/engine/security-guard';
 import { getAuthenticatedUser } from '@/lib/auth/server-auth';
+import { buildTravelerUnderstanding, buildPersonalizationContext } from '@/lib/intelligence';
 
 export async function POST(req: NextRequest) {
   let isBengali = false;
@@ -110,17 +111,58 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 6. Execute Decision Engine with Full Conversational Context
+    // 6. Identity Resolution & Traveler Understanding
+    const { user: authenticatedUser, supabase: userSupabase } = await getAuthenticatedUser(req);
+    let resolvedFamilyMembers = Array.isArray(familyMembers) ? familyMembers : [];
+    let resolvedTravelStyle = travelStyle;
+    let resolvedHomeLocation = homeLocation;
+    let personalizationContext: any = undefined;
+
+    if (authenticatedUser?.id) {
+      try {
+        const travelerUnderstanding = await buildTravelerUnderstanding(authenticatedUser.id, userSupabase);
+        if (travelerUnderstanding) {
+          if (resolvedFamilyMembers.length === 0 && travelerUnderstanding.familyContext.travelers.length > 0) {
+            resolvedFamilyMembers = travelerUnderstanding.familyContext.travelers.map(m => ({
+              id: m.id,
+              name: m.name,
+              relationship: m.relationship,
+              age: m.age ?? undefined,
+            }));
+          }
+          if (!resolvedTravelStyle && travelerUnderstanding.primaryTraveler.travelStyle.value) {
+            resolvedTravelStyle = travelerUnderstanding.primaryTraveler.travelStyle.value;
+          }
+          if (!resolvedHomeLocation && travelerUnderstanding.primaryTraveler.homeLocation) {
+            resolvedHomeLocation = travelerUnderstanding.primaryTraveler.homeLocation;
+          }
+
+          personalizationContext = await buildPersonalizationContext({
+            travelerUnderstanding,
+            currentTripMessage: threatCheck.sanitizedMessage || trimmedMessage,
+            currentTripRequirements: {
+              destination: typeof destination === 'string' ? destination : undefined,
+            },
+          });
+        }
+      } catch (persErr) {
+        console.warn('[Chat Personalization Context Build Note]:', persErr);
+      }
+    }
+
+    // 7. Execute Decision Engine with Full Conversational Context
     const messageToProcess = threatCheck.sanitizedMessage || trimmedMessage;
     const result = await runHappyTravelerEngine(messageToProcess, {
-      familyMembers: Array.isArray(familyMembers) ? familyMembers : [],
-      homeLocation,
-      travelStyle,
+      familyMembers: resolvedFamilyMembers,
+      homeLocation: resolvedHomeLocation,
+      travelStyle: resolvedTravelStyle,
       conversationHistory: Array.isArray(conversationHistory) ? conversationHistory : [],
       destination: typeof destination === 'string' ? destination : undefined,
+      personalizationContext,
+      userId: authenticatedUser?.id,
     });
 
-    // 7. Real-Time Analytics & Search Query Logging to Supabase
+    // 8. Real-Time Analytics & Search Query Logging to Supabase
     try {
       const supabase = createAdminClient();
       const isPlaceholder = !process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL.includes('placeholder-project');
@@ -133,7 +175,6 @@ export async function POST(req: NextRequest) {
       }
 
       if (!isPlaceholder && supabase) {
-        const { user: authenticatedUser } = await getAuthenticatedUser(req);
         const destinationTerm = result.parsedIntent?.destination || (typeof destination === 'string' ? destination : 'Orlando, FL');
         const resultsCount = Array.isArray(result.recommendedHotels) ? result.recommendedHotels.length : 0;
         const verifiedUserId = authenticatedUser?.id || null;

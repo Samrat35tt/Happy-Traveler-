@@ -23,6 +23,7 @@ import { cookies } from 'next/headers';
 import { checkUserFamilyAccess } from '@/lib/family/family-service';
 import { buildFamilyContext } from '@/lib/family/context-api';
 import { checkRateLimit } from '@/lib/rate-limiter';
+import { buildTravelerUnderstanding, buildPersonalizationContext } from '@/lib/intelligence';
 
 /**
  * Creates a request-scoped Supabase client that safely handles both
@@ -249,6 +250,27 @@ export async function POST(req: NextRequest) {
     // If not authenticated and no stored trip/family requested: exploratory guest search is allowed safely
     const resolvedFamilyContext = authoritativeFamilyContext || (effectiveUserId ? clientFamilyContext : undefined);
 
+    let personalizationContext: any = undefined;
+    if (effectiveUserId) {
+      try {
+        const travelerUnderstanding = await buildTravelerUnderstanding(effectiveUserId, authenticatedUser ? supabase : undefined);
+        if (travelerUnderstanding) {
+          personalizationContext = await buildPersonalizationContext({
+            travelerUnderstanding,
+            currentTripRequirements: {
+              destination: phase6Output?.travelIntent?.destination?.resolvedDestination || legacyIntent?.destination,
+              maxBudgetPerNight: legacyIntent?.maxBudgetPerNight || phase6Output?.travelIntent?.budget?.approximateNightly,
+              adultsCount: legacyIntent?.adultsCount || phase6Output?.travelIntent?.occupancy?.adultsCount,
+              childrenCount: legacyIntent?.childrenCount || phase6Output?.travelIntent?.occupancy?.childrenCount,
+              kidsAges: legacyIntent?.kidsAges || phase6Output?.travelIntent?.occupancy?.kidsAges,
+            },
+          });
+        }
+      } catch (persErr) {
+        console.warn('[API/RECOMMENDATIONS] Personalization context build warning:', persErr);
+      }
+    }
+
     const requestId = req.headers.get('x-request-id') ||
       `REQ-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
 
@@ -257,6 +279,7 @@ export async function POST(req: NextRequest) {
       phase6Output,
       legacyIntent,
       familyContext: resolvedFamilyContext,
+      personalizationContext,
       requestId,
       config,
       skipCache: Boolean(skipCache),

@@ -23,18 +23,24 @@ import {
   NormalizedRequirementItem,
   REQUIREMENT_CONTRACT_VERSION,
 } from './types';
+import type { PersonalizationContextPayload } from '../intelligence/personalization-context-engine';
 
 export function normalizeMatchingRequirements(
   input: {
     phase6Output?: StructuredTravelRequirementOutput;
     legacyIntent?: Partial<ParsedTripIntent>;
     familyContext?: any;
+    personalizationContext?: PersonalizationContextPayload;
     requestId?: string;
   }
 ): MatchingInputRequirements {
   const requestId = input.requestId || `REQ-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
   const p6 = input.phase6Output;
   const legacy = input.legacyIntent;
+  const persCtx: PersonalizationContextPayload | undefined =
+    input.personalizationContext ||
+    (input.familyContext && input.familyContext.personalizationActive ? input.familyContext : undefined) ||
+    input.familyContext?.personalizationContext;
 
   // 1. Destination Extraction
   let resolvedDestination: string | null = null;
@@ -83,27 +89,47 @@ export function normalizeMatchingRequirements(
     totalGuests = fc.totalGuests ?? (adultsCount + childrenCount + infantsCount);
     minCapacity = p6.travelIntent.accommodation?.minCapacity ?? totalGuests;
     isMandatoryCapacity = totalGuests > 2 || (p6.travelIntent.accommodation?.minCapacity !== null && p6.travelIntent.accommodation?.minCapacity !== undefined);
-  } else if (legacy) {
-    totalGuests = legacy.totalGuests || (legacy.kidsAges && legacy.kidsAges.length > 0 ? 2 + legacy.kidsAges.length : 2);
+  } else if (legacy && (legacy.totalGuests || (legacy.kidsAges && legacy.kidsAges.length > 0) || legacy.adultsCount || legacy.childrenCount || legacy.minRoomCapacity || legacy.hasMandatoryCapacity)) {
+    // Current turn explicitly specified occupancy or room capacity constraint in legacy intent
+    totalGuests = legacy.totalGuests || (legacy.kidsAges && legacy.kidsAges.length > 0 ? (legacy.adultsCount || 2) + legacy.kidsAges.length : (legacy.adultsCount || 2));
     kidsAges = legacy.kidsAges || [];
-    childrenCount = kidsAges.length;
+    childrenCount = kidsAges.length || legacy.childrenCount || 0;
     // Categorize kids into age bands
     kidsAges.forEach(age => {
       if (age < 2) {
         ageBands.infants++;
         infantsCount++;
-      } else if (age < 5) {
+      } else if (age < 4) {
         ageBands.toddlers++;
-      } else if (age < 13) {
+      } else if (age <= 12) {
         ageBands.children++;
       } else {
         ageBands.teens++;
       }
     });
-    adultsCount = Math.max(1, totalGuests - childrenCount);
+    adultsCount = legacy.adultsCount || Math.max(1, totalGuests - childrenCount);
     ageBands.adults = adultsCount;
     minCapacity = legacy.minRoomCapacity || totalGuests;
     isMandatoryCapacity = Boolean(legacy.hasMandatoryCapacity || (legacy.minRoomCapacity && legacy.minRoomCapacity > 2));
+  } else if (persCtx?.personalizationActive && persCtx.effectiveOccupancy.occupancySource === 'PROFILE_FAMILY') {
+    // Inherit from verified family profile when current turn did not explicitly override
+    adultsCount = persCtx.effectiveOccupancy.adultsCount;
+    childrenCount = persCtx.effectiveOccupancy.childrenCount;
+    infantsCount = persCtx.effectiveOccupancy.infantsCount;
+    totalGuests = persCtx.effectiveOccupancy.totalGuests;
+    kidsAges = [...persCtx.effectiveOccupancy.kidsAges];
+    ageBands = { ...persCtx.effectiveOccupancy.ageBands };
+    minCapacity = persCtx.effectiveOccupancy.minCapacity;
+    isMandatoryCapacity = persCtx.effectiveOccupancy.isMandatoryCapacity;
+  } else if (legacy) {
+    // Default fallback legacy occupancy
+    totalGuests = 2;
+    adultsCount = 2;
+    childrenCount = 0;
+    infantsCount = 0;
+    ageBands.adults = 2;
+    minCapacity = 2;
+    isMandatoryCapacity = false;
   }
 
   // 3. Budget Extraction
@@ -345,6 +371,55 @@ export function normalizeMatchingRequirements(
     }
   }
 
+  // 11b. Apply Profile-Level Personalization Preferences (if not overridden by current trip)
+  if (persCtx?.personalizationActive) {
+    if (maxBudgetPerNight === null && persCtx.effectivePreferences.maxBudgetPerNight) {
+      maxBudgetPerNight = persCtx.effectivePreferences.maxBudgetPerNight;
+      currency = persCtx.effectivePreferences.currency;
+      isMandatoryBudget = persCtx.effectivePreferences.isMandatoryBudget;
+    }
+    if (preferredCategory === null && persCtx.effectivePreferences.preferredCategory) {
+      preferredCategory = persCtx.effectivePreferences.preferredCategory;
+      categoryPriority = 'PREFERRED';
+    }
+    if (kitchen.type === 'NONE' && persCtx.effectivePreferences.kitchen.type !== 'NONE') {
+      kitchen = {
+        type: persCtx.effectivePreferences.kitchen.type,
+        priority: persCtx.effectivePreferences.kitchen.isMandatory ? 'MANDATORY' : 'PREFERRED',
+      };
+    }
+    if (laundry.type === 'NONE' && persCtx.effectivePreferences.laundry.type !== 'NONE') {
+      laundry = {
+        type: persCtx.effectivePreferences.laundry.type,
+        priority: persCtx.effectivePreferences.laundry.isMandatory ? 'MANDATORY' : 'PREFERRED',
+      };
+    }
+    if (!kidsFacilities.kidsClub.requested && persCtx.effectivePreferences.kidsClubRequired) {
+      kidsFacilities.kidsClub = { requested: true, priority: 'PREFERRED' };
+    }
+    if (!kidsFacilities.pool.requested && persCtx.effectivePreferences.poolRequired) {
+      kidsFacilities.pool = { requested: true, kidsPoolRequired: false, priority: 'PREFERRED' };
+    }
+    if (!infantCare.infantCareService.requested && persCtx.effectivePreferences.infantCareRequired) {
+      infantCare.infantCareService = { requested: true, supervisedRequired: false, priority: 'PREFERRED' };
+    }
+    if (!connectingRooms.requested && persCtx.effectivePreferences.connectingRoomsRequired) {
+      connectingRooms = { requested: true, guaranteedRequired: false, priority: 'PREFERRED' };
+    }
+    if (persCtx.effectivePreferences.dietaryRestrictions && persCtx.effectivePreferences.dietaryRestrictions.length > 0) {
+      dining.dietaryRestrictions = Array.from(new Set([...dining.dietaryRestrictions, ...persCtx.effectivePreferences.dietaryRestrictions]));
+      dining.priority = 'MANDATORY';
+    }
+    if (persCtx.effectivePreferences.accessibilityNeeds && persCtx.effectivePreferences.accessibilityNeeds.length > 0) {
+      const needs = persCtx.effectivePreferences.accessibilityNeeds.map(n => n.toLowerCase());
+      if (needs.some(n => n.includes('elevator'))) accessibility.elevatorRequired = true;
+      if (needs.some(n => n.includes('step') || n.includes('flat') || n.includes('ramp'))) accessibility.stepFreeAccess = true;
+      if (needs.some(n => n.includes('room') || n.includes('wheelchair'))) accessibility.accessibleRoom = true;
+      if (needs.some(n => n.includes('bath') || n.includes('shower'))) accessibility.accessibleBathroom = true;
+      accessibility.priority = 'MANDATORY';
+    }
+  }
+
   // 12. Preferred Amenities (Soft)
   const preferredAmenities: string[] = [];
   if (p6?.travelIntent?.additionalConstraints) {
@@ -428,5 +503,6 @@ export function normalizeMatchingRequirements(
     preferredAmenities: Array.from(new Set(preferredAmenities)),
     explicitExclusions: [],
     rawRequirementsRegistry,
+    personalizationContext: persCtx,
   };
 }

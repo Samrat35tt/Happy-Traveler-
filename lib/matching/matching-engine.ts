@@ -29,6 +29,7 @@ import {
   MATCHING_ENGINE_VERSION,
   SCORING_MODEL_VERSION,
   MatchingEngineConfig,
+  PersonalizationContextPayload,
 } from './types';
 import { normalizeMatchingRequirements } from './input-adapter';
 import { retrieveCandidateHotels } from './candidate-retrieval';
@@ -42,6 +43,7 @@ import {
 import { generateStructuredExplanation } from './explanation-generator';
 import {
   generateMatchingCacheKey,
+  buildDeterministicMatchingCacheKey,
   getCachedMatchingResult,
   setCachedMatchingResult,
 } from './cache';
@@ -50,6 +52,7 @@ export interface MatchingExecutionOptions {
   phase6Output?: StructuredTravelRequirementOutput;
   legacyIntent?: Partial<ParsedTripIntent>;
   familyContext?: any;
+  personalizationContext?: PersonalizationContextPayload;
   requestId?: string;
   config?: Partial<MatchingEngineConfig>;
   skipCache?: boolean;
@@ -76,6 +79,7 @@ export async function executeMatchingEngine(
     legacyIntent: options.legacyIntent,
     familyContext: options.familyContext,
     requestId: options.requestId,
+    personalizationContext: options.personalizationContext || options.familyContext?.personalizationContext,
   });
 
   const rawDest = requirements.destination.resolvedDestination || requirements.destination.rawMention || '';
@@ -126,11 +130,8 @@ export async function executeMatchingEngine(
     return emptyResponse;
   }
 
-  // Check cache
-  const cacheKey = generateMatchingCacheKey(
-    `${rawDest}:${requirements.occupancy.minCapacity}:${requirements.budget?.maxBudgetPerNight || 0}`,
-    requirements.contextVersion || 1
-  );
+  // Check cache (strictly incorporate deterministic normalized hash of all recommendation-affecting inputs)
+  const cacheKey = buildDeterministicMatchingCacheKey(requirements);
 
   if (!options.skipCache) {
     const cached = getCachedMatchingResult(cacheKey);
@@ -226,7 +227,8 @@ export async function executeMatchingEngine(
       item.eligibility,
       item.scoring,
       rankingPosition,
-      item.evidence
+      item.evidence,
+      requirements.personalizationContext
     );
 
     const budgetStatus = evaluateBudgetClassification(
@@ -261,6 +263,8 @@ export async function executeMatchingEngine(
       scoreComponents: item.scoring.components,
       dataQuality: item.evidence.dataQuality,
       explanation,
+      personalizationHighlights: explanation.personalizationHighlights,
+      familySuitabilitySummary: explanation.familySuitabilitySummary,
       claimProvenance: item.evidence.claimProvenance,
     };
   });
@@ -272,7 +276,8 @@ export async function executeMatchingEngine(
       item.eligibility,
       item.scoring,
       rankingPosition,
-      item.evidence
+      item.evidence,
+      requirements.personalizationContext
     );
 
     const budgetStatus = evaluateBudgetClassification(
@@ -307,6 +312,8 @@ export async function executeMatchingEngine(
       scoreComponents: item.scoring.components,
       dataQuality: item.evidence.dataQuality,
       explanation,
+      personalizationHighlights: explanation.personalizationHighlights,
+      familySuitabilitySummary: explanation.familySuitabilitySummary,
       claimProvenance: item.evidence.claimProvenance,
     };
   });
@@ -363,7 +370,7 @@ export async function executeMatchingEngine(
   };
 
   // Cache response if valid
-  if (!options.skipCache && eligibleCandidates.length > 0) {
+  if (!options.skipCache) {
     setCachedMatchingResult(cacheKey, response);
   }
 

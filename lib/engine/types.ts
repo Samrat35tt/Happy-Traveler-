@@ -16,6 +16,8 @@ export interface UserFamilyContext {
   travelStyle?: string;
   conversationHistory?: ChatHistoryMessage[];
   destination?: string;
+  personalizationContext?: any;
+  userId?: string;
 }
 
 export type RequirementStatus = 'PASS' | 'FAIL' | 'UNKNOWN' | 'CONFLICT';

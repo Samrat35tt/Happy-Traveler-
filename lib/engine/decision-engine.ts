@@ -670,7 +670,7 @@ export async function runHappyTravelerEngine(
 
   // If no hotel passes all mandatory requirements, return a clear no-match or needs-verification response.
   if (eligibleHotels.length === 0) {
-    let reply = await synthesizePersonalizedReply(userMessage, parsedIntent, [], hotelList);
+    let reply = await synthesizePersonalizedReply(userMessage, parsedIntent, [], hotelList, familyContext?.personalizationContext);
     const validation = validateGeneratedResponse(reply, [], parsedIntent, hotelList);
     if (!validation.isValid) {
       reply = validation.sanitizedReply;
@@ -745,7 +745,7 @@ export async function runHappyTravelerEngine(
   const recommendedHotels = eligibleHotels.slice(0, 3);
 
   // 5. Generate Personalized Conversational Recommendation via OpenAI
-  let reply = await synthesizePersonalizedReply(userMessage, parsedIntent, recommendedHotels);
+  let reply = await synthesizePersonalizedReply(userMessage, parsedIntent, recommendedHotels, hotelList, familyContext?.personalizationContext);
 
   // 5b. FIX 4: Validate every generated response against original database records and eligibility results
   const validation = validateGeneratedResponse(reply, recommendedHotels, parsedIntent, hotelList);
@@ -762,6 +762,7 @@ export async function runHappyTravelerEngine(
       phase6Output: orchestration.output,
       legacyIntent: parsedIntent,
       familyContext,
+      personalizationContext: familyContext?.personalizationContext,
     });
     // Phase 9: Asynchronously evaluate recommendation quality for product intelligence
     evaluateRecommendationQuality({
@@ -983,7 +984,8 @@ async function synthesizePersonalizedReply(
   userMessage: string,
   intent: ParsedTripIntent,
   hotels: RecommendedHotel[],
-  candidateHotels: HotelRecord[] = []
+  candidateHotels: HotelRecord[] = [],
+  personalizationContext?: any
 ): Promise<string> {
   const topHotel = hotels[0];
   const isBengali = /[\u0980-\u09FF]/.test(userMessage);
@@ -1064,6 +1066,9 @@ CRITICAL ARCHITECTURAL DIRECTIVE (FIX 2 & FIX 3: STRICT DATABASE ATTRIBUTE FIDEL
 
 USER REQUEST: "${userMessage}"
 REQUESTED DESTINATION: ${intent.destination || 'Not specified'}
+${personalizationContext?.personalizationActive ? `PERSONALIZATION CONTEXT:
+- Tailored for registered family of ${personalizationContext.effectiveOccupancy.totalGuests} (${personalizationContext.effectiveOccupancy.adultsCount} adults, ${personalizationContext.effectiveOccupancy.childrenCount} children${personalizationContext.effectiveOccupancy.kidsAges.length > 0 ? `, ages: ${personalizationContext.effectiveOccupancy.kidsAges.join(', ')}` : ''}).
+${personalizationContext.activePreferences.travelStyle ? `- Preferred travel style: ${personalizationContext.activePreferences.travelStyle}\n` : ''}${personalizationContext.activePreferences.foodPreferences?.length ? `- Dietary preferences: ${personalizationContext.activePreferences.foodPreferences.join(', ')}\n` : ''}Acknowledge this family context naturally without generic boilerplate.` : ''}
 
 VERIFIED DATABASE RECORD FOR TOP RECOMMENDATION:
 - Hotel Name: ${topHotel.name}
@@ -1218,11 +1223,15 @@ STRICT STYLE & FORMAT INSTRUCTIONS:
     ? `\n\nClarification Needed: ${intent.clarificationPrompt}`
     : '';
 
+  const familyIntro = personalizationContext?.personalizationActive && personalizationContext.effectiveOccupancy.totalGuests > 1
+    ? `Tailored for your family of ${personalizationContext.effectiveOccupancy.totalGuests}: `
+    : '';
+
   if (topHotel.isSynthetic) {
     return `${destinationNote}Notice: ${topHotel.name} is a database test match (NOT VERIFIED — SYNTHETIC TEST DATA). This synthetic test record matches your search requirements, but is not a verified real-world property:\n\n${requirementsMetBullets}${supervisionDisclosure}${clarificationText}`;
   }
 
-  return `${destinationNote}Yay! 🎉 ${topHotel.name} is a verified match for your family (Match score: ${topHotel.matchScore}%):\n\n${requirementsMetBullets}${supervisionDisclosure}${clarificationText}`;
+  return `${destinationNote}${familyIntro}Yay! 🎉 ${topHotel.name} is a verified match for your family (Match score: ${topHotel.matchScore}%):\n\n${requirementsMetBullets}${supervisionDisclosure}${clarificationText}`;
 }
 
 function generateFollowUpSuggestions(intent: ParsedTripIntent, hotels: RecommendedHotel[], isBengali: boolean = false): string[] {

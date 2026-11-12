@@ -116,6 +116,39 @@ export function scoreHotelPreferences(
   famScore = Math.max(30, Math.min(100, 70 + (passedCount * 8) - (failedPrefCount * 10) - (unknownCount * 5)));
   famExplanation = `${passedCount} family requirements verified, ${failedPrefCount} preferred unmet.`;
 
+  // Apply personalization bonuses if active
+  const persCtx = requirements.personalizationContext;
+  if (persCtx?.personalizationActive) {
+    let persBonus = 0;
+    const bonusReasons: string[] = [];
+
+    // Check travel style alignment
+    if (persCtx.activePreferences.travelStyle) {
+      const style = persCtx.activePreferences.travelStyle.toLowerCase();
+      const desc = ((hotel.name || '') + ' ' + (hotel.category || '')).toLowerCase();
+      if (desc.includes(style) || (style.includes('family') && hotel.kids_club_age_range)) {
+        persBonus += 5;
+        bonusReasons.push(`Aligned with ${persCtx.activePreferences.travelStyle} travel style.`);
+      }
+    }
+
+    // Check specific child age alignment
+    const ageBands = persCtx.effectiveOccupancy.ageBands;
+    if (ageBands && ageBands.infants > 0 && hotel.infant_care_status?.toLowerCase().includes('available')) {
+      persBonus += 5;
+      bonusReasons.push('Verified infant care matches family infant.');
+    }
+    if (ageBands && (ageBands.children > 0 || ageBands.toddlers > 0) && hotel.kids_club_age_range) {
+      persBonus += 5;
+      bonusReasons.push(`Kids club (${hotel.kids_club_age_range}) matches children's age band.`);
+    }
+
+    if (persBonus > 0) {
+      famScore = Math.min(100, famScore + persBonus);
+      famExplanation += ` ${bonusReasons.join(' ')}`;
+    }
+  }
+
   const familyPreferenceAlignment: ScoreComponentBreakdown = {
     componentName: 'familyPreferenceAlignment',
     rawScore: famScore,
