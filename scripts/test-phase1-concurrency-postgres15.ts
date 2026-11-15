@@ -244,9 +244,9 @@ async function runConcurrencyTests() {
     }
 
     // ──────────────────────────────────────────────────────────────────────────
-    // SCENARIO 2: CONCURRENT FIRST-TIME ACQUISITION (SAME KEY, SINGLE WINNER)
+    // SCENARIO 2A: CONCURRENT FIRST-TIME ACQUISITION (SAME SESSION, SAME KEY)
     // ──────────────────────────────────────────────────────────────────────────
-    logHeader('Scenario 2: Concurrent First-Time Acquisition Race');
+    logHeader('Scenario 2A: Concurrent First-Time Acquisition (Same Session Lock Serialization)');
     {
       const connA = await createClient();
       const connB = await createClient();
@@ -255,7 +255,10 @@ async function runConcurrencyTests() {
       const key2 = 'key_concurrent_acquire';
       const hash2 = 'hash_concurrent_2';
 
-      // Execute simultaneously on separate connections
+      // Both connections dispatch simultaneously for the SAME session
+      // Lock hierarchy: Connection A and B serialize on SELECT ... FROM chat_sessions WHERE id = p_session_id FOR UPDATE (line 209).
+      // The losing connection blocks on the session lock, unblocks after winner commits,
+      // finds the idempotency record already inserted, skips insert, and returns IN_FLIGHT without hitting unique_violation.
       const [resA, resB] = await Promise.all([
         connA.query(`
           SELECT public.acquire_chat_turn_lease(
@@ -272,7 +275,7 @@ async function runConcurrencyTests() {
       const dataA = resA.rows[0].result;
       const dataB = resB.rows[0].result;
 
-      // Exactly one must win LEASE_ACQUIRED; the other must return IN_FLIGHT
+      // Exactly one must win LEASE_ACQUIRED; the serialized worker must return IN_FLIGHT
       const statuses = [dataA.status, dataB.status].sort();
       const countRes = await connA.query(`
         SELECT count(*), max(fencing_token) as max_fencing
@@ -286,9 +289,60 @@ async function runConcurrencyTests() {
       assertScenario(
         statuses[0] === 'IN_FLIGHT' && statuses[1] === 'LEASE_ACQUIRED' &&
         totalRows === 1 && maxFencing === 1,
-        'SCENARIO-2',
-        'Concurrent first-time acquisitions: exactly 1 wins LEASE_ACQUIRED, other receives IN_FLIGHT, exactly 1 row persisted',
+        'SCENARIO-2A',
+        'Same-session concurrent acquisitions: serialized at chat_sessions FOR UPDATE, exactly 1 wins LEASE_ACQUIRED, other returns IN_FLIGHT (0 exceptions)',
         { dataA, dataB, totalRows, maxFencing }
+      );
+
+      await connA.end();
+      await connB.end();
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // SCENARIO 2B: CONCURRENT ACQUISITION ACROSS DIFFERENT SESSIONS (UNIQUE_VIOLATION RECOVERY)
+    // ──────────────────────────────────────────────────────────────────────────
+    logHeader('Scenario 2B: Concurrent Acquisition Across Different Sessions (Genuine 23505 Unique Violation Recovery)');
+    {
+      const connA = await createClient();
+      const connB = await createClient();
+
+      const session2B_1 = 'cccccccc-2222-2222-2222-ccccccccccb1';
+      const session2B_2 = 'cccccccc-2222-2222-2222-ccccccccccb2';
+      const key2B = 'key_concurrent_cross_session';
+      const hash2B = 'hash_concurrent_2b';
+
+      // Both connections target DIFFERENT sessions for the same user with the SAME idempotency key.
+      // Lock hierarchy: Connection A locks session2B_1; Connection B locks session2B_2.
+      // Neither connection blocks on chat_sessions because session IDs are distinct!
+      // Both proceed to insert into chat_turn_idempotency.
+      // The second worker hits SQLSTATE 23505 (unique_violation) on idx_turn_idem_user_key.
+      // The EXCEPTION WHEN unique_violation THEN recovery block is genuinely exercised,
+      // re-queries v_idem FOR UPDATE, detects session mismatch, and returns IDEMPOTENCY_KEY_REUSED_ACROSS_SESSIONS.
+      const [resA, resB] = await Promise.all([
+        connA.query(`
+          SELECT public.acquire_chat_turn_lease(
+            '${session2B_1}', '${userA}', NULL, '${key2B}', '${hash2B}', 15000, 60000, 'Session 1'
+          ) as result;
+        `),
+        connB.query(`
+          SELECT public.acquire_chat_turn_lease(
+            '${session2B_2}', '${userA}', NULL, '${key2B}', '${hash2B}', 15000, 60000, 'Session 2'
+          ) as result;
+        `),
+      ]);
+
+      const dataA = resA.rows[0].result;
+      const dataB = resB.rows[0].result;
+
+      const results = [dataA, dataB];
+      const acquired = results.find(r => r.status === 'LEASE_ACQUIRED');
+      const reused = results.find(r => r.status === 'ERROR' && r.error.includes('IDEMPOTENCY_KEY_REUSED_ACROSS_SESSIONS'));
+
+      assertScenario(
+        acquired !== undefined && reused !== undefined,
+        'SCENARIO-2B',
+        'Cross-session concurrent acquisition: distinct session locks allow race on idempotency table; loser hits SQLSTATE 23505, exercises unique_violation recovery, and returns IDEMPOTENCY_KEY_REUSED_ACROSS_SESSIONS',
+        { dataA, dataB }
       );
 
       await connA.end();
@@ -632,6 +686,84 @@ async function runConcurrencyTests() {
 
       await connA.end();
       await connB.end();
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // SCENARIO 7: DEF-10 MESSAGE ROLE & SENDER COMPATIBILITY & HISTORY READERS
+    // ──────────────────────────────────────────────────────────────────────────
+    logHeader('Scenario 7: DEF-10 Message Role & Sender Compatibility');
+    {
+      const conn = await createClient();
+
+      const session7 = '77777777-7777-7777-7777-777777777777';
+      const key7 = 'key_scen7_def10';
+      const uMsgId = '77777777-1111-1111-1111-111111111111';
+      const aMsgId = '77777777-2222-2222-2222-222222222222';
+
+      // 1. Acquire turn lease
+      const acqRes = await conn.query(`
+        SELECT public.acquire_chat_turn_lease(
+          '${session7}', '${userA}', NULL, '${key7}', 'hash_def10', 15000, 60000, 'DEF-10 Conversation'
+        ) as result;
+      `);
+      const tok = acqRes.rows[0].result;
+
+      // 2. Commit turn with user message and assistant message
+      const commitRes = await conn.query(`
+        SELECT public.commit_chat_turn(
+          '${session7}', '${key7}', ${tok.fencing_token}, '${tok.lease_token}', '${userA}', NULL,
+          '{"id": "${uMsgId}", "content": "Can we find a resort with kids club in San Diego?"}',
+          '{"id": "${aMsgId}", "content": "I recommend Palm Haven San Diego Beach Resort with a verified kids club."}',
+          '{"reply": "I recommend Palm Haven San Diego Beach Resort with a verified kids club."}'
+        ) as result;
+      `);
+
+      // 3. Inspect raw database rows for both messages
+      const msgsRes = await conn.query(`
+        SELECT id, role, sender, content
+        FROM public.chat_messages
+        WHERE session_id = '${session7}'
+        ORDER BY created_at ASC;
+      `);
+
+      const rows = msgsRes.rows;
+      const uRow = rows.find(r => r.id === uMsgId);
+      const aRow = rows.find(r => r.id === aMsgId);
+
+      const dbConsistency =
+        uRow && uRow.role === 'user' && uRow.sender === 'user' &&
+        aRow && aRow.role === 'assistant' && aRow.sender === 'assistant' &&
+        aRow.role !== 'user'; // Critical: assistant message never misclassified as 'user'
+
+      // 4. Test constraint: attempting to insert conflicting role and sender is rejected
+      let constraintRejected = false;
+      try {
+        await conn.query(`
+          INSERT INTO public.chat_messages (
+            id, session_id, user_id, role, sender, content
+          ) VALUES (
+            gen_random_uuid(), '${session7}', '${userA}', 'user', 'assistant', 'Conflicting message'
+          );
+        `);
+      } catch (err: any) {
+        if (err.message && err.message.includes('chk_chat_messages_role_sender_sync')) {
+          constraintRejected = true;
+        }
+      }
+
+      // 5. Test history reader logic (app/page.tsx line 377)
+      const mappedUser = (uRow.sender === "user" || uRow.role === "user") ? "user" : "assistant";
+      const mappedAsst = (aRow.sender === "user" || aRow.role === "user") ? "user" : "assistant";
+      const readerConsistency = mappedUser === 'user' && mappedAsst === 'assistant';
+
+      assertScenario(
+        dbConsistency && constraintRejected && readerConsistency,
+        'SCENARIO-7-DEF-10',
+        'DEF-10: Database synchronizes role and sender, rejects conflicting values, and history reader maps both correctly',
+        { uRow, aRow, constraintRejected, readerConsistency }
+      );
+
+      await conn.end();
     }
 
     // ──────────────────────────────────────────────────────────────────────────

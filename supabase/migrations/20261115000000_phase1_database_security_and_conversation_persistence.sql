@@ -37,8 +37,22 @@ ALTER TABLE IF EXISTS public.chat_messages ALTER COLUMN user_id DROP NOT NULL;
 ALTER TABLE IF EXISTS public.chat_messages ADD COLUMN IF NOT EXISTS guest_id TEXT;
 ALTER TABLE IF EXISTS public.chat_messages ADD COLUMN IF NOT EXISTS sender TEXT;
 ALTER TABLE IF EXISTS public.chat_messages ADD COLUMN IF NOT EXISTS hotels_payload JSONB DEFAULT '{}'::jsonb;
-ALTER TABLE IF EXISTS public.chat_messages ALTER COLUMN role DROP NOT NULL;
-ALTER TABLE IF EXISTS public.chat_messages ALTER COLUMN role SET DEFAULT 'user';
+-- DEF-10: Drop any misleading default on role so assistant messages are never silently misclassified
+ALTER TABLE IF EXISTS public.chat_messages ALTER COLUMN role DROP DEFAULT;
+-- Backfill any existing rows to ensure role and sender are mutually consistent
+UPDATE public.chat_messages SET sender = role WHERE sender IS NULL AND role IS NOT NULL;
+UPDATE public.chat_messages SET role = sender WHERE role IS NULL AND sender IS NOT NULL;
+
+-- Enforce strict role and sender synchronization: role and sender must never contradict each other
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conname = 'chk_chat_messages_role_sender_sync'
+  ) THEN
+    ALTER TABLE public.chat_messages ADD CONSTRAINT chk_chat_messages_role_sender_sync
+      CHECK (role IS NULL OR sender IS NULL OR role = sender);
+  END IF;
+END $$;
 
 -- Enforce strict mutual exclusivity: user_id OR guest_id must be populated
 DO $$
@@ -522,7 +536,7 @@ BEGIN
        (p_guest_id IS NOT NULL AND v_existing_user_msg.guest_id IS DISTINCT FROM p_guest_id) THEN
       RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_ID_CONFLICT: User message ID belongs to another identity');
     END IF;
-    IF v_existing_user_msg.sender IS DISTINCT FROM 'user' THEN
+    IF (v_existing_user_msg.sender IS DISTINCT FROM 'user' AND v_existing_user_msg.role IS DISTINCT FROM 'user') THEN
       RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_ID_CONFLICT: User message ID exists with sender mismatch');
     END IF;
     IF v_existing_user_msg.content IS DISTINCT FROM v_user_content THEN
@@ -540,7 +554,7 @@ BEGIN
        (p_guest_id IS NOT NULL AND v_existing_asst_msg.guest_id IS DISTINCT FROM p_guest_id) THEN
       RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_ID_CONFLICT: Assistant message ID belongs to another identity');
     END IF;
-    IF v_existing_asst_msg.sender IS DISTINCT FROM 'assistant' THEN
+    IF (v_existing_asst_msg.sender IS DISTINCT FROM 'assistant' AND v_existing_asst_msg.role IS DISTINCT FROM 'assistant') THEN
       RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_ID_CONFLICT: Assistant message ID exists with sender mismatch');
     END IF;
     IF v_existing_asst_msg.content IS DISTINCT FROM v_asst_content THEN
@@ -549,14 +563,16 @@ BEGIN
   END IF;
 
   -- 5. Atomic Message Writes: Both messages validated with zero conflicts
+  -- DEF-10: Populate BOTH role and sender with identical values to preserve full compatibility with all history readers
   IF v_existing_user_msg.id IS NULL THEN
     INSERT INTO public.chat_messages (
-      id, session_id, user_id, guest_id, sender, content, hotels_payload, created_at
+      id, session_id, user_id, guest_id, role, sender, content, hotels_payload, created_at
     ) VALUES (
       v_user_msg_id,
       p_session_id,
       p_user_id,
       p_guest_id,
+      'user',
       'user',
       v_user_content,
       COALESCE(p_user_message->'hotels_payload', '{}'::jsonb),
@@ -566,12 +582,13 @@ BEGIN
 
   IF v_existing_asst_msg.id IS NULL THEN
     INSERT INTO public.chat_messages (
-      id, session_id, user_id, guest_id, sender, content, hotels_payload, created_at
+      id, session_id, user_id, guest_id, role, sender, content, hotels_payload, created_at
     ) VALUES (
       v_asst_msg_id,
       p_session_id,
       p_user_id,
       p_guest_id,
+      'assistant',
       'assistant',
       v_asst_content,
       COALESCE(p_assistant_message->'hotels_payload', '{}'::jsonb),

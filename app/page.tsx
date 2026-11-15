@@ -374,7 +374,7 @@ export default function HappyTravelerApp() {
             const p = m.hotels_payload && typeof m.hotels_payload === "object" ? m.hotels_payload : {};
             return {
               id: m.id,
-              sender: m.sender === "user" ? "user" : "assistant",
+              sender: (m.sender === "user" || m.role === "user") ? "user" : "assistant",
               text: m.content || "",
               timestamp: new Date(m.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
               horizontalHotels: Array.isArray(p.horizontalHotels) ? p.horizontalHotels : undefined,
