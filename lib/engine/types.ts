@@ -1,3 +1,5 @@
+import type { CanonicalConversationState } from './canonical-state/types';
+
 export interface FamilyMember {
   id?: string;
   name?: string;
@@ -18,6 +20,8 @@ export interface UserFamilyContext {
   destination?: string;
   personalizationContext?: any;
   userId?: string;
+  canonicalState?: CanonicalConversationState;
+  sessionId?: string;
 }
 
 export type RequirementStatus = 'PASS' | 'FAIL' | 'UNKNOWN' | 'CONFLICT';
@@ -499,6 +503,7 @@ export interface EngineDecisionResult {
   eligibilityStatus?: 'MATCHES_FOUND' | 'POTENTIAL_MATCHES_ONLY' | 'NO_ELIGIBLE_MATCHES' | 'INSUFFICIENT_REQUIREMENTS' | 'UNKNOWN' | 'NEEDS_VERIFICATION' | 'INSUFFICIENT_INPUT';
   phase6Output?: StructuredTravelRequirementOutput;
   phase7Response?: any;
+  canonicalState?: CanonicalConversationState;
 }
 
 // =============================================================================

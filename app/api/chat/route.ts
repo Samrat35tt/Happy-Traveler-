@@ -19,6 +19,11 @@ export async function POST(req: NextRequest) {
   let leaseToken = '';
   let isLeaseAcquired = false;
   let supabaseAdmin: ReturnType<typeof createAdminClient> | null = null;
+  let userId: string | null = null;
+  let guestId: string | null = null;
+  let currentStateVersion: number | null = null;
+  let currentCanonicalState: any = null;
+  let finalStateVersion: number | null = null;
 
   try {
     // 1. Identify Client IP & User Anchor
@@ -228,6 +233,7 @@ export async function POST(req: NextRequest) {
             data: leaseData.response_payload,
             sessionId,
             idempotencyKey,
+            stateVersion: leaseData.state_version ?? 0,
             replayed: true,
             rateLimit: {
               remaining: Math.max(0, 30 - rateStatus.count),
@@ -259,6 +265,8 @@ export async function POST(req: NextRequest) {
           fencingToken = leaseData.fencing_token;
           leaseToken = leaseData.lease_token;
           isLeaseAcquired = true;
+          currentStateVersion = typeof leaseData.state_version === 'number' ? leaseData.state_version : 0;
+          currentCanonicalState = leaseData.canonical_state || null;
         }
       }
     }
@@ -273,6 +281,8 @@ export async function POST(req: NextRequest) {
       destination: typeof destination === 'string' ? destination : undefined,
       personalizationContext,
       userId: authenticatedUser?.id,
+      canonicalState: currentCanonicalState,
+      sessionId,
     });
 
     // Clean markdown asterisks
@@ -314,12 +324,14 @@ export async function POST(req: NextRequest) {
         },
         p_response_data: result,
         p_session_title: commitTitle,
+        p_canonical_state: result.canonicalState || null,
+        p_expected_state_version: currentStateVersion,
       });
 
       if (commitErr || commitResult?.status === 'ERROR') {
         const errorDetail = commitErr?.message || commitResult?.error || 'COMMIT_FAILED';
         console.error('[Chat Turn Commit Error]:', errorDetail);
-        const isConflict = errorDetail.includes('CONFLICT') || errorDetail.includes('FENCING') || errorDetail.includes('LEASE');
+        const isConflict = errorDetail.includes('CONFLICT') || errorDetail.includes('FENCING') || errorDetail.includes('LEASE') || errorDetail.includes('STATE_VERSION');
         return NextResponse.json(
           {
             success: false,
@@ -328,6 +340,10 @@ export async function POST(req: NextRequest) {
           },
           { status: isConflict ? 409 : 500 }
         );
+      }
+
+      if (commitResult?.state_version !== undefined) {
+        finalStateVersion = commitResult.state_version;
       }
     }
 
@@ -375,6 +391,7 @@ export async function POST(req: NextRequest) {
       userMessageId,
       assistantMessageId,
       idempotencyKey,
+      stateVersion: finalStateVersion ?? (currentStateVersion !== null ? currentStateVersion + 1 : undefined),
       rateLimit: {
         remaining: Math.max(0, 30 - rateStatus.count),
         limit: 30,

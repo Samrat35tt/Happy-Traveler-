@@ -35,6 +35,8 @@ import {
   pruneStaleRegistryEntries,
 } from './hotel-registry';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
+import { processCanonicalConversationTurn } from './canonical-state/canonical-state-engine';
+import { createEmptyCanonicalState } from './canonical-state/lifecycle-engine';
 
 function getSupabaseClient() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://placeholder-project.supabase.co";
@@ -376,6 +378,27 @@ export async function runHappyTravelerEngine(
   const isBengali = /[\u0980-\u09FF]/.test(userMessage);
   const history = conversationHistory || familyContext?.conversationHistory || [];
 
+  // Phase 2: Canonical Conversation State & Requirement Lifecycle Engine
+  const currentCanonicalState = familyContext?.canonicalState || createEmptyCanonicalState(familyContext?.sessionId);
+  const turnResult = processCanonicalConversationTurn(currentCanonicalState, {
+    userMessage,
+    sourceMessageId: null,
+  });
+  const activeCanonicalState = turnResult.updatedState;
+
+  if (turnResult.readiness.status === 'CONFLICTED') {
+    return {
+      responseType: 'CLARIFICATION',
+      reply: turnResult.clarificationPrompt || 'We noticed a conflict in your travel preferences. Could you clarify your requirements so we can find the best match?',
+      recommendedHotels: [],
+      followUpSuggestions: ['Clarify destination', 'Update preferences'],
+      parsedIntent: turnResult.parsedIntent,
+      classification: 'NEEDS_CLARIFICATION' as any,
+      eligibilityStatus: 'INSUFFICIENT_INPUT',
+      canonicalState: activeCanonicalState,
+    };
+  }
+
   // Phase 6: Requirement Understanding Pipeline
   const orchestration = await understandTravelRequirements({
     userMessage,
@@ -439,6 +462,7 @@ export async function runHappyTravelerEngine(
       classification: preClassification.category,
       decision: preClassification.decision,
       phase6Output: orchestration.output,
+      canonicalState: activeCanonicalState,
     };
   }
 
@@ -478,6 +502,39 @@ export async function runHappyTravelerEngine(
     parsedIntent.phase6 = orchestration.output;
   }
 
+  // Reconcile with Phase 2 canonical state (authoritative requirements)
+  const canonicalIntent = turnResult.parsedIntent;
+  if (canonicalIntent.destination) {
+    parsedIntent.destination = canonicalIntent.destination;
+  }
+  if (canonicalIntent.adultsCount !== null && canonicalIntent.adultsCount !== undefined) {
+    parsedIntent.adultsCount = canonicalIntent.adultsCount;
+  }
+  if (canonicalIntent.childrenCount !== null && canonicalIntent.childrenCount !== undefined) {
+    parsedIntent.childrenCount = canonicalIntent.childrenCount;
+  }
+  if (canonicalIntent.kidsAges && canonicalIntent.kidsAges.length > 0) {
+    parsedIntent.kidsAges = canonicalIntent.kidsAges;
+  }
+  if (canonicalIntent.maxBudgetPerNight) {
+    parsedIntent.maxBudgetPerNight = canonicalIntent.maxBudgetPerNight;
+  }
+  for (const amenity of canonicalIntent.keyAmenities) {
+    if (!parsedIntent.keyAmenities.includes(amenity)) {
+      parsedIntent.keyAmenities.push(amenity);
+    }
+  }
+  if (canonicalIntent.requiresConnectingRooms) {
+    parsedIntent.requiresConnectingRooms = true;
+  }
+  if (canonicalIntent.requiresInfantCare) {
+    parsedIntent.requiresInfantCare = true;
+  }
+  if (canonicalIntent.requiresKitchen || canonicalIntent.requiresFullKitchen) {
+    parsedIntent.requiresKitchen = true;
+    parsedIntent.requiresFullKitchen = canonicalIntent.requiresFullKitchen;
+  }
+
   // Re-classify with merged intent (now that destination and full context are resolved)
   const classification = classifyUserMessage(userMessage, {
     history,
@@ -502,6 +559,7 @@ export async function runHappyTravelerEngine(
       classification: classification.category,
       decision: classification.decision,
       phase6Output: orchestration.output,
+      canonicalState: activeCanonicalState,
     };
   }
 
@@ -509,7 +567,10 @@ export async function runHappyTravelerEngine(
   if (classification.category === 'RESULT_COMPARISON' || preClassification.category === 'RESULT_COMPARISON') {
     const requestedNames = classification.comparisonHotelNames || preClassification.comparisonHotelNames || [];
     const comparisonResult = await executeHotelComparison(requestedNames, userMessage, parsedIntent, orchestration.output);
-    return comparisonResult;
+    return {
+      ...comparisonResult,
+      canonicalState: activeCanonicalState,
+    };
   }
 
   // 2c. Handle Comparison Factual Follow-Up ("Which of these has a full kitchen?", "Which one has a pool?")
@@ -518,7 +579,12 @@ export async function runHappyTravelerEngine(
     history.length > 0
   ) {
     const followUpRes = await executeComparisonAttributeFollowUp(userMessage, parsedIntent, history, orchestration.output);
-    if (followUpRes) return followUpRes;
+    if (followUpRes) {
+      return {
+        ...followUpRes,
+        canonicalState: activeCanonicalState,
+      };
+    }
   }
 
   // Handle hotel-specific inquiry without launching a blind retrieval
@@ -538,6 +604,7 @@ export async function runHappyTravelerEngine(
       classification: classification.category,
       decision: classification.decision,
       phase6Output: orchestration.output,
+      canonicalState: activeCanonicalState,
     };
   }
 
@@ -560,6 +627,7 @@ export async function runHappyTravelerEngine(
       classification: classification.category,
       decision: 'CLARIFY',
       phase6Output: orchestration.output,
+      canonicalState: activeCanonicalState,
     };
   }
 
@@ -704,6 +772,7 @@ export async function runHappyTravelerEngine(
         classification: classification.category,
         decision: classification.decision,
         phase6Output: orchestration.output,
+        canonicalState: activeCanonicalState,
       };
     }
 
@@ -737,6 +806,7 @@ export async function runHappyTravelerEngine(
       classification: classification.category,
       decision: classification.decision,
       phase6Output: orchestration.output,
+      canonicalState: activeCanonicalState,
     };
   }
 
@@ -787,6 +857,7 @@ export async function runHappyTravelerEngine(
     decision: classification.decision,
     phase6Output: orchestration.output,
     phase7Response,
+    canonicalState: activeCanonicalState,
   };
 }
 
