@@ -11,14 +11,34 @@
 BEGIN;
 
 -- ─── 1. CHAT SESSIONS & CHAT MESSAGES SCHEMA ADJUSTMENTS ──────────────────────
+-- Ensure chat_sessions.id and chat_messages.session_id are UUID
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns 
+    WHERE table_schema = 'public' AND table_name = 'chat_sessions' AND column_name = 'id' AND data_type = 'text'
+  ) THEN
+    ALTER TABLE public.chat_messages DROP CONSTRAINT IF EXISTS chat_messages_session_id_fkey;
+    ALTER TABLE public.chat_sessions ALTER COLUMN id TYPE UUID USING id::UUID;
+    ALTER TABLE public.chat_messages ALTER COLUMN session_id TYPE UUID USING session_id::UUID;
+    ALTER TABLE public.chat_messages ADD CONSTRAINT chat_messages_session_id_fkey 
+      FOREIGN KEY (session_id) REFERENCES public.chat_sessions(id) ON DELETE CASCADE;
+  END IF;
+END $$;
+
 -- Allow guest sessions by dropping NOT NULL on user_id and adding guest_id
 ALTER TABLE IF EXISTS public.chat_sessions ALTER COLUMN user_id DROP NOT NULL;
 ALTER TABLE IF EXISTS public.chat_sessions ADD COLUMN IF NOT EXISTS guest_id TEXT;
 ALTER TABLE IF EXISTS public.chat_sessions ADD COLUMN IF NOT EXISTS is_migrating BOOLEAN DEFAULT FALSE;
 ALTER TABLE IF EXISTS public.chat_sessions ADD COLUMN IF NOT EXISTS migrated_at TIMESTAMPTZ;
 
+ALTER TABLE IF EXISTS public.chat_messages ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES public.profiles(id) ON DELETE CASCADE;
 ALTER TABLE IF EXISTS public.chat_messages ALTER COLUMN user_id DROP NOT NULL;
 ALTER TABLE IF EXISTS public.chat_messages ADD COLUMN IF NOT EXISTS guest_id TEXT;
+ALTER TABLE IF EXISTS public.chat_messages ADD COLUMN IF NOT EXISTS sender TEXT;
+ALTER TABLE IF EXISTS public.chat_messages ADD COLUMN IF NOT EXISTS hotels_payload JSONB DEFAULT '{}'::jsonb;
+ALTER TABLE IF EXISTS public.chat_messages ALTER COLUMN role DROP NOT NULL;
+ALTER TABLE IF EXISTS public.chat_messages ALTER COLUMN role SET DEFAULT 'user';
 
 -- Enforce strict mutual exclusivity: user_id OR guest_id must be populated
 DO $$
@@ -411,12 +431,12 @@ BEGIN
       RETURN jsonb_build_object('status', 'ERROR', 'error', 'UNAUTHORIZED_SESSION_ACCESS');
     END IF;
   ELSE
-    IF v_session.guest_id IS DISTINCT FROM p_guest_id THEN
-      RETURN jsonb_build_object('status', 'ERROR', 'error', 'UNAUTHORIZED_SESSION_ACCESS');
-    END IF;
     -- Guard against migrating or already-migrated guest session
     IF v_session.is_migrating = TRUE OR v_session.migrated_at IS NOT NULL OR v_session.user_id IS NOT NULL THEN
       RETURN jsonb_build_object('status', 'ERROR', 'error', 'SESSION_MIGRATING_OR_MIGRATED: Cannot commit guest turn during or after session migration');
+    END IF;
+    IF v_session.guest_id IS DISTINCT FROM p_guest_id THEN
+      RETURN jsonb_build_object('status', 'ERROR', 'error', 'UNAUTHORIZED_SESSION_ACCESS');
     END IF;
   END IF;
 
@@ -702,11 +722,12 @@ BEGIN
       RETURN jsonb_build_object('status', 'ERROR', 'error', 'UNAUTHORIZED_SESSION_ACCESS');
     END IF;
   ELSE
-    IF v_session.guest_id IS DISTINCT FROM p_guest_id THEN
-      RETURN jsonb_build_object('status', 'ERROR', 'error', 'UNAUTHORIZED_SESSION_ACCESS');
-    END IF;
+    -- Guard against migrating or already-migrated guest session
     IF v_session.is_migrating = TRUE OR v_session.migrated_at IS NOT NULL OR v_session.user_id IS NOT NULL THEN
       RETURN jsonb_build_object('status', 'ERROR', 'error', 'SESSION_MIGRATING_OR_MIGRATED: Cannot renew lease during or after session migration');
+    END IF;
+    IF v_session.guest_id IS DISTINCT FROM p_guest_id THEN
+      RETURN jsonb_build_object('status', 'ERROR', 'error', 'UNAUTHORIZED_SESSION_ACCESS');
     END IF;
   END IF;
 
