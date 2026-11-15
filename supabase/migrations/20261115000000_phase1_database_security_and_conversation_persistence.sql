@@ -57,8 +57,8 @@ CREATE TABLE IF NOT EXISTS public.chat_turn_idempotency (
     hard_deadline_at TIMESTAMPTZ NOT NULL,
     response_payload JSONB,
     error_message TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT TIMEZONE('utc'::text, NOW()),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT TIMEZONE('utc'::text, NOW()),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT chk_turn_owner CHECK ((user_id IS NOT NULL AND guest_id IS NULL) OR (user_id IS NULL AND guest_id IS NOT NULL))
 );
 
@@ -167,9 +167,9 @@ DECLARE
   v_hard_deadline INTERVAL;
   v_now TIMESTAMPTZ;
 BEGIN
-  v_now := TIMEZONE('utc'::text, NOW());
-  v_lease_duration := (p_lease_duration_ms || ' milliseconds')::INTERVAL;
-  v_hard_deadline := (p_hard_deadline_ms || ' milliseconds')::INTERVAL;
+  v_now := NOW();
+  v_lease_duration := (LEAST(GREATEST(p_lease_duration_ms, 5000), 60000) || ' milliseconds')::INTERVAL;
+  v_hard_deadline := (LEAST(GREATEST(p_hard_deadline_ms, 10000), 300000) || ' milliseconds')::INTERVAL;
 
   -- 1. Identity validation: exactly one identity must be provided
   IF (p_user_id IS NULL AND p_guest_id IS NULL) OR (p_user_id IS NOT NULL AND p_guest_id IS NOT NULL) THEN
@@ -215,81 +215,8 @@ BEGIN
     WHERE guest_id = p_guest_id AND idempotency_key = p_idempotency_key FOR UPDATE;
   END IF;
 
-  IF FOUND THEN
-    -- Check session alignment
-    IF v_idem.session_id IS DISTINCT FROM p_session_id THEN
-      RETURN jsonb_build_object('status', 'ERROR', 'error', 'IDEMPOTENCY_KEY_REUSED_ACROSS_SESSIONS');
-    END IF;
-
-    -- Canonical request hash verification
-    IF v_idem.request_hash IS DISTINCT FROM p_request_hash THEN
-      RETURN jsonb_build_object('status', 'ERROR', 'error', 'MISMATCHED_REQUEST_HASH: Idempotency key already used with different request payload');
-    END IF;
-
-    -- If completed, return cached response for replay
-    IF v_idem.status = 'COMPLETED' THEN
-      RETURN jsonb_build_object(
-        'status', 'COMPLETED_REPLAY',
-        'fencing_token', v_idem.fencing_token,
-        'response_payload', v_idem.response_payload
-      );
-    END IF;
-
-    -- If processing, check lease expiration and immutable hard deadline
-    IF v_idem.status = 'PROCESSING' THEN
-      IF v_now < v_idem.lease_expires_at THEN
-        RETURN jsonb_build_object('status', 'IN_FLIGHT', 'error', 'Turn is currently being processed by active worker');
-      END IF;
-
-      -- Lease expired -> check whether immutable hard deadline has passed
-      IF v_now >= v_idem.hard_deadline_at THEN
-        RETURN jsonb_build_object('status', 'ERROR', 'error', 'HARD_DEADLINE_EXCEEDED: Turn exceeded immutable hard execution deadline');
-      END IF;
-
-      -- Reclaim expired lease bounded by remaining hard deadline
-      v_lease_duration := LEAST(v_lease_duration, v_idem.hard_deadline_at - v_now);
-      v_fencing_token := v_idem.fencing_token + 1;
-      v_lease_token := gen_random_uuid();
-      UPDATE public.chat_turn_idempotency
-      SET fencing_token = v_fencing_token,
-          lease_token = v_lease_token,
-          lease_expires_at = v_now + v_lease_duration,
-          updated_at = v_now
-      WHERE id = v_idem.id;
-
-      RETURN jsonb_build_object(
-        'status', 'LEASE_ACQUIRED',
-        'fencing_token', v_fencing_token,
-        'lease_token', v_lease_token
-      );
-    END IF;
-
-    -- If failed, check hard deadline and allow safe retry inheriting existing hard deadline
-    IF v_idem.status = 'FAILED' THEN
-      IF v_now >= v_idem.hard_deadline_at THEN
-        RETURN jsonb_build_object('status', 'ERROR', 'error', 'HARD_DEADLINE_EXCEEDED: Failed turn exceeded immutable hard execution deadline');
-      END IF;
-
-      v_lease_duration := LEAST(v_lease_duration, v_idem.hard_deadline_at - v_now);
-      v_fencing_token := v_idem.fencing_token + 1;
-      v_lease_token := gen_random_uuid();
-      UPDATE public.chat_turn_idempotency
-      SET fencing_token = v_fencing_token,
-          lease_token = v_lease_token,
-          status = 'PROCESSING',
-          lease_expires_at = v_now + v_lease_duration,
-          error_message = NULL,
-          updated_at = v_now
-      WHERE id = v_idem.id;
-
-      RETURN jsonb_build_object(
-        'status', 'LEASE_ACQUIRED',
-        'fencing_token', v_fencing_token,
-        'lease_token', v_lease_token
-      );
-    END IF;
-  ELSE
-    -- Brand new turn: acquire new lease with race-safe insert
+  IF NOT FOUND THEN
+    -- Brand new turn: attempt race-safe insert
     v_fencing_token := 1;
     v_lease_token := gen_random_uuid();
 
@@ -336,22 +263,92 @@ BEGIN
         SELECT * INTO v_idem FROM public.chat_turn_idempotency
         WHERE guest_id = p_guest_id AND idempotency_key = p_idempotency_key FOR UPDATE;
       END IF;
-
-      IF FOUND THEN
-        IF v_idem.status = 'COMPLETED' THEN
-          RETURN jsonb_build_object(
-            'status', 'COMPLETED_REPLAY',
-            'fencing_token', v_idem.fencing_token,
-            'response_payload', v_idem.response_payload
-          );
-        END IF;
-        IF v_idem.status = 'PROCESSING' AND v_now < v_idem.lease_expires_at THEN
-          RETURN jsonb_build_object('status', 'IN_FLIGHT', 'error', 'Turn is currently being processed by active worker');
-        END IF;
-      END IF;
-
-      RETURN jsonb_build_object('status', 'IN_FLIGHT', 'error', 'Concurrent turn acquisition in progress');
     END;
+  END IF;
+
+  -- 4. Unified Validation & State Transition (Applies to both initial SELECT and unique_violation recovery)
+  IF v_idem.id IS NULL THEN
+    RETURN jsonb_build_object('status', 'ERROR', 'error', 'IDEMPOTENCY_RECORD_NOT_FOUND');
+  END IF;
+
+  -- Check session alignment
+  IF v_idem.session_id IS DISTINCT FROM p_session_id THEN
+    RETURN jsonb_build_object('status', 'ERROR', 'error', 'IDEMPOTENCY_KEY_REUSED_ACROSS_SESSIONS');
+  END IF;
+
+  -- Canonical request hash verification
+  IF v_idem.request_hash IS DISTINCT FROM p_request_hash THEN
+    RETURN jsonb_build_object('status', 'ERROR', 'error', 'MISMATCHED_REQUEST_HASH: Idempotency key already used with different request payload');
+  END IF;
+
+  -- Identity verification
+  IF (p_user_id IS NOT NULL AND v_idem.user_id IS DISTINCT FROM p_user_id) OR
+     (p_guest_id IS NOT NULL AND v_idem.guest_id IS DISTINCT FROM p_guest_id) THEN
+    RETURN jsonb_build_object('status', 'ERROR', 'error', 'IDENTITY_MISMATCH');
+  END IF;
+
+  -- If completed, return cached response for replay
+  IF v_idem.status = 'COMPLETED' THEN
+    RETURN jsonb_build_object(
+      'status', 'COMPLETED_REPLAY',
+      'fencing_token', v_idem.fencing_token,
+      'response_payload', v_idem.response_payload
+    );
+  END IF;
+
+  -- If processing, check lease expiration and immutable hard deadline
+  IF v_idem.status = 'PROCESSING' THEN
+    -- Lease active boundary: active when v_now < lease_expires_at
+    IF v_now < v_idem.lease_expires_at THEN
+      RETURN jsonb_build_object('status', 'IN_FLIGHT', 'error', 'Turn is currently being processed by active worker');
+    END IF;
+
+    -- Lease expired (v_now >= lease_expires_at) -> check immutable hard deadline
+    IF v_now >= v_idem.hard_deadline_at THEN
+      RETURN jsonb_build_object('status', 'ERROR', 'error', 'HARD_DEADLINE_EXCEEDED: Turn exceeded immutable hard execution deadline');
+    END IF;
+
+    -- Reclaim expired lease bounded by remaining hard deadline
+    v_lease_duration := LEAST(v_lease_duration, v_idem.hard_deadline_at - v_now);
+    v_fencing_token := v_idem.fencing_token + 1;
+    v_lease_token := gen_random_uuid();
+    UPDATE public.chat_turn_idempotency
+    SET fencing_token = v_fencing_token,
+        lease_token = v_lease_token,
+        lease_expires_at = v_now + v_lease_duration,
+        updated_at = v_now
+    WHERE id = v_idem.id;
+
+    RETURN jsonb_build_object(
+      'status', 'LEASE_ACQUIRED',
+      'fencing_token', v_fencing_token,
+      'lease_token', v_lease_token
+    );
+  END IF;
+
+  -- If failed, check hard deadline and allow safe retry inheriting existing hard deadline
+  IF v_idem.status = 'FAILED' THEN
+    IF v_now >= v_idem.hard_deadline_at THEN
+      RETURN jsonb_build_object('status', 'ERROR', 'error', 'HARD_DEADLINE_EXCEEDED: Failed turn exceeded immutable hard execution deadline');
+    END IF;
+
+    v_lease_duration := LEAST(v_lease_duration, v_idem.hard_deadline_at - v_now);
+    v_fencing_token := v_idem.fencing_token + 1;
+    v_lease_token := gen_random_uuid();
+    UPDATE public.chat_turn_idempotency
+    SET fencing_token = v_fencing_token,
+        lease_token = v_lease_token,
+        status = 'PROCESSING',
+        lease_expires_at = v_now + v_lease_duration,
+        error_message = NULL,
+        updated_at = v_now
+    WHERE id = v_idem.id;
+
+    RETURN jsonb_build_object(
+      'status', 'LEASE_ACQUIRED',
+      'fencing_token', v_fencing_token,
+      'lease_token', v_lease_token
+    );
   END IF;
 
   RETURN jsonb_build_object('status', 'ERROR', 'error', 'UNHANDLED_STATE');
@@ -391,7 +388,7 @@ DECLARE
   v_user_content TEXT;
   v_asst_content TEXT;
 BEGIN
-  v_now := TIMEZONE('utc'::text, NOW());
+  v_now := NOW();
 
   -- Require valid exactly-one identity
   IF (p_user_id IS NULL AND p_guest_id IS NULL) OR (p_user_id IS NOT NULL AND p_guest_id IS NOT NULL) THEN
@@ -463,20 +460,32 @@ BEGIN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'INVALID_LEASE_TOKEN');
   END IF;
 
-  -- Lease expiration check
-  IF v_now > v_idem.lease_expires_at THEN
+  -- Lease expiration check: lease is expired once v_now >= lease_expires_at
+  IF v_now >= v_idem.lease_expires_at THEN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'LEASE_EXPIRED: Worker lease expired before commit');
   END IF;
 
-  -- Hard deadline check
-  IF v_now > v_idem.hard_deadline_at THEN
+  -- Hard deadline check: hard deadline exceeded once v_now >= hard_deadline_at
+  IF v_now >= v_idem.hard_deadline_at THEN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'HARD_DEADLINE_EXCEEDED: Turn exceeded hard execution deadline');
   END IF;
 
-  -- 3. Strict User Message Conflict Validation & Persistence
+  -- 3. Extract Message IDs and Contents
   v_user_msg_id := (p_user_message->>'id')::UUID;
   v_user_content := p_user_message->>'content';
+  v_asst_msg_id := (p_assistant_message->>'id')::UUID;
+  v_asst_content := p_assistant_message->>'content';
 
+  IF v_user_msg_id IS NULL OR v_asst_msg_id IS NULL THEN
+    RETURN jsonb_build_object('status', 'ERROR', 'error', 'MISSING_MESSAGE_ID');
+  END IF;
+
+  IF v_user_msg_id = v_asst_msg_id THEN
+    RETURN jsonb_build_object('status', 'ERROR', 'error', 'DUPLICATE_MESSAGE_ID: User and assistant messages cannot share the same ID');
+  END IF;
+
+  -- 4. Pre-Write Validation: Validate All Existing Message Conflicts BEFORE Any Write
+  -- Validate user message if it already exists
   SELECT * INTO v_existing_user_msg FROM public.chat_messages WHERE id = v_user_msg_id FOR UPDATE;
   IF FOUND THEN
     IF v_existing_user_msg.session_id IS DISTINCT FROM p_session_id THEN
@@ -492,25 +501,9 @@ BEGIN
     IF v_existing_user_msg.content IS DISTINCT FROM v_user_content THEN
       RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_CONTENT_CONFLICT: User message ID exists with conflicting content payload');
     END IF;
-  ELSE
-    INSERT INTO public.chat_messages (
-      id, session_id, user_id, guest_id, sender, content, hotels_payload, created_at
-    ) VALUES (
-      v_user_msg_id,
-      p_session_id,
-      p_user_id,
-      p_guest_id,
-      'user',
-      v_user_content,
-      COALESCE(p_user_message->'hotels_payload', '{}'::jsonb),
-      COALESCE((p_user_message->>'created_at')::TIMESTAMPTZ, v_now)
-    );
   END IF;
 
-  -- 4. Strict Assistant Message Conflict Validation & Persistence
-  v_asst_msg_id := (p_assistant_message->>'id')::UUID;
-  v_asst_content := p_assistant_message->>'content';
-
+  -- Validate assistant message if it already exists BEFORE Any Write
   SELECT * INTO v_existing_asst_msg FROM public.chat_messages WHERE id = v_asst_msg_id FOR UPDATE;
   IF FOUND THEN
     IF v_existing_asst_msg.session_id IS DISTINCT FROM p_session_id THEN
@@ -526,7 +519,25 @@ BEGIN
     IF v_existing_asst_msg.content IS DISTINCT FROM v_asst_content THEN
       RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_CONTENT_CONFLICT: Assistant message ID exists with conflicting content payload');
     END IF;
-  ELSE
+  END IF;
+
+  -- 5. Atomic Message Writes: Both messages validated with zero conflicts
+  IF v_existing_user_msg.id IS NULL THEN
+    INSERT INTO public.chat_messages (
+      id, session_id, user_id, guest_id, sender, content, hotels_payload, created_at
+    ) VALUES (
+      v_user_msg_id,
+      p_session_id,
+      p_user_id,
+      p_guest_id,
+      'user',
+      v_user_content,
+      COALESCE(p_user_message->'hotels_payload', '{}'::jsonb),
+      COALESCE((p_user_message->>'created_at')::TIMESTAMPTZ, v_now)
+    );
+  END IF;
+
+  IF v_existing_asst_msg.id IS NULL THEN
     INSERT INTO public.chat_messages (
       id, session_id, user_id, guest_id, sender, content, hotels_payload, created_at
     ) VALUES (
@@ -541,14 +552,14 @@ BEGIN
     );
   END IF;
 
-  -- 5. Update session title and updated_at
+  -- 6. Update session title and updated_at
   IF p_session_title IS NOT NULL AND (v_session.title = 'Family Trip Discussion' OR v_session.title = 'New Conversation' OR v_session.title IS NULL) THEN
     UPDATE public.chat_sessions SET title = p_session_title, updated_at = v_now WHERE id = p_session_id;
   ELSE
     UPDATE public.chat_sessions SET updated_at = v_now WHERE id = p_session_id;
   END IF;
 
-  -- 6. Mark idempotency status COMPLETED with response payload
+  -- 7. Mark idempotency status COMPLETED with response payload
   UPDATE public.chat_turn_idempotency
   SET status = 'COMPLETED',
       response_payload = p_response_data,
@@ -580,7 +591,7 @@ DECLARE
   v_idem RECORD;
   v_now TIMESTAMPTZ;
 BEGIN
-  v_now := TIMEZONE('utc'::text, NOW());
+  v_now := NOW();
 
   -- Require valid exactly-one identity
   IF (p_user_id IS NULL AND p_guest_id IS NULL) OR (p_user_id IS NOT NULL AND p_guest_id IS NOT NULL) THEN
@@ -634,8 +645,10 @@ $$;
 
 -- ─── 8. RPC: RENEW CHAT TURN LEASE ───────────────────────────────────────────
 -- Formal Bounded Lease Contract: Extends processing lease up to immutable hard deadline
+-- Common Lock Hierarchy: Locks chat_sessions FOR UPDATE first, then chat_turn_idempotency FOR UPDATE
 -- Strict Exactly-One Identity Enforcement: Requires verified user or guest identity (zero identity-free fallback)
 CREATE OR REPLACE FUNCTION public.renew_chat_turn_lease(
+  p_session_id UUID,
   p_idempotency_key TEXT,
   p_fencing_token INTEGER,
   p_lease_token UUID,
@@ -649,12 +662,13 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
+  v_session RECORD;
   v_idem RECORD;
   v_now TIMESTAMPTZ;
   v_extension INTERVAL;
   v_new_expiry TIMESTAMPTZ;
 BEGIN
-  v_now := TIMEZONE('utc'::text, NOW());
+  v_now := NOW();
   v_extension := (LEAST(GREATEST(p_extend_ms, 5000), 60000) || ' milliseconds')::INTERVAL;
 
   -- Require valid exactly-one identity
@@ -662,7 +676,31 @@ BEGIN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'INVALID_IDENTITY: Must provide either user_id or guest_id');
   END IF;
 
-  -- Strictly identity-scoped lookup: NO identity-free fallback
+  IF p_session_id IS NULL OR p_idempotency_key IS NULL OR p_lease_token IS NULL THEN
+    RETURN jsonb_build_object('status', 'ERROR', 'error', 'MISSING_PARAMETERS');
+  END IF;
+
+  -- 1. Step 1 in Lock Order: Lock chat_sessions FOR UPDATE
+  SELECT * INTO v_session FROM public.chat_sessions WHERE id = p_session_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('status', 'ERROR', 'error', 'SESSION_NOT_FOUND');
+  END IF;
+
+  -- Verify session ownership & migration status
+  IF p_user_id IS NOT NULL THEN
+    IF v_session.user_id IS DISTINCT FROM p_user_id THEN
+      RETURN jsonb_build_object('status', 'ERROR', 'error', 'UNAUTHORIZED_SESSION_ACCESS');
+    END IF;
+  ELSE
+    IF v_session.guest_id IS DISTINCT FROM p_guest_id THEN
+      RETURN jsonb_build_object('status', 'ERROR', 'error', 'UNAUTHORIZED_SESSION_ACCESS');
+    END IF;
+    IF v_session.is_migrating = TRUE OR v_session.migrated_at IS NOT NULL OR v_session.user_id IS NOT NULL THEN
+      RETURN jsonb_build_object('status', 'ERROR', 'error', 'SESSION_MIGRATING_OR_MIGRATED: Cannot renew lease during or after session migration');
+    END IF;
+  END IF;
+
+  -- 2. Step 2 in Lock Order: Strictly identity-scoped lookup with FOR UPDATE
   IF p_user_id IS NOT NULL THEN
     SELECT * INTO v_idem FROM public.chat_turn_idempotency
     WHERE user_id = p_user_id AND idempotency_key = p_idempotency_key FOR UPDATE;
@@ -673,6 +711,11 @@ BEGIN
 
   IF NOT FOUND THEN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'IDEMPOTENCY_RECORD_NOT_FOUND');
+  END IF;
+
+  -- Verify session match
+  IF v_idem.session_id IS DISTINCT FROM p_session_id THEN
+    RETURN jsonb_build_object('status', 'ERROR', 'error', 'SESSION_MISMATCH');
   END IF;
 
   IF v_idem.status != 'PROCESSING' THEN
@@ -731,7 +774,7 @@ DECLARE
   v_pruned_guest_sessions INTEGER := 0;
   v_pruned_idempotency_records INTEGER := 0;
 BEGIN
-  v_now := TIMEZONE('utc'::text, NOW());
+  v_now := NOW();
 
   -- 1. Consistent Lock Hierarchy: Prune expired guest sessions in chat_sessions FIRST
   -- Guest sessions with guest_id NOT NULL and created older than retention period
@@ -804,7 +847,7 @@ DECLARE
   v_active_turn RECORD;
   v_now TIMESTAMPTZ;
 BEGIN
-  v_now := TIMEZONE('utc'::text, NOW());
+  v_now := NOW();
 
   IF p_guest_session_id IS NULL OR p_guest_id IS NULL OR p_target_user_id IS NULL THEN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'MISSING_PARAMETERS');
@@ -816,17 +859,22 @@ BEGIN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'SESSION_NOT_FOUND');
   END IF;
 
-  -- Concurrent idempotency: If already migrated to this target user, return success immediately
-  IF v_session.migrated_at IS NOT NULL OR v_session.user_id = p_target_user_id THEN
-    RETURN jsonb_build_object('status', 'SUCCESS', 'session_id', p_guest_session_id, 'already_migrated', true);
-  END IF;
-
-  -- If session belongs to another user, fail
+  -- 1. Explicit ownership conflict: If session already belongs to another user
   IF v_session.user_id IS NOT NULL AND v_session.user_id IS DISTINCT FROM p_target_user_id THEN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'SESSION_OWNED_BY_ANOTHER_USER');
   END IF;
 
-  -- Check guest ownership
+  -- 2. Idempotent Success: If already owned by this exact target user, return success immediately
+  IF v_session.user_id = p_target_user_id THEN
+    RETURN jsonb_build_object('status', 'SUCCESS', 'session_id', p_guest_session_id, 'already_migrated', true);
+  END IF;
+
+  -- 3. If marked as migrated but not owned by target user, fail
+  IF v_session.migrated_at IS NOT NULL THEN
+    RETURN jsonb_build_object('status', 'ERROR', 'error', 'SESSION_ALREADY_MIGRATED');
+  END IF;
+
+  -- 4. Check guest ownership
   IF v_session.guest_id IS DISTINCT FROM p_guest_id THEN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'UNAUTHORIZED_GUEST_SESSION');
   END IF;

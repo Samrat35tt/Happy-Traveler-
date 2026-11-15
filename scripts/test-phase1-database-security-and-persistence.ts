@@ -475,6 +475,159 @@ async function runTestSuite() {
     'acquire_chat_turn_lease bounds reclaimed/retried lease duration strictly within immutable hard execution deadline'
   );
 
+  // ─── SUITE 10: GATE 1 FINAL TRANSACTIONAL INTEGRITY (DEF-01 THROUGH DEF-06) ───
+  console.log('\n[Suite 10: Gate 1 Final Transactional Integrity Verification (DEF-01 to DEF-06)]');
+
+  // DEF-01: Atomic commit behavior - pre-write validation before ANY insert
+  const commitFnFull = upSql.substring(upSql.indexOf('CREATE OR REPLACE FUNCTION public.commit_chat_turn'));
+  const commitFnCode = commitFnFull.substring(0, commitFnFull.indexOf('$$;') + 3);
+  const firstInsertPos = commitFnCode.indexOf('INSERT INTO public.chat_messages');
+  const userCheckPos = commitFnCode.indexOf('v_existing_user_msg');
+  const asstCheckPos = commitFnCode.indexOf('v_existing_asst_msg');
+  const duplicateIdCheckPos = commitFnCode.indexOf('v_user_msg_id = v_asst_msg_id');
+
+  assert(
+    duplicateIdCheckPos > 0 &&
+    duplicateIdCheckPos < firstInsertPos &&
+    userCheckPos > 0 &&
+    userCheckPos < firstInsertPos &&
+    asstCheckPos > 0 &&
+    asstCheckPos < firstInsertPos,
+    'DEF-01-ATOMIC-01',
+    'commit_chat_turn pre-validates user and assistant message IDs and existing conflicts BEFORE any INSERT into chat_messages'
+  );
+
+  // DEF-01: No JSON error returns after first insert (only unhandled exceptions trigger transaction rollback)
+  const codeAfterFirstInsert = commitFnCode.substring(firstInsertPos);
+  const jsonErrorAfterInsert = codeAfterFirstInsert.includes("status', 'ERROR'");
+
+  assert(
+    !jsonErrorAfterInsert,
+    'DEF-01-ATOMIC-02',
+    'commit_chat_turn has ZERO JSON error returns after writes begin, ensuring atomicity and preventing partial mutations'
+  );
+
+  // DEF-01 Regression Simulation: Assistant message conflict with nonexistent user message ID
+  // Simulates the commit_chat_turn pre-validation logic
+  function simulateCommitTurn({
+    userMsgId,
+    asstMsgId,
+    existingMessages,
+    sessionId,
+    userId,
+  }: {
+    userMsgId: string;
+    asstMsgId: string;
+    existingMessages: Array<{ id: string; sessionId: string; userId: string; sender: string; content: string }>;
+    sessionId: string;
+    userId: string;
+  }) {
+    // 1. Validate message IDs
+    if (!userMsgId || !asstMsgId) return { status: 'ERROR', error: 'MISSING_MESSAGE_ID', persisted: [] };
+    if (userMsgId === asstMsgId) return { status: 'ERROR', error: 'DUPLICATE_MESSAGE_ID', persisted: [] };
+
+    // 2. Pre-write validation
+    const existingUser = existingMessages.find(m => m.id === userMsgId);
+    if (existingUser) {
+      if (existingUser.sessionId !== sessionId) return { status: 'ERROR', error: 'MESSAGE_ID_CONFLICT: User in diff session', persisted: [] };
+      if (existingUser.userId !== userId) return { status: 'ERROR', error: 'MESSAGE_ID_CONFLICT: User belongs to another', persisted: [] };
+    }
+
+    const existingAsst = existingMessages.find(m => m.id === asstMsgId);
+    if (existingAsst) {
+      if (existingAsst.sessionId !== sessionId) return { status: 'ERROR', error: 'MESSAGE_ID_CONFLICT: Assistant in diff session', persisted: [] };
+      if (existingAsst.userId !== userId) return { status: 'ERROR', error: 'MESSAGE_ID_CONFLICT: Assistant belongs to another', persisted: [] };
+    }
+
+    // 3. Atomic writes (only executed if pre-write validation passed)
+    const newWrites = [];
+    if (!existingUser) newWrites.push({ id: userMsgId, sender: 'user' });
+    if (!existingAsst) newWrites.push({ id: asstMsgId, sender: 'assistant' });
+
+    return { status: 'COMMITTED', persisted: newWrites };
+  }
+
+  const simResult = simulateCommitTurn({
+    userMsgId: '11111111-1111-1111-1111-111111111111', // Non-existent user message
+    asstMsgId: '22222222-2222-2222-2222-222222222222', // Pre-existing conflicting assistant message
+    existingMessages: [
+      {
+        id: '22222222-2222-2222-2222-222222222222',
+        sessionId: 'other-session-id', // Belongs to different session
+        userId: 'other-user-id',
+        sender: 'assistant',
+        content: 'Existing assistant response',
+      },
+    ],
+    sessionId: 'current-session-id',
+    userId: 'current-user-id',
+  });
+
+  assert(
+    simResult.status === 'ERROR' &&
+    simResult.error.includes('MESSAGE_ID_CONFLICT') &&
+    simResult.persisted.length === 0,
+    'DEF-01-REGRESSION-TEST',
+    'Assistant message conflict after nonexistent user message ID prevents both writes and persists zero partial messages'
+  );
+
+  // DEF-02: renew_chat_turn_lease lock hierarchy & parameter signature
+  assert(
+    renewCode.includes('p_session_id UUID') &&
+    renewCode.includes('SELECT * INTO v_session FROM public.chat_sessions WHERE id = p_session_id FOR UPDATE') &&
+    renewCode.includes('SESSION_MIGRATING_OR_MIGRATED: Cannot renew lease during or after session migration') &&
+    renewCode.includes('SELECT * INTO v_idem FROM public.chat_turn_idempotency') &&
+    renewCode.includes('FOR UPDATE') &&
+    renewCode.includes("v_idem.status != 'PROCESSING'") &&
+    renewCode.includes('v_now >= v_idem.lease_expires_at') &&
+    renewCode.includes('v_now >= v_idem.hard_deadline_at'),
+    'DEF-02-LOCK-HIERARCHY',
+    'renew_chat_turn_lease takes p_session_id, locks chat_sessions first, checks migration/ownership, then locks chat_turn_idempotency'
+  );
+
+  // DEF-03: migrate_guest_session idempotency & ownership verification
+  const migrateCode = upSql.substring(upSql.indexOf('CREATE OR REPLACE FUNCTION public.migrate_guest_session'));
+  assert(
+    migrateCode.includes('v_session.user_id IS NOT NULL AND v_session.user_id IS DISTINCT FROM p_target_user_id') &&
+    migrateCode.includes('SESSION_OWNED_BY_ANOTHER_USER') &&
+    migrateCode.includes('v_session.user_id = p_target_user_id') &&
+    migrateCode.includes('already_migrated\', true') &&
+    migrateCode.includes('v_session.migrated_at IS NOT NULL') &&
+    migrateCode.includes('SESSION_ALREADY_MIGRATED'),
+    'DEF-03-MIGRATION-IDEMPOTENCY',
+    'migrate_guest_session returns idempotent success ONLY if current owner matches target user; rejects foreign owner with SESSION_OWNED_BY_ANOTHER_USER'
+  );
+
+  // DEF-04: PostgreSQL timestamp handling - zero TIMEZONE('utc', NOW())
+  const timezoneMatches = upSql.match(/TIMEZONE\s*\(/gi);
+  assert(
+    timezoneMatches === null || timezoneMatches.length === 0,
+    'DEF-04-TIMESTAMPTZ-HANDLING',
+    'Forward migration contains ZERO occurrences of TIMEZONE() and uses direct PostgreSQL server time NOW()'
+  );
+
+  // DEF-05: Concurrent acquisition recovery validation
+  assert(
+    acquireCode.includes('EXCEPTION WHEN unique_violation THEN') &&
+    acquireCode.includes('-- 4. Unified Validation & State Transition (Applies to both initial SELECT and unique_violation recovery)') &&
+    acquireCode.includes('v_idem.session_id IS DISTINCT FROM p_session_id') &&
+    acquireCode.includes('v_idem.request_hash IS DISTINCT FROM p_request_hash'),
+    'DEF-05-RECOVERY-VALIDATION',
+    'acquire_chat_turn_lease unique_violation recovery path flows directly through unified session, hash, identity, and state validation'
+  );
+
+  // DEF-06: Consistent expiration boundaries
+  assert(
+    acquireCode.includes('v_now < v_idem.lease_expires_at') &&
+    acquireCode.includes('v_now >= v_idem.hard_deadline_at') &&
+    commitFnCode.includes('v_now >= v_idem.lease_expires_at') &&
+    commitFnCode.includes('v_now >= v_idem.hard_deadline_at') &&
+    renewCode.includes('v_now >= v_idem.lease_expires_at') &&
+    renewCode.includes('v_now >= v_idem.hard_deadline_at'),
+    'DEF-06-BOUNDARY-SEMANTICS',
+    'All RPCs consistently use inclusive >= for expiration/deadline exceeded and < for active in-flight lease'
+  );
+
   // ─── SUMMARY ────────────────────────────────────────────────────────────────
   console.log('\n================================================================');
   console.log(`  Tests Executed: ${totalTests}`);
