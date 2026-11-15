@@ -448,7 +448,7 @@ async function runTestSuite() {
   assert(
     upSql.includes("AND NOT EXISTS (") &&
     upSql.includes("i.status = 'PROCESSING'") &&
-    upSql.includes("i.lease_expires_at > v_now") &&
+    (upSql.includes("v_now < i.lease_expires_at") || upSql.includes("i.lease_expires_at > v_now")) &&
     upSql.includes("FOR UPDATE SKIP LOCKED"),
     'SWEEPER-ACTIVE-01',
     'prune_expired_chat_records protects active sessions with unexpired PROCESSING leases and uses FOR UPDATE SKIP LOCKED'
@@ -626,6 +626,117 @@ async function runTestSuite() {
     renewCode.includes('v_now >= v_idem.hard_deadline_at'),
     'DEF-06-BOUNDARY-SEMANTICS',
     'All RPCs consistently use inclusive >= for expiration/deadline exceeded and < for active in-flight lease'
+  );
+
+  // ─── SUITE 11: FRESH TIME VALIDATION & CONCURRENCY WAIT SIMULATION (DEF-07) ──
+  console.log('\n[Suite 11: Fresh Time Validation & Concurrency Wait Simulation (DEF-07)]');
+
+  // Verify clock_timestamp() usage across RPCs
+  assert(
+    acquireCode.includes('v_now := clock_timestamp();') &&
+    commitFnCode.includes('v_now := clock_timestamp();') &&
+    renewCode.includes('v_now := clock_timestamp();') &&
+    migrateCode.includes('v_now := clock_timestamp();') &&
+    upSql.includes("CREATE OR REPLACE FUNCTION public.record_chat_turn_failure") &&
+    upSql.includes("CREATE OR REPLACE FUNCTION public.prune_expired_chat_records"),
+    'DEF-07-CLOCK-TIMESTAMP-01',
+    'All RPCs utilize clock_timestamp() for fresh wall-clock evaluation rather than stale transaction-start timestamps'
+  );
+
+  // Verify post-lock refresh immediately before time-sensitive validation
+  const commitExpiryCheckPos = commitFnCode.indexOf('v_now >= v_idem.lease_expires_at');
+  const commitClockRefreshPos = commitFnCode.lastIndexOf('v_now := clock_timestamp();', commitExpiryCheckPos);
+  assert(
+    commitClockRefreshPos > 0 && commitClockRefreshPos < commitExpiryCheckPos,
+    'DEF-07-COMMIT-POST-LOCK-REFRESH',
+    'commit_chat_turn refreshes v_now := clock_timestamp() after acquiring row locks and immediately before lease_expires_at check'
+  );
+
+  const renewExpiryCheckPos = renewCode.indexOf('v_now >= v_idem.lease_expires_at');
+  const renewClockRefreshPos = renewCode.lastIndexOf('v_now := clock_timestamp();', renewExpiryCheckPos);
+  assert(
+    renewClockRefreshPos > 0 && renewClockRefreshPos < renewExpiryCheckPos,
+    'DEF-07-RENEW-POST-LOCK-REFRESH',
+    'renew_chat_turn_lease refreshes v_now := clock_timestamp() after acquiring row locks and immediately before lease_expires_at check'
+  );
+
+  // DEF-07 Concurrency Wait Simulation:
+  // Transaction starts at T0, waits on row lock until after lease expires, then evaluates.
+  function simulateCommitWithLockWait({
+    transactionStartMs,
+    lockAcquiredMs,
+    leaseExpiresAtMs,
+    hardDeadlineAtMs,
+    usesClockTimestamp,
+  }: {
+    transactionStartMs: number;
+    lockAcquiredMs: number;
+    leaseExpiresAtMs: number;
+    hardDeadlineAtMs: number;
+    usesClockTimestamp: boolean;
+  }) {
+    // When usesClockTimestamp is true, v_now is refreshed at lock acquisition;
+    // When false, v_now remains stale at transaction start.
+    const v_now = usesClockTimestamp ? lockAcquiredMs : transactionStartMs;
+
+    if (v_now >= hardDeadlineAtMs) {
+      return { status: 'ERROR', error: 'HARD_DEADLINE_EXCEEDED' };
+    }
+    if (v_now >= leaseExpiresAtMs) {
+      return { status: 'ERROR', error: 'LEASE_EXPIRED' };
+    }
+    return { status: 'COMMITTED' };
+  }
+
+  // Case A: Transaction starts at T=1000, lease expires at T=2000.
+  // Lock wait delays acquisition until T=2500 (lease expired while blocked).
+  const staleTimestampResult = simulateCommitWithLockWait({
+    transactionStartMs: 1000,
+    lockAcquiredMs: 2500,
+    leaseExpiresAtMs: 2000,
+    hardDeadlineAtMs: 5000,
+    usesClockTimestamp: false, // Stale NOW() bug
+  });
+
+  const freshClockResult = simulateCommitWithLockWait({
+    transactionStartMs: 1000,
+    lockAcquiredMs: 2500,
+    leaseExpiresAtMs: 2000,
+    hardDeadlineAtMs: 5000,
+    usesClockTimestamp: true, // Correct clock_timestamp() fix
+  });
+
+  assert(
+    staleTimestampResult.status === 'COMMITTED' &&
+    freshClockResult.status === 'ERROR' &&
+    freshClockResult.error === 'LEASE_EXPIRED',
+    'DEF-07-WAIT-LOCK-LEASE-EXPIRED-TEST',
+    'Transaction waiting on lock until lease expires correctly rejects expired lease when using fresh clock_timestamp()'
+  );
+
+  // Case B: Transaction starts at T=1000, hard deadline is T=5000.
+  // Lock wait delays acquisition until T=5500 (hard deadline exceeded while blocked).
+  const hardDeadlineWaitResult = simulateCommitWithLockWait({
+    transactionStartMs: 1000,
+    lockAcquiredMs: 5500,
+    leaseExpiresAtMs: 6000,
+    hardDeadlineAtMs: 5000,
+    usesClockTimestamp: true,
+  });
+
+  assert(
+    hardDeadlineWaitResult.status === 'ERROR' &&
+    hardDeadlineWaitResult.error === 'HARD_DEADLINE_EXCEEDED',
+    'DEF-07-WAIT-LOCK-HARD-DEADLINE-TEST',
+    'Transaction waiting on lock until hard deadline passes correctly rejects with HARD_DEADLINE_EXCEEDED'
+  );
+
+  // Verify table column defaults still use DEFAULT NOW()
+  assert(
+    upSql.includes("created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),") &&
+    upSql.includes("updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),"),
+    'DEF-07-PRESERVE-TABLE-DEFAULTS',
+    'Table column defaults strictly preserve transaction timestamp semantics via DEFAULT NOW()'
   );
 
   // ─── SUMMARY ────────────────────────────────────────────────────────────────

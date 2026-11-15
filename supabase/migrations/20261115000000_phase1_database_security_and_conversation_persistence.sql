@@ -167,7 +167,7 @@ DECLARE
   v_hard_deadline INTERVAL;
   v_now TIMESTAMPTZ;
 BEGIN
-  v_now := NOW();
+  v_now := clock_timestamp();
   v_lease_duration := (LEAST(GREATEST(p_lease_duration_ms, 5000), 60000) || ' milliseconds')::INTERVAL;
   v_hard_deadline := (LEAST(GREATEST(p_hard_deadline_ms, 10000), 300000) || ' milliseconds')::INTERVAL;
 
@@ -217,6 +217,7 @@ BEGIN
 
   IF NOT FOUND THEN
     -- Brand new turn: attempt race-safe insert
+    v_now := clock_timestamp();
     v_fencing_token := 1;
     v_lease_token := gen_random_uuid();
 
@@ -267,6 +268,9 @@ BEGIN
   END IF;
 
   -- 4. Unified Validation & State Transition (Applies to both initial SELECT and unique_violation recovery)
+  -- Refresh wall-clock time after acquiring row lock on chat_turn_idempotency and immediately before time-sensitive decisions
+  v_now := clock_timestamp();
+
   IF v_idem.id IS NULL THEN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'IDEMPOTENCY_RECORD_NOT_FOUND');
   END IF;
@@ -388,7 +392,7 @@ DECLARE
   v_user_content TEXT;
   v_asst_content TEXT;
 BEGIN
-  v_now := NOW();
+  v_now := clock_timestamp();
 
   -- Require valid exactly-one identity
   IF (p_user_id IS NULL AND p_guest_id IS NULL) OR (p_user_id IS NOT NULL AND p_guest_id IS NOT NULL) THEN
@@ -459,6 +463,9 @@ BEGIN
   IF v_idem.lease_token != p_lease_token THEN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'INVALID_LEASE_TOKEN');
   END IF;
+
+  -- Refresh wall-clock time after acquiring row locks and immediately before time-sensitive validation
+  v_now := clock_timestamp();
 
   -- Lease expiration check: lease is expired once v_now >= lease_expires_at
   IF v_now >= v_idem.lease_expires_at THEN
@@ -591,7 +598,7 @@ DECLARE
   v_idem RECORD;
   v_now TIMESTAMPTZ;
 BEGIN
-  v_now := NOW();
+  v_now := clock_timestamp();
 
   -- Require valid exactly-one identity
   IF (p_user_id IS NULL AND p_guest_id IS NULL) OR (p_user_id IS NOT NULL AND p_guest_id IS NOT NULL) THEN
@@ -610,6 +617,9 @@ BEGIN
   IF NOT FOUND THEN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'IDEMPOTENCY_RECORD_NOT_FOUND');
   END IF;
+
+  -- Refresh wall-clock time after acquiring lock
+  v_now := clock_timestamp();
 
   IF v_idem.status = 'COMPLETED' THEN
     RETURN jsonb_build_object('status', 'IGNORED', 'message', 'Turn already completed');
@@ -668,7 +678,7 @@ DECLARE
   v_extension INTERVAL;
   v_new_expiry TIMESTAMPTZ;
 BEGIN
-  v_now := NOW();
+  v_now := clock_timestamp();
   v_extension := (LEAST(GREATEST(p_extend_ms, 5000), 60000) || ' milliseconds')::INTERVAL;
 
   -- Require valid exactly-one identity
@@ -730,6 +740,9 @@ BEGIN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'INVALID_LEASE_TOKEN');
   END IF;
 
+  -- Refresh wall-clock time after acquiring row locks and immediately before time-sensitive validation
+  v_now := clock_timestamp();
+
   IF v_now >= v_idem.lease_expires_at THEN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'LEASE_ALREADY_EXPIRED');
   END IF;
@@ -774,7 +787,7 @@ DECLARE
   v_pruned_guest_sessions INTEGER := 0;
   v_pruned_idempotency_records INTEGER := 0;
 BEGIN
-  v_now := NOW();
+  v_now := clock_timestamp();
 
   -- 1. Consistent Lock Hierarchy: Prune expired guest sessions in chat_sessions FIRST
   -- Guest sessions with guest_id NOT NULL and created older than retention period
@@ -791,7 +804,7 @@ BEGIN
         SELECT 1 FROM public.chat_turn_idempotency i
         WHERE i.session_id = s.id
           AND i.status = 'PROCESSING'
-          AND i.lease_expires_at > v_now
+          AND v_now < i.lease_expires_at
       )
     FOR UPDATE SKIP LOCKED
   ),
@@ -847,7 +860,7 @@ DECLARE
   v_active_turn RECORD;
   v_now TIMESTAMPTZ;
 BEGIN
-  v_now := NOW();
+  v_now := clock_timestamp();
 
   IF p_guest_session_id IS NULL OR p_guest_id IS NULL OR p_target_user_id IS NULL THEN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'MISSING_PARAMETERS');
@@ -884,6 +897,9 @@ BEGIN
 
   -- 3. Lock all idempotency records for this session FOR UPDATE second
   PERFORM 1 FROM public.chat_turn_idempotency WHERE session_id = p_guest_session_id FOR UPDATE;
+
+  -- Refresh wall-clock time after acquiring row locks and immediately before checking active turns
+  v_now := clock_timestamp();
 
   -- 4. Check for active turns currently processing within lease
   SELECT * INTO v_active_turn 
