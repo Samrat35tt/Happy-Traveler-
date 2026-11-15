@@ -473,25 +473,134 @@ export function classifyContextChange(
     }
   }
 
-  // ─── 5. CONTRADICTION DETECTION ──────────────────────────────────────────────
-  // e.g. "beachfront in Orlando" (geographically impossible / contradiction)
-  const destSignal = signals.find((s) => s.field === 'destination')?.value || getActiveRequirementForField(state, 'destination')?.value;
-  if (destSignal && typeof destSignal === 'string' && destSignal.toLowerCase().includes('orlando')) {
-    if (/\b(?:beachfront|on\s+the\s+beach|oceanfront|beach\s*resort)\b/i.test(lower)) {
+  // ─── 5. CONFLICT RESOLUTION DETECTION ────────────────────────────────────────
+  // If an active requirement is in CONFLICTED status and the customer provides an explicit resolution
+  const conflictedParty = Object.values(state.active_requirements).find(
+    (r) => r.field === 'party_composition' && r.status === 'CONFLICTED'
+  );
+  if (conflictedParty) {
+    if (/\b(?:just\s+(?:the\s+)?two\s+adults|no\s+children|adults\s+only|child-free|two\s+adults\s+only)\b/i.test(lower)) {
       signals.push({
-        changeType: 'CONTRADICTION',
-        field: 'beachfront',
-        value: 'CONFLICTED_ORLANDO_BEACH',
+        changeType: 'CORRECTION',
+        field: 'party_composition',
+        value: '2 Adults (Adults Only)',
         priority: 'MUST_HAVE',
         provenance: 'EXPLICIT',
         confidence: 1.0,
-        reason: 'Contradiction: Orlando is landlocked and cannot satisfy a beachfront requirement',
+        reason: 'Customer clarified and resolved party composition conflict: adults only',
+        isCorrection: true,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    } else if (/\b(?:with\s+(?:our\s+)?[0-9a-z]+\s+(?:kids|children|toddlers)|bringing\s+(?:our\s+)?[0-9a-z]+\s+(?:kids|children)|not\s+child-free|traveling\s+with\s+kids)\b/i.test(lower)) {
+      signals.push({
+        changeType: 'CORRECTION',
+        field: 'party_composition',
+        value: 'Family with Children',
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Customer clarified and resolved party composition conflict: traveling with children',
+        isCorrection: true,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    }
+  }
+
+  // ─── 6. GENUINE INCOMPATIBLE REQUIREMENT DETECTION (CONTRADICTION) ────────────
+  // A. Party Composition Contradiction: Adults-only / child-free assertion combined with traveling children
+  const isNegatedAdultsOnly = /\b(?:not|never|no\s+longer)\s+(?:an?\s+)?(?:adults?[\s-]*only|child-free)\b/i.test(lower);
+  const hasAdultsOnlyClaim = !isNegatedAdultsOnly &&
+    /\b(?:adults?[\s-]*only|child-free|strictly\s*(?:with\s*)?no\s*(?:kids|children)|no\s*(?:kids|children)\s*allowed)\b/i.test(lower);
+  const hasChildrenClaim = /\b(?:with\s+(?:our\s+)?[0-9a-z]+\s*(?:kids?|children|toddlers?)|bringing\s+(?:our\s+)?[0-9a-z]+\s*(?:kids?|children|toddlers?)|kids?\s+ages?\s+[0-9]+)\b/i.test(lower) ||
+    signals.some((s) => s.field === 'children_count' && (typeof s.value === 'number' ? s.value > 0 : true));
+
+  // Only emit contradiction if not already resolved in this turn
+  const partyResolvedInTurn = signals.some((s) => s.field === 'party_composition' && (s.isConfirmation || s.isCorrection));
+  if (!partyResolvedInTurn && hasAdultsOnlyClaim && hasChildrenClaim) {
+    signals.push({
+      changeType: 'CONTRADICTION',
+      field: 'party_composition',
+      value: 'CONFLICTED_ADULTS_ONLY_WITH_CHILDREN',
+      priority: 'MUST_HAVE',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: 'Incompatible requirements: Trip requested as adults-only/child-free while also specifying traveling children.',
+      isCorrection: false,
+      isRemoval: false,
+      isConfirmation: false,
+      isReaddition: false,
+    });
+  }
+
+  // B. Date Inversion Contradiction: Checkout earlier than Checkin
+  const checkinMatch = lower.match(/(?:check-?in|arriving?|arrival)\s+(?:on\s+)?(?:dec(?:ember)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?)\s+([0-9]{1,2})/i);
+  const checkoutMatch = lower.match(/(?:check-?out|departing?|departure)\s+(?:on\s+)?(?:dec(?:ember)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?)\s+([0-9]{1,2})/i);
+  if (checkinMatch && checkoutMatch) {
+    const inDay = parseInt(checkinMatch[1], 10);
+    const outDay = parseInt(checkoutMatch[1], 10);
+    if (!isNaN(inDay) && !isNaN(outDay) && outDay < inDay) {
+      signals.push({
+        changeType: 'CONTRADICTION',
+        field: 'dates',
+        value: 'CONFLICTED_INVERTED_DATES',
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Incompatible requirements: Departure date is earlier than arrival date.',
         isCorrection: false,
         isRemoval: false,
         isConfirmation: false,
         isReaddition: false,
       });
     }
+  }
+
+  // C. Budget vs Luxury Tier Contradiction: e.g. <$50/night for 5-star Ritz/Four Seasons
+  const hasUltraLowBudget = /\b(?:under|max(?:imum)?|less\s+than|\$)\s*\$?(?:3[0-9]|4[0-9]|50)\s*(?:\/|\s*per\s*)?night\b/i.test(lower);
+  const hasUltraLuxuryTier = /\b(?:5-star|five\s*star|four\s*seasons|ritz-?carlton|presidential\s*suite)\b/i.test(lower);
+  if (hasUltraLowBudget && hasUltraLuxuryTier) {
+    signals.push({
+      changeType: 'CONTRADICTION',
+      field: 'budget',
+      value: 'CONFLICTED_BUDGET_LUXURY_TIER',
+      priority: 'MUST_HAVE',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: 'Incompatible requirements: Non-negotiable $50/night budget cannot satisfy a 5-star luxury resort specification.',
+      isCorrection: false,
+      isRemoval: false,
+      isConfirmation: false,
+      isReaddition: false,
+    });
+  }
+
+  // ─── 7. BEACHFRONT AMENITY & AMBIGUOUS REQUIREMENTS ──────────────────────────
+  // E.g. "beachfront in Orlando": Orlando is inland, but offers resort beach lagoons
+  // (Disney Beach Club, Evermore lagoon) or nearby coastal day trips (Cocoa Beach).
+  // This is an AMBIGUOUS requirement, NOT a hard contradiction.
+  if (/\b(?:beachfront|on\s+the\s+beach|oceanfront|beach\s*resort|coastal)\b/i.test(lower)) {
+    const destSignal = signals.find((s) => s.field === 'destination')?.value || getActiveRequirementForField(state, 'destination')?.value;
+    const isOrlando = destSignal && typeof destSignal === 'string' && destSignal.toLowerCase().includes('orlando');
+
+    signals.push({
+      changeType: 'ADDITION',
+      field: 'beachfront',
+      value: isOrlando ? 'Orlando Beach Lagoon / Coastal Option' : true,
+      priority: 'PREFERRED',
+      provenance: 'EXPLICIT',
+      confidence: 0.9,
+      reason: isOrlando
+        ? 'Ambiguous preference: Customer requested beach amenities in Orlando (e.g. lakefront beach lagoon like Disney Beach Club or Evermore, or Florida coastal split stay). Preserved without artificial conflict.'
+        : 'Customer requested beachfront / oceanfront property preference.',
+      isCorrection: false,
+      isRemoval: false,
+      isConfirmation: false,
+      isReaddition: false,
+    });
   }
 
   return {

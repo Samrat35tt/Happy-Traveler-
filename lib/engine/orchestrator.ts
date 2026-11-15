@@ -213,9 +213,16 @@ export async function understandTravelRequirements(
     additionalConstraints: rawExtracted.additionalConstraints,
   };
 
-  // Reconcile destination from: 1) explicit update in current turn, 2) conversationHistory (most recent active destination in conversation), 3) familyContext
+  // Reconcile destination from: 1) canonical conversation state (authoritative), 2) explicit update in current turn, 3) conversationHistory, 4) familyContext
+  const activeCanonicalDest = familyContext?.canonicalState?.active_requirements
+    ? Object.values(familyContext.canonicalState.active_requirements).find((r: any) => r.field === 'destination' && (r.status === 'ACTIVE' || r.status === 'DETECTED'))
+    : null;
+
   const isNewSearch = isNewSearchRequest(userMessage);
-  if (preClassification.updatedDestination) {
+  if (activeCanonicalDest?.value) {
+    travelIntent.destination.resolvedDestination = activeCanonicalDest.value;
+    travelIntent.destination.certainty = 'CONFIRMED';
+  } else if (preClassification.updatedDestination) {
     travelIntent.destination.resolvedDestination = preClassification.updatedDestination;
     travelIntent.destination.certainty = 'CONFIRMED';
   } else if (!isNewSearch && !travelIntent.destination.resolvedDestination && history && history.length > 0) {

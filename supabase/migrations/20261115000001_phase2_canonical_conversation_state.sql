@@ -269,14 +269,6 @@ BEGIN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'SESSION_MIGRATING_OR_MIGRATED: Cannot commit guest turn during or after session migration');
   END IF;
 
-  -- Optimistic Concurrency Control (OCC) check for canonical conversation state
-  IF p_expected_state_version IS NOT NULL AND v_session.state_version != p_expected_state_version THEN
-    RETURN jsonb_build_object(
-      'status', 'ERROR',
-      'error', 'STATE_VERSION_CONFLICT: Expected state version ' || p_expected_state_version || ', but found ' || v_session.state_version
-    );
-  END IF;
-
   -- 2. Lock idempotency record FOR UPDATE second
   IF p_user_id IS NOT NULL THEN
     SELECT * INTO v_idem FROM public.chat_turn_idempotency
@@ -290,12 +282,20 @@ BEGIN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'IDEMPOTENCY_RECORD_NOT_FOUND');
   END IF;
 
-  -- If already completed, return already committed
+  -- If already completed, return already committed (idempotent replay precedes OCC check)
   IF v_idem.status = 'COMPLETED' THEN
     RETURN jsonb_build_object(
       'status', 'ALREADY_COMMITTED',
       'response_payload', v_idem.response_payload,
       'state_version', v_session.state_version
+    );
+  END IF;
+
+  -- Optimistic Concurrency Control (OCC) check for new turn commit against concurrent updates
+  IF p_expected_state_version IS NOT NULL AND v_session.state_version != p_expected_state_version THEN
+    RETURN jsonb_build_object(
+      'status', 'ERROR',
+      'error', 'STATE_VERSION_CONFLICT: Expected state version ' || p_expected_state_version || ', but found ' || v_session.state_version
     );
   END IF;
 

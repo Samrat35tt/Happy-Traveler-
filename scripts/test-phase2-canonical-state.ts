@@ -233,34 +233,70 @@ async function runPhase2TestSuite() {
     'Explicit transition event is RE_ADDED (not generic detected or updated)'
   );
 
-  // ─── 8. CONTRADICTION DETECTION ─────────────────────────────────────────────
-  console.log('\n[Test 8: Contradiction Detection]');
-  // Customer asks for beachfront in Orlando
+  // ─── 8. CONTRADICTION & AMBIGUITY CLASSIFICATION ───────────────────────────
+  console.log('\n[Test 8: Contradiction & Ambiguity Classification]');
+  // A. Genuine Incompatible Requirements: Adults-only vs Traveling with Children
   let conflictState = createEmptyCanonicalState(crypto.randomUUID());
   conflictState = processCanonicalConversationTurn(conflictState, {
-    userMessage: 'Find hotels in Orlando.',
+    userMessage: 'Find resorts in Orlando.',
     sourceMessageId: 'msg_orl',
   }).updatedState;
 
-  const conflictTurn = processCanonicalConversationTurn(conflictState, {
-    userMessage: 'Must be a beachfront resort on the beach.',
-    sourceMessageId: 'msg_beach',
+  const genuineConflictTurn = processCanonicalConversationTurn(conflictState, {
+    userMessage: 'This is strictly an adults-only getaway with no kids allowed, and we are bringing our 3 toddlers.',
+    sourceMessageId: 'msg_party_conflict',
   });
 
   assert(
-    conflictTurn.readiness.status === 'CONFLICTED',
+    genuineConflictTurn.readiness.status === 'CONFLICTED',
     'CONFLICT-01',
-    'Contradiction detected (Orlando + beachfront) and readiness evaluated as CONFLICTED'
+    'Genuine contradiction detected (adults-only assertion + 3 traveling toddlers) and readiness evaluated as CONFLICTED'
   );
   assert(
-    conflictTurn.shouldProceedWithSearch === false,
+    genuineConflictTurn.shouldProceedWithSearch === false,
     'CONFLICT-02',
     'Search execution is blocked when requirements are CONFLICTED'
   );
   assert(
-    typeof conflictTurn.clarificationPrompt === 'string' && conflictTurn.clarificationPrompt.length > 0,
+    typeof genuineConflictTurn.clarificationPrompt === 'string' && genuineConflictTurn.clarificationPrompt.length > 0,
     'CONFLICT-03',
-    'System produces focused clarification prompt rather than silently choosing a preference'
+    'System produces focused clarification prompt rather than silently choosing an LLM preference'
+  );
+
+  // B. Ambiguous Requirement: Orlando + beachfront is preserved as preferred without artificial conflict
+  const ambiguousBeachTurn = processCanonicalConversationTurn(conflictState, {
+    userMessage: 'We would love a beachfront resort in Orlando.',
+    sourceMessageId: 'msg_orl_beach',
+  });
+
+  const beachfrontReq = getActiveRequirementForField(ambiguousBeachTurn.updatedState, 'beachfront');
+  assert(
+    ambiguousBeachTurn.readiness.status !== 'CONFLICTED',
+    'AMBIGUOUS-01',
+    'Orlando + beachfront is NOT automatically treated as a contradiction; preserved as preference without artificial block'
+  );
+  assert(
+    beachfrontReq !== undefined && beachfrontReq.priority === 'PREFERRED',
+    'AMBIGUOUS-02',
+    'Ambiguous requirement preserved with PREFERRED priority'
+  );
+
+  // C. Customer Clarification Resolving Conflict
+  const resolvedConflictTurn = processCanonicalConversationTurn(genuineConflictTurn.updatedState, {
+    userMessage: 'Sorry for the confusion! We are traveling with our 3 kids, not child-free.',
+    sourceMessageId: 'msg_resolve_party',
+  });
+
+  const resolvedEvent = resolvedConflictTurn.updatedState.lifecycle_events[resolvedConflictTurn.updatedState.lifecycle_events.length - 1];
+  assert(
+    resolvedEvent.event === 'CONFLICT_RESOLVED',
+    'RESOLVE-01',
+    'Customer clarification creates CONFLICT_RESOLVED lifecycle event'
+  );
+  assert(
+    resolvedConflictTurn.readiness.status !== 'CONFLICTED',
+    'RESOLVE-02',
+    'Readiness unblocks from CONFLICTED once conflict is clarified'
   );
 
   // ─── 9. EXPLICIT VS INFERRED PROVENANCE ─────────────────────────────────────

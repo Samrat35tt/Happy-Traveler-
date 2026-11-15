@@ -167,7 +167,8 @@ export function isNewSearchRequest(message: string): boolean {
 export function mergeConversationalContext(
   newIntent: Partial<ParsedTripIntent>,
   historyOrMsg?: ChatHistoryMessage[] | string,
-  userMessageOrHistory?: string | ChatHistoryMessage[]
+  userMessageOrHistory?: string | ChatHistoryMessage[],
+  canonicalState?: any
 ): ParsedTripIntent {
   const history: ChatHistoryMessage[] = Array.isArray(historyOrMsg)
     ? historyOrMsg
@@ -175,6 +176,20 @@ export function mergeConversationalContext(
   const userMessage: string = typeof historyOrMsg === 'string'
     ? historyOrMsg
     : (typeof userMessageOrHistory === 'string' ? userMessageOrHistory : '');
+
+  const isTombstoned = (field: string): boolean => {
+    if (!canonicalState?.removed_requirements) return false;
+    const hasTombstone = Object.values(canonicalState.removed_requirements).some(
+      (r: any) => r.field === field && r.status === 'REMOVED'
+    );
+    const isReadded = Boolean(
+      canonicalState.active_requirements &&
+      Object.values(canonicalState.active_requirements).some(
+        (r: any) => r.field === field && (r.status === 'ACTIVE' || r.status === 'DETECTED')
+      )
+    );
+    return hasTombstone && !isReadded;
+  };
 
   const baseIntent: ParsedTripIntent = {
     destination: null,
@@ -443,33 +458,33 @@ export function mergeConversationalContext(
       merged.requiresAccessibleRoom = true;
     }
 
-    // Preserve Connecting Rooms if not retracted
-    if (!merged.requiresConnectingRooms && retraction.retractedField !== 'connecting_rooms') {
+    // Preserve Connecting Rooms if not retracted or tombstoned
+    if (!merged.requiresConnectingRooms && retraction.retractedField !== 'connecting_rooms' && !isTombstoned('connecting_rooms')) {
       if (/connecting|adjoining|2\s*bedroom|two\s*bedroom|interconnected|family\s*suite/i.test(text)) {
         merged.requiresConnectingRooms = true;
       }
     }
 
-    // Preserve Kitchen if not retracted
-    if (!merged.requiresKitchen && retraction.retractedField !== 'kitchen') {
+    // Preserve Kitchen if not retracted or tombstoned
+    if (!merged.requiresKitchen && retraction.retractedField !== 'kitchen' && !isTombstoned('kitchen')) {
       if (/kitchen|kitchenette|in-room\s*cooking/i.test(text)) {
         merged.requiresKitchen = true;
         merged.requiresKitchenetteOrFull = true;
       }
     }
-    if (!merged.requiresFullKitchenOnly && retraction.retractedField !== 'kitchen') {
+    if (!merged.requiresFullKitchenOnly && retraction.retractedField !== 'kitchen' && !isTombstoned('kitchen')) {
       if (/full\s*kitchen\s*only|strictly\s*full\s*kitchen/i.test(text)) {
         merged.requiresFullKitchenOnly = true;
       }
     }
 
-    // Preserve Laundry if not retracted
-    if (!merged.requiresLaundry && retraction.retractedField !== 'laundry') {
+    // Preserve Laundry if not retracted or tombstoned
+    if (!merged.requiresLaundry && retraction.retractedField !== 'laundry' && !isTombstoned('laundry')) {
       if (/laundry|washer|dryer|washing\s*machine/i.test(text)) {
         merged.requiresLaundry = true;
       }
     }
-    if (!merged.requiresInSuiteLaundry && retraction.retractedField !== 'laundry') {
+    if (!merged.requiresInSuiteLaundry && retraction.retractedField !== 'laundry' && !isTombstoned('laundry')) {
       if (/in-suite\s*(?:washer|laundry)|in-unit\s*washer/i.test(text)) {
         merged.requiresInSuiteLaundry = true;
       }
@@ -548,6 +563,58 @@ export function mergeConversationalContext(
   if (retraction.retractedField !== 'laundry') {
     if (merged.requiresInSuiteLaundry) mandatories.add('in_suite_laundry');
     else if (merged.requiresLaundry && (merged.mandatoryRequirements || []).includes('laundry')) mandatories.add('laundry');
+  }
+
+  // Canonical tombstone suppression: If field was tombstoned, prevent historical resurrection
+  if (isTombstoned('kitchen')) {
+    merged.requiresKitchen = false;
+    merged.requiresKitchenette = false;
+    merged.requiresFullKitchen = false;
+    merged.requiresFullKitchenOnly = false;
+    merged.requiresKitchenetteOrFull = false;
+    merged.keyAmenities = merged.keyAmenities.filter(a => !/kitchen/i.test(a));
+    mandatories.delete('kitchen');
+    mandatories.delete('full_kitchen');
+    mandatories.delete('kitchenette');
+  }
+  if (isTombstoned('laundry')) {
+    merged.requiresLaundry = false;
+    merged.requiresInSuiteLaundry = false;
+    merged.requiresInSuiteWasherDryer = false;
+    merged.requiresSharedGuestLaundry = false;
+    merged.requiresLaundryService = false;
+    merged.keyAmenities = merged.keyAmenities.filter(a => !/laundry|washer|dryer/i.test(a));
+    mandatories.delete('laundry');
+    mandatories.delete('in_suite_laundry');
+    mandatories.delete('shared_laundry');
+  }
+  if (isTombstoned('pool')) {
+    merged.requiresPool = false;
+    merged.keyAmenities = merged.keyAmenities.filter(a => !/pool/i.test(a));
+    mandatories.delete('pool');
+  }
+  if (isTombstoned('connecting_rooms')) {
+    merged.requiresConnectingRooms = false;
+    merged.requiresGuaranteedConnectingRooms = false;
+    mandatories.delete('connecting_rooms');
+    mandatories.delete('guaranteed_connecting_rooms');
+  }
+  if (isTombstoned('infant_care')) {
+    merged.requiresInfantCare = false;
+    merged.requiresCrib = false;
+    merged.requiresBabysitting = false;
+    mandatories.delete('infant_care');
+    mandatories.delete('crib');
+    mandatories.delete('babysitting');
+    mandatories.delete('infant_care_or_babysitting');
+  }
+  if (isTombstoned('budget')) {
+    merged.maxBudgetPerNight = null;
+    merged.hasMandatoryBudget = false;
+    mandatories.delete('budget');
+  }
+  if (isTombstoned('destination')) {
+    merged.destination = null;
   }
 
   merged.mandatoryRequirements = Array.from(mandatories);

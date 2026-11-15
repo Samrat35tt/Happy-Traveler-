@@ -52,7 +52,7 @@ export function getActiveRequirementForField(
   field: RequirementField
 ): TravelRequirement | undefined {
   return Object.values(state.active_requirements).find(
-    (req) => req.field === field && (req.status === 'ACTIVE' || req.status === 'DETECTED' || req.status === 'PENDING_CONFIRMATION')
+    (req) => req.field === field && (req.status === 'ACTIVE' || req.status === 'DETECTED' || req.status === 'PENDING_CONFIRMATION' || req.status === 'CONFLICTED')
   );
 }
 
@@ -242,7 +242,59 @@ export function applyRequirementTransition(
     };
   }
 
-  // ─── 4. EXPLICIT CORRECTION (Replacing Existing Active Value) ────────────────
+  // ─── 4. CONFLICT RESOLUTION (Customer Clarifies a Conflicted Requirement) ────
+  if (existingActive && existingActive.status === 'CONFLICTED' && (input.isConfirmation || input.isCorrection || input.provenance === 'EXPLICIT')) {
+    eventType = 'CONFLICT_RESOLVED';
+    newStatus = 'ACTIVE';
+
+    requirement = {
+      ...existingActive,
+      status: 'ACTIVE',
+      value: input.value,
+      priority: input.priority || existingActive.priority || 'MUST_HAVE',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      confirmed_at: now,
+      updated_at: now,
+      conflict_with_id: null,
+      notes: `Conflict resolved: ${input.reason}`,
+    };
+
+    nextActive[requirement.requirement_id] = requirement;
+
+    const event: RequirementLifecycleEvent = {
+      event_id: crypto.randomUUID(),
+      requirement_id: requirement.requirement_id,
+      field: input.field,
+      event: 'CONFLICT_RESOLVED',
+      previous_status: 'CONFLICTED',
+      new_status: 'ACTIVE',
+      previous_value: existingActive.value,
+      new_value: input.value,
+      previous_priority: existingActive.priority,
+      new_priority: requirement.priority,
+      reason: input.reason,
+      source_message_id: input.source_message_id || null,
+      occurred_at: now,
+    };
+
+    nextEvents.push(event);
+
+    return {
+      updatedState: {
+        ...state,
+        active_requirements: nextActive,
+        removed_requirements: nextRemoved,
+        lifecycle_events: nextEvents,
+        clarifications: nextClarifications,
+        last_updated_at: now,
+      },
+      event,
+      requirement,
+    };
+  }
+
+  // ─── 5. EXPLICIT CORRECTION (Replacing Existing Active Value) ────────────────
   if (existingActive && input.isCorrection) {
     eventType = 'VALUE_CHANGED';
     newStatus = input.provenance === 'EXPLICIT' ? 'ACTIVE' : 'PENDING_CONFIRMATION';
