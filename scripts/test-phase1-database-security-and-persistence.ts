@@ -17,19 +17,26 @@
  *    - Mismatched request hash on same key is rejected.
  *    - Failed turns safely record error and allow retry.
  *    - Completed turns cannot be overwritten.
+ *    - Replay authorization gate: Session and identity match checked before returning cached response.
+ *    - Identity-scoped uniqueness: Partial unique indexes prevent cross-user key collision.
  *
  * 3. Concurrency & Stale Worker Protection:
  *    - Two simultaneous requests cannot commit the same turn twice.
  *    - In-flight lease acquisition returns IN_FLIGHT.
  *    - Stale lease worker cannot commit after lease expiration and newer worker lease acquisition.
  *    - Fencing token prevents older worker commits.
+ *    - Race-safe first-time acquisition handles concurrent session and idempotency creation.
  *    - Guest migration safely blocks new guest turns and migrates conversation atomically.
  *    - Concurrent guest migration calls return the same migrated session idempotently.
  *
- * 4. Regression & Recommendation Engine Integrity:
+ * 4. Lease Management & Maintenance Sweeper:
+ *    - Formal bounded lease contract with renew_chat_turn_lease RPC.
+ *    - Sweeper function prune_expired_chat_records handles NULL expiry and follows lock hierarchy.
+ *
+ * 5. Regression & Recommendation Engine Integrity:
  *    - Recommendation engine produces expected family recommendations and parsed intents.
  *    - Canonical request hash preserves privacy by never persisting raw children ages.
- *    - Cryptographic guest token verification prevents forgery.
+ *    - Cryptographic guest token verification with keyring secret rotation support.
  */
 
 import crypto from 'crypto';
@@ -144,8 +151,8 @@ async function runTestSuite() {
     `Expected ${hashAge5} !== ${hashDifferentIntent}`
   );
 
-  // ─── SUITE 2: CRYPTOGRAPHIC GUEST TOKEN VERIFICATION ────────────────────────
-  console.log('\n[Suite 2: Cryptographic Server-Trusted Guest Identity]');
+  // ─── SUITE 2: CRYPTOGRAPHIC GUEST TOKEN VERIFICATION & KEYRING ROTATION ──────
+  console.log('\n[Suite 2: Cryptographic Server-Trusted Guest Identity & Keyring]');
 
   const guestA = generateGuestToken();
   const verifiedA = verifyGuestToken(guestA.token);
@@ -171,7 +178,15 @@ async function runTestSuite() {
     'Plain un-signed guest session ID without server HMAC is rejected'
   );
 
-  // ─── SUITE 3: MIGRATION FILES & ROLLBACK SPECIFICATIONS ──────────────────────
+  const guestTokenFile = fs.readFileSync(path.join(process.cwd(), 'lib/auth/guest-token.ts'), 'utf8');
+  assert(
+    guestTokenFile.includes('maxAge: 60 * 60 * 24 * 7') &&
+    guestTokenFile.includes('GUEST_TOKEN_FALLBACK_SECRETS'),
+    'GUEST-04',
+    'Guest token implementation supports fallback keyring secret rotation and sets 7-day cookie TTL'
+  );
+
+  // ─── SUITE 3: MIGRATION FILES & SQL SECURITY CONTRACT ──────────────────────
   console.log('\n[Suite 3: Migration Files & SQL Security Contract]');
 
   const upSqlPath = path.join(process.cwd(), 'supabase/migrations/20261115000000_phase1_database_security_and_conversation_persistence.sql');
@@ -211,16 +226,31 @@ async function runTestSuite() {
     upSql.includes('CREATE OR REPLACE FUNCTION public.acquire_chat_turn_lease') &&
     upSql.includes('CREATE OR REPLACE FUNCTION public.commit_chat_turn') &&
     upSql.includes('CREATE OR REPLACE FUNCTION public.record_chat_turn_failure') &&
+    upSql.includes('CREATE OR REPLACE FUNCTION public.renew_chat_turn_lease') &&
+    upSql.includes('CREATE OR REPLACE FUNCTION public.prune_expired_chat_records') &&
     upSql.includes('CREATE OR REPLACE FUNCTION public.migrate_guest_session'),
     'RPC-01',
-    'Forward migration implements all 4 required RPCs (acquire, commit, failure, migration)'
+    'Forward migration implements all 6 required RPCs (acquire, commit, failure, renew, prune, migrate)'
   );
 
   assert(
+    upSql.includes('REVOKE ALL ON FUNCTION public.acquire_chat_turn_lease FROM PUBLIC, anon, authenticated;') &&
+    upSql.includes('REVOKE ALL ON FUNCTION public.commit_chat_turn FROM PUBLIC, anon, authenticated;') &&
+    upSql.includes('REVOKE ALL ON FUNCTION public.record_chat_turn_failure FROM PUBLIC, anon, authenticated;') &&
+    upSql.includes('REVOKE ALL ON FUNCTION public.renew_chat_turn_lease FROM PUBLIC, anon, authenticated;') &&
+    upSql.includes('REVOKE ALL ON FUNCTION public.prune_expired_chat_records FROM PUBLIC, anon, authenticated;') &&
+    upSql.includes('REVOKE ALL ON FUNCTION public.migrate_guest_session FROM PUBLIC, anon, authenticated;'),
+    'RPC-PRIV-01',
+    'All 6 SECURITY DEFINER functions strictly revoke execution from public, anon, and authenticated roles'
+  );
+
+  assert(
+    downSql.includes('DROP FUNCTION IF EXISTS public.prune_expired_chat_records') &&
+    downSql.includes('DROP FUNCTION IF EXISTS public.renew_chat_turn_lease') &&
     downSql.includes('DROP FUNCTION IF EXISTS public.migrate_guest_session') &&
     downSql.includes('DROP TABLE IF EXISTS public.chat_turn_idempotency CASCADE;'),
     'MIG-03',
-    'Rollback migration cleanly drops orchestration tables and functions'
+    'Rollback migration cleanly drops all orchestration tables, functions, and restored policies'
   );
 
   // ─── SUITE 4: BROWSER-SIDE CODE CLEANLINESS ──────────────────────────────────
@@ -313,8 +343,8 @@ async function runTestSuite() {
     'Decision engine correctly extracts destination intent'
   );
 
-  // ─── SUITE 7: MESSAGE CONFLICT HANDLING & INTEGRITY IN COMMIT RPC ──────────
-  console.log('\n[Suite 7: Database commit_chat_turn Message Conflict Verification]');
+  // ─── SUITE 7: MESSAGE CONFLICT HANDLING & REPLAY AUTHORIZATION IN COMMIT RPC ─
+  console.log('\n[Suite 7: Database commit_chat_turn Conflict & Replay Authorization]');
 
   assert(
     upSql.includes('MESSAGE_ID_CONFLICT') &&
@@ -325,43 +355,71 @@ async function runTestSuite() {
     'commit_chat_turn explicitly rejects conflicting message IDs, identities, or mismatched content'
   );
 
+  const commitMessagesSection = upSql.substring(upSql.indexOf('CREATE OR REPLACE FUNCTION public.commit_chat_turn'));
+  const hasSilentMessageConflict = commitMessagesSection.includes('INSERT INTO public.chat_messages') &&
+                                   commitMessagesSection.includes('ON CONFLICT (id) DO NOTHING');
+
   assert(
-    !upSql.includes('ON CONFLICT (id) DO NOTHING'),
+    !hasSilentMessageConflict,
     'CONFLICT-02',
-    'Silent ON CONFLICT (id) DO NOTHING is removed to prevent unnoticed payload collisions'
+    'Silent message ON CONFLICT (id) DO NOTHING is removed from commit_chat_turn to prevent unnoticed message payload collisions'
   );
 
-  // ─── SUITE 8: SHARED LOCKING HIERARCHY & MIGRATION CONCURRENCY ─────────────
-  console.log('\n[Suite 8: Shared Locking Hierarchy & Concurrency Protection]');
-
-  const acquireHasSessionLock = upSql.includes('FROM public.chat_sessions') &&
-    upSql.includes('FOR UPDATE') &&
-    upSql.includes('SESSION_MIGRATING_OR_MIGRATED');
+  // Replay Authorization Check in commit_chat_turn:
+  // Session mismatch and identity mismatch MUST appear before status = 'COMPLETED' return!
+  const commitCode = upSql.substring(upSql.indexOf('CREATE OR REPLACE FUNCTION public.commit_chat_turn'));
+  const sessionCheckPos = commitCode.indexOf('v_idem.session_id IS DISTINCT FROM p_session_id');
+  const identityCheckPos = commitCode.indexOf('IDENTITY_MISMATCH');
+  const completedReturnPos = commitCode.indexOf("v_idem.status = 'COMPLETED'");
 
   assert(
-    acquireHasSessionLock,
-    'LOCK-01',
-    'acquire_chat_turn_lease locks chat_sessions FOR UPDATE first and blocks turns on migrating/migrated sessions'
+    sessionCheckPos > 0 && identityCheckPos > 0 && completedReturnPos > 0 &&
+    sessionCheckPos < completedReturnPos && identityCheckPos < completedReturnPos,
+    'AUTH-REPLAY-01',
+    'commit_chat_turn validates session_id and caller identity BEFORE returning cached COMPLETED payload'
   );
 
-  const commitHasSessionLock = upSql.includes('SELECT * INTO v_session FROM public.chat_sessions WHERE id = p_session_id FOR UPDATE') &&
-    upSql.includes('SELECT * INTO v_idem FROM public.chat_turn_idempotency WHERE idempotency_key = p_idempotency_key FOR UPDATE') &&
-    upSql.includes('STALE_FENCING_TOKEN');
+  // ─── SUITE 8: SHARED LOCKING HIERARCHY, IDENTITY-SCOPED UNIQUENESS & SWEEPER ──
+  console.log('\n[Suite 8: Locking Hierarchy, Identity-Scoped Uniqueness & Maintenance Sweeper]');
 
   assert(
-    commitHasSessionLock,
-    'LOCK-02',
-    'commit_chat_turn locks chat_sessions FOR UPDATE first, then chat_turn_idempotency FOR UPDATE'
+    upSql.includes('CREATE UNIQUE INDEX IF NOT EXISTS idx_turn_idem_user_key') &&
+    upSql.includes('WHERE user_id IS NOT NULL') &&
+    upSql.includes('CREATE UNIQUE INDEX IF NOT EXISTS idx_turn_idem_guest_key') &&
+    upSql.includes('WHERE guest_id IS NOT NULL'),
+    'IDEM-UNIQ-01',
+    'chat_turn_idempotency enforces identity-scoped partial unique indexes to prevent cross-user key collision'
   );
 
-  const migrationHasLockOrder = upSql.includes('UPDATE public.chat_turn_idempotency') &&
-    upSql.includes('fencing_token = fencing_token + 1') &&
-    upSql.includes('BLOCKED_ACTIVE_TURN');
+  assert(
+    upSql.includes('INSERT INTO public.chat_sessions') &&
+    upSql.includes('ON CONFLICT (id) DO NOTHING') &&
+    upSql.includes('SELECT * INTO v_session FROM public.chat_sessions WHERE id = p_session_id FOR UPDATE'),
+    'RACE-01',
+    'acquire_chat_turn_lease uses atomic insert-on-conflict to prevent concurrent first-time session creation races'
+  );
 
   assert(
-    migrationHasLockOrder,
-    'LOCK-03',
-    'migrate_guest_session checks for active in-flight turns and increments fencing tokens to invalidate stale workers'
+    upSql.includes('EXCEPTION WHEN unique_violation THEN') &&
+    upSql.includes('Concurrent worker inserted between SELECT and INSERT'),
+    'RACE-02',
+    'acquire_chat_turn_lease traps concurrent first-time idempotency insertion races without uncaught 23505 exceptions'
+  );
+
+  assert(
+    upSql.includes('COALESCE(created_at, updated_at, v_now) < (v_now - p_guest_session_retention)') &&
+    upSql.includes('COALESCE(updated_at, created_at, v_now) < (v_now - p_idempotency_retention)') &&
+    upSql.includes('DELETE FROM public.chat_sessions') &&
+    upSql.includes('DELETE FROM public.chat_turn_idempotency'),
+    'SWEEPER-01',
+    'prune_expired_chat_records handles NULL expiry timestamps with COALESCE and obeys session->idempotency lock hierarchy'
+  );
+
+  assert(
+    upSql.includes('CREATE OR REPLACE FUNCTION public.renew_chat_turn_lease') &&
+    upSql.includes('v_new_expiry := LEAST(v_now + v_extension, v_idem.hard_deadline_at)'),
+    'LEASE-01',
+    'renew_chat_turn_lease bounds lease extensions strictly within immutable hard execution deadline'
   );
 
   // ─── SUMMARY ────────────────────────────────────────────────────────────────

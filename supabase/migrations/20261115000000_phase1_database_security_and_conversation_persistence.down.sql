@@ -8,12 +8,15 @@
 BEGIN;
 
 -- 1. Drop Functions
+DROP FUNCTION IF EXISTS public.prune_expired_chat_records(INTERVAL, INTERVAL);
+DROP FUNCTION IF EXISTS public.renew_chat_turn_lease(TEXT, INTEGER, UUID, INTEGER, UUID, TEXT);
 DROP FUNCTION IF EXISTS public.migrate_guest_session(UUID, TEXT, UUID);
+DROP FUNCTION IF EXISTS public.record_chat_turn_failure(TEXT, INTEGER, UUID, TEXT, UUID, TEXT);
 DROP FUNCTION IF EXISTS public.record_chat_turn_failure(TEXT, INTEGER, UUID, TEXT);
 DROP FUNCTION IF EXISTS public.commit_chat_turn(UUID, TEXT, INTEGER, UUID, UUID, TEXT, JSONB, JSONB, JSONB, TEXT);
 DROP FUNCTION IF EXISTS public.acquire_chat_turn_lease(UUID, UUID, TEXT, TEXT, TEXT, INTEGER, INTEGER, TEXT);
 
--- 2. Drop Private Orchestration Table
+-- 2. Drop Private Orchestration Table & Associated Indexes
 DROP TABLE IF EXISTS public.chat_turn_idempotency CASCADE;
 
 -- 3. Restore chat_messages and chat_sessions Constraints & Policies

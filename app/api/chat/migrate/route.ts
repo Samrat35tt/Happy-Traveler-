@@ -73,9 +73,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const isUnauthorized = migrationResult?.error?.includes('UNAUTHORIZED');
     return NextResponse.json(
       { success: false, error: migrationResult?.error || 'Migration failed' },
-      { status: 400 }
+      { status: isUnauthorized ? 403 : 400 }
     );
   } catch (error: any) {
     console.error('[Guest Migration Route Error]:', error);

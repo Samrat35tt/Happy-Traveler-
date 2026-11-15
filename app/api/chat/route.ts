@@ -398,6 +398,8 @@ export async function POST(req: NextRequest) {
           p_fencing_token: fencingToken,
           p_lease_token: leaseToken,
           p_error_message: error.message || 'Server execution error',
+          p_user_id: userId,
+          p_guest_id: guestId,
         });
       } catch (recErr) {
         console.warn('[Failure Record Note]:', recErr);
