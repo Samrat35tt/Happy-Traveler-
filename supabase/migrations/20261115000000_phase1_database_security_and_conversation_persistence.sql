@@ -3,8 +3,9 @@
 -- Module: Database Security, Permissions, and Server-Side Conversation Persistence
 -- Target: Supabase PostgreSQL (public schema)
 -- Safety: Additive, Idempotent, Hardened
--- Phase 1.2: Complete Lock Hierarchy, Replay Authorization, Identity-Scoped Uniqueness,
---            Race-Safe First-Time Acquisition, Lease Renewal & Sweeper Pruning
+-- Phase 1.3: Hardened PROCESSING State Enforcement, Strict Exactly-One Identity,
+--            Active Guest Session Pruning Protection, Identity-Enforced Renewal,
+--            and Immutable Hard Deadline Reclamation Bounding
 -- ==============================================================================
 
 BEGIN;
@@ -141,6 +142,7 @@ CREATE POLICY "Users can delete own chat sessions"
 -- ─── 5. RPC: ACQUIRE CHAT TURN LEASE ─────────────────────────────────────────
 -- Consistent Lock Order: Lock chat_sessions FOR UPDATE first, then chat_turn_idempotency FOR UPDATE
 -- Race-Safe First-Time Acquisition: Uses ON CONFLICT and exception trapping to guarantee zero unhandled 23505 errors
+-- Hard-Deadline Reclamation Bounding: Strictly enforces immutable hard execution deadline upon lease reclamation
 CREATE OR REPLACE FUNCTION public.acquire_chat_turn_lease(
   p_session_id UUID,
   p_user_id UUID,
@@ -233,12 +235,19 @@ BEGIN
       );
     END IF;
 
-    -- If processing, check lease expiration
+    -- If processing, check lease expiration and immutable hard deadline
     IF v_idem.status = 'PROCESSING' THEN
       IF v_now < v_idem.lease_expires_at THEN
         RETURN jsonb_build_object('status', 'IN_FLIGHT', 'error', 'Turn is currently being processed by active worker');
       END IF;
-      -- Lease expired -> reclaim lease by bumping fencing token
+
+      -- Lease expired -> check whether immutable hard deadline has passed
+      IF v_now >= v_idem.hard_deadline_at THEN
+        RETURN jsonb_build_object('status', 'ERROR', 'error', 'HARD_DEADLINE_EXCEEDED: Turn exceeded immutable hard execution deadline');
+      END IF;
+
+      -- Reclaim expired lease bounded by remaining hard deadline
+      v_lease_duration := LEAST(v_lease_duration, v_idem.hard_deadline_at - v_now);
       v_fencing_token := v_idem.fencing_token + 1;
       v_lease_token := gen_random_uuid();
       UPDATE public.chat_turn_idempotency
@@ -255,8 +264,13 @@ BEGIN
       );
     END IF;
 
-    -- If failed, allow safe retry
+    -- If failed, check hard deadline and allow safe retry inheriting existing hard deadline
     IF v_idem.status = 'FAILED' THEN
+      IF v_now >= v_idem.hard_deadline_at THEN
+        RETURN jsonb_build_object('status', 'ERROR', 'error', 'HARD_DEADLINE_EXCEEDED: Failed turn exceeded immutable hard execution deadline');
+      END IF;
+
+      v_lease_duration := LEAST(v_lease_duration, v_idem.hard_deadline_at - v_now);
       v_fencing_token := v_idem.fencing_token + 1;
       v_lease_token := gen_random_uuid();
       UPDATE public.chat_turn_idempotency
@@ -264,7 +278,6 @@ BEGIN
           lease_token = v_lease_token,
           status = 'PROCESSING',
           lease_expires_at = v_now + v_lease_duration,
-          hard_deadline_at = v_now + v_hard_deadline,
           error_message = NULL,
           updated_at = v_now
       WHERE id = v_idem.id;
@@ -348,6 +361,7 @@ $$;
 -- ─── 6. RPC: COMMIT CHAT TURN ────────────────────────────────────────────────
 -- Consistent Lock Order: Lock chat_sessions FOR UPDATE first, then chat_turn_idempotency FOR UPDATE
 -- Authorization Gate: Session ownership & identity match verified BEFORE returning cached COMPLETED payload
+-- Strict State Gate: Requires status = 'PROCESSING' before committing (rejects FAILED, COMPLETED, etc.)
 -- Strict Message Conflict Check: Rejects conflicting IDs or mismatched content; never silently ignores conflicts
 CREATE OR REPLACE FUNCTION public.commit_chat_turn(
   p_session_id UUID,
@@ -378,6 +392,11 @@ DECLARE
   v_asst_content TEXT;
 BEGIN
   v_now := TIMEZONE('utc'::text, NOW());
+
+  -- Require valid exactly-one identity
+  IF (p_user_id IS NULL AND p_guest_id IS NULL) OR (p_user_id IS NOT NULL AND p_guest_id IS NOT NULL) THEN
+    RETURN jsonb_build_object('status', 'ERROR', 'error', 'INVALID_IDENTITY: Must provide either user_id or guest_id');
+  END IF;
 
   -- 1. Step 1 in Lock Order: Lock and verify chat_sessions FOR UPDATE
   SELECT * INTO v_session FROM public.chat_sessions WHERE id = p_session_id FOR UPDATE;
@@ -418,8 +437,7 @@ BEGIN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'SESSION_MISMATCH');
   END IF;
 
-  -- CRITICAL SECURITY FIX (DEF-01):
-  -- Verify identity match and session authorization BEFORE returning cached payload!
+  -- Identity match verification
   IF (p_user_id IS NOT NULL AND v_idem.user_id IS DISTINCT FROM p_user_id) OR
      (p_guest_id IS NOT NULL AND v_idem.guest_id IS DISTINCT FROM p_guest_id) THEN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'IDENTITY_MISMATCH');
@@ -428,6 +446,11 @@ BEGIN
   -- If already completed, return already committed safely to verified owner
   IF v_idem.status = 'COMPLETED' THEN
     RETURN jsonb_build_object('status', 'ALREADY_COMMITTED', 'response_payload', v_idem.response_payload);
+  END IF;
+
+  -- STRICT STATE GATE: Must be in PROCESSING state to commit
+  IF v_idem.status != 'PROCESSING' THEN
+    RETURN jsonb_build_object('status', 'ERROR', 'error', 'INVALID_STATE: Turn status must be PROCESSING to commit, current status is ' || v_idem.status);
   END IF;
 
   -- Fencing token validation (stale worker protection)
@@ -456,7 +479,6 @@ BEGIN
 
   SELECT * INTO v_existing_user_msg FROM public.chat_messages WHERE id = v_user_msg_id FOR UPDATE;
   IF FOUND THEN
-    -- Verify message belongs to expected session, identity, sender, and content
     IF v_existing_user_msg.session_id IS DISTINCT FROM p_session_id THEN
       RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_ID_CONFLICT: User message ID already exists in a different session');
     END IF;
@@ -491,7 +513,6 @@ BEGIN
 
   SELECT * INTO v_existing_asst_msg FROM public.chat_messages WHERE id = v_asst_msg_id FOR UPDATE;
   IF FOUND THEN
-    -- Verify message belongs to expected session, identity, sender, and content
     IF v_existing_asst_msg.session_id IS DISTINCT FROM p_session_id THEN
       RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_ID_CONFLICT: Assistant message ID already exists in a different session');
     END IF;
@@ -539,14 +560,16 @@ END;
 $$;
 
 -- ─── 7. RPC: RECORD CHAT TURN FAILURE ────────────────────────────────────────
--- Identity-Scoped Failure Recording: Accepts optional user_id and guest_id for identity alignment
+-- Strict Exactly-One Identity Enforcement: Rejects both-null and both-present identities
+-- Strict State Enforcement: Requires status = 'PROCESSING' to record failure
+-- Lease Invalidation: Generates fresh lease token to prevent failed worker from subsequent commit
 CREATE OR REPLACE FUNCTION public.record_chat_turn_failure(
   p_idempotency_key TEXT,
   p_fencing_token INTEGER,
   p_lease_token UUID,
   p_error_message TEXT,
-  p_user_id UUID DEFAULT NULL,
-  p_guest_id TEXT DEFAULT NULL
+  p_user_id UUID,
+  p_guest_id TEXT
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -559,15 +582,18 @@ DECLARE
 BEGIN
   v_now := TIMEZONE('utc'::text, NOW());
 
+  -- Require valid exactly-one identity
+  IF (p_user_id IS NULL AND p_guest_id IS NULL) OR (p_user_id IS NOT NULL AND p_guest_id IS NOT NULL) THEN
+    RETURN jsonb_build_object('status', 'ERROR', 'error', 'INVALID_IDENTITY: Must provide either user_id or guest_id');
+  END IF;
+
+  -- Identity-scoped query
   IF p_user_id IS NOT NULL THEN
     SELECT * INTO v_idem FROM public.chat_turn_idempotency
     WHERE user_id = p_user_id AND idempotency_key = p_idempotency_key FOR UPDATE;
-  ELSIF p_guest_id IS NOT NULL THEN
-    SELECT * INTO v_idem FROM public.chat_turn_idempotency
-    WHERE guest_id = p_guest_id AND idempotency_key = p_idempotency_key FOR UPDATE;
   ELSE
     SELECT * INTO v_idem FROM public.chat_turn_idempotency
-    WHERE idempotency_key = p_idempotency_key AND lease_token = p_lease_token FOR UPDATE;
+    WHERE guest_id = p_guest_id AND idempotency_key = p_idempotency_key FOR UPDATE;
   END IF;
 
   IF NOT FOUND THEN
@@ -578,6 +604,14 @@ BEGIN
     RETURN jsonb_build_object('status', 'IGNORED', 'message', 'Turn already completed');
   END IF;
 
+  IF v_idem.status = 'FAILED' THEN
+    RETURN jsonb_build_object('status', 'ALREADY_FAILED', 'message', 'Turn already recorded as failed');
+  END IF;
+
+  IF v_idem.status != 'PROCESSING' THEN
+    RETURN jsonb_build_object('status', 'ERROR', 'error', 'INVALID_STATE: Turn status must be PROCESSING to record failure, current status is ' || v_idem.status);
+  END IF;
+
   IF v_idem.fencing_token != p_fencing_token THEN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'STALE_FENCING_TOKEN');
   END IF;
@@ -586,9 +620,11 @@ BEGIN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'INVALID_LEASE_TOKEN');
   END IF;
 
+  -- Invalidate lease token upon failure recording
   UPDATE public.chat_turn_idempotency
   SET status = 'FAILED',
       error_message = p_error_message,
+      lease_token = gen_random_uuid(),
       updated_at = v_now
   WHERE id = v_idem.id;
 
@@ -598,13 +634,14 @@ $$;
 
 -- ─── 8. RPC: RENEW CHAT TURN LEASE ───────────────────────────────────────────
 -- Formal Bounded Lease Contract: Extends processing lease up to immutable hard deadline
+-- Strict Exactly-One Identity Enforcement: Requires verified user or guest identity (zero identity-free fallback)
 CREATE OR REPLACE FUNCTION public.renew_chat_turn_lease(
   p_idempotency_key TEXT,
   p_fencing_token INTEGER,
   p_lease_token UUID,
-  p_extend_ms INTEGER DEFAULT 30000,
-  p_user_id UUID DEFAULT NULL,
-  p_guest_id TEXT DEFAULT NULL
+  p_user_id UUID,
+  p_guest_id TEXT,
+  p_extend_ms INTEGER DEFAULT 30000
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -620,15 +657,18 @@ BEGIN
   v_now := TIMEZONE('utc'::text, NOW());
   v_extension := (LEAST(GREATEST(p_extend_ms, 5000), 60000) || ' milliseconds')::INTERVAL;
 
+  -- Require valid exactly-one identity
+  IF (p_user_id IS NULL AND p_guest_id IS NULL) OR (p_user_id IS NOT NULL AND p_guest_id IS NOT NULL) THEN
+    RETURN jsonb_build_object('status', 'ERROR', 'error', 'INVALID_IDENTITY: Must provide either user_id or guest_id');
+  END IF;
+
+  -- Strictly identity-scoped lookup: NO identity-free fallback
   IF p_user_id IS NOT NULL THEN
     SELECT * INTO v_idem FROM public.chat_turn_idempotency
     WHERE user_id = p_user_id AND idempotency_key = p_idempotency_key FOR UPDATE;
-  ELSIF p_guest_id IS NOT NULL THEN
-    SELECT * INTO v_idem FROM public.chat_turn_idempotency
-    WHERE guest_id = p_guest_id AND idempotency_key = p_idempotency_key FOR UPDATE;
   ELSE
     SELECT * INTO v_idem FROM public.chat_turn_idempotency
-    WHERE idempotency_key = p_idempotency_key AND lease_token = p_lease_token FOR UPDATE;
+    WHERE guest_id = p_guest_id AND idempotency_key = p_idempotency_key FOR UPDATE;
   END IF;
 
   IF NOT FOUND THEN
@@ -636,7 +676,7 @@ BEGIN
   END IF;
 
   IF v_idem.status != 'PROCESSING' THEN
-    RETURN jsonb_build_object('status', 'ERROR', 'error', 'INVALID_STATE_FOR_RENEWAL: Turn is not currently processing');
+    RETURN jsonb_build_object('status', 'ERROR', 'error', 'INVALID_STATE_FOR_RENEWAL: Turn is not currently processing, current status is ' || v_idem.status);
   END IF;
 
   IF v_idem.fencing_token != p_fencing_token THEN
@@ -655,7 +695,7 @@ BEGIN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'HARD_DEADLINE_EXCEEDED');
   END IF;
 
-  -- Bounded extension: never exceed hard deadline
+  -- Bounded extension: never exceed immutable hard deadline
   v_new_expiry := LEAST(v_now + v_extension, v_idem.hard_deadline_at);
 
   UPDATE public.chat_turn_idempotency
@@ -674,6 +714,8 @@ $$;
 -- ─── 9. RPC: PRUNE EXPIRED CHAT RECORDS (MAINTENANCE SWEEPER) ─────────────────
 -- Consistent Lock Order: Prunes expired guest sessions in chat_sessions FIRST (cascades to children),
 --                        then prunes expired idempotency records SECOND.
+-- Active Lease Protection: NEVER prunes a guest session with an active unexpired PROCESSING lease.
+-- Concurrent Safety: Uses FOR UPDATE SKIP LOCKED to eliminate lock contention and deadlocks with in-flight turns.
 -- Robust NULL Handling: COALESCE guards ensure expired/NULL records cannot evade cleanup.
 CREATE OR REPLACE FUNCTION public.prune_expired_chat_records(
   p_idempotency_retention INTERVAL DEFAULT INTERVAL '24 hours',
@@ -693,25 +735,45 @@ BEGIN
 
   -- 1. Consistent Lock Hierarchy: Prune expired guest sessions in chat_sessions FIRST
   -- Guest sessions with guest_id NOT NULL and created older than retention period
+  -- Active turn protection: NEVER prune a session with an active unexpired PROCESSING lease
   -- Deleting from chat_sessions automatically cascades to chat_turn_idempotency and chat_messages
-  WITH deleted_sessions AS (
+  WITH candidate_sessions AS (
+    SELECT s.id
+    FROM public.chat_sessions s
+    WHERE s.guest_id IS NOT NULL
+      AND s.user_id IS NULL
+      AND s.migrated_at IS NULL
+      AND COALESCE(s.created_at, s.updated_at, v_now) < (v_now - p_guest_session_retention)
+      AND NOT EXISTS (
+        SELECT 1 FROM public.chat_turn_idempotency i
+        WHERE i.session_id = s.id
+          AND i.status = 'PROCESSING'
+          AND i.lease_expires_at > v_now
+      )
+    FOR UPDATE SKIP LOCKED
+  ),
+  deleted_sessions AS (
     DELETE FROM public.chat_sessions
-    WHERE guest_id IS NOT NULL
-      AND user_id IS NULL
-      AND migrated_at IS NULL
-      AND COALESCE(created_at, updated_at, v_now) < (v_now - p_guest_session_retention)
+    WHERE id IN (SELECT id FROM candidate_sessions)
     RETURNING id
   )
   SELECT count(*) INTO v_pruned_guest_sessions FROM deleted_sessions;
 
   -- 2. Prune old idempotency records SECOND
   -- Records with status COMPLETED or FAILED past their retention window
+  -- Uses FOR UPDATE SKIP LOCKED to prevent lock contention with committing turns
   -- NULL handling: COALESCE ensures records cannot evade cleanup due to NULL timestamps
-  WITH deleted_idem AS (
-    DELETE FROM public.chat_turn_idempotency
+  WITH candidate_idem AS (
+    SELECT id
+    FROM public.chat_turn_idempotency
     WHERE status IN ('COMPLETED', 'FAILED')
       AND COALESCE(updated_at, created_at, v_now) < (v_now - p_idempotency_retention)
       AND COALESCE(lease_expires_at, v_now) <= v_now
+    FOR UPDATE SKIP LOCKED
+  ),
+  deleted_idem AS (
+    DELETE FROM public.chat_turn_idempotency
+    WHERE id IN (SELECT id FROM candidate_idem)
     RETURNING id
   )
   SELECT count(*) INTO v_pruned_idempotency_records FROM deleted_idem;
@@ -726,6 +788,7 @@ $$;
 
 -- ─── 10. RPC: MIGRATE GUEST SESSION ──────────────────────────────────────────
 -- Consistent Lock Order: Lock chat_sessions FOR UPDATE first, then chat_turn_idempotency FOR UPDATE
+-- Strict Identity Verification: Requires both guest_id and target_user_id
 CREATE OR REPLACE FUNCTION public.migrate_guest_session(
   p_guest_session_id UUID,
   p_guest_id TEXT,

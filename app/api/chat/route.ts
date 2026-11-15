@@ -19,6 +19,8 @@ export async function POST(req: NextRequest) {
   let leaseToken = '';
   let isLeaseAcquired = false;
   let supabaseAdmin: ReturnType<typeof createAdminClient> | null = null;
+  let userId: string | null = null;
+  let guestId: string | null = null;
 
   try {
     // 1. Identify Client IP & User Anchor
@@ -123,8 +125,6 @@ export async function POST(req: NextRequest) {
 
     // 6. Identity Resolution: Authenticated User vs Server-Trusted Guest
     const { user: authenticatedUser, supabase: userSupabase } = await getAuthenticatedUser(req);
-    let userId: string | null = null;
-    let guestId: string | null = null;
     let guestTokenToAttach: string | null = null;
 
     if (authenticatedUser?.id) {

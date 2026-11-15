@@ -9,6 +9,7 @@ BEGIN;
 
 -- 1. Drop Functions
 DROP FUNCTION IF EXISTS public.prune_expired_chat_records(INTERVAL, INTERVAL);
+DROP FUNCTION IF EXISTS public.renew_chat_turn_lease(TEXT, INTEGER, UUID, UUID, TEXT, INTEGER);
 DROP FUNCTION IF EXISTS public.renew_chat_turn_lease(TEXT, INTEGER, UUID, INTEGER, UUID, TEXT);
 DROP FUNCTION IF EXISTS public.migrate_guest_session(UUID, TEXT, UUID);
 DROP FUNCTION IF EXISTS public.record_chat_turn_failure(TEXT, INTEGER, UUID, TEXT, UUID, TEXT);

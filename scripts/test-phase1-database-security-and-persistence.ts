@@ -407,7 +407,7 @@ async function runTestSuite() {
   );
 
   assert(
-    upSql.includes('COALESCE(created_at, updated_at, v_now) < (v_now - p_guest_session_retention)') &&
+    upSql.includes('COALESCE(s.created_at, s.updated_at, v_now) < (v_now - p_guest_session_retention)') &&
     upSql.includes('COALESCE(updated_at, created_at, v_now) < (v_now - p_idempotency_retention)') &&
     upSql.includes('DELETE FROM public.chat_sessions') &&
     upSql.includes('DELETE FROM public.chat_turn_idempotency'),
@@ -420,6 +420,59 @@ async function runTestSuite() {
     upSql.includes('v_new_expiry := LEAST(v_now + v_extension, v_idem.hard_deadline_at)'),
     'LEASE-01',
     'renew_chat_turn_lease bounds lease extensions strictly within immutable hard execution deadline'
+  );
+
+  // ─── SUITE 9: GATE 1 FINAL ADDENDUM CORRECTIONS & STATE ENFORCEMENT ───────────
+  console.log('\n[Suite 9: Gate 1 Final Addendum Corrections & State Enforcement]');
+
+  assert(
+    upSql.includes("IF v_idem.status != 'PROCESSING' THEN") &&
+    upSql.includes("INVALID_STATE: Turn status must be PROCESSING to commit") &&
+    upSql.includes("SET status = 'FAILED'") &&
+    upSql.includes("lease_token = gen_random_uuid()"),
+    'STATE-COMMIT-01',
+    'commit_chat_turn requires PROCESSING status before mutation; record_chat_turn_failure invalidates lease token to block failed worker commit'
+  );
+
+  const identityContractMatches = (
+    upSql.split('(p_user_id IS NULL AND p_guest_id IS NULL) OR (p_user_id IS NOT NULL AND p_guest_id IS NOT NULL)').length - 1
+  );
+
+  assert(
+    identityContractMatches === 4 &&
+    upSql.includes('p_guest_session_id IS NULL OR p_guest_id IS NULL OR p_target_user_id IS NULL'),
+    'IDENTITY-CONTRACT-01',
+    'All RPCs enforce strict identity contracts rejecting both-null and both-present caller identities across acquire, commit, renew, and failure'
+  );
+
+  assert(
+    upSql.includes("AND NOT EXISTS (") &&
+    upSql.includes("i.status = 'PROCESSING'") &&
+    upSql.includes("i.lease_expires_at > v_now") &&
+    upSql.includes("FOR UPDATE SKIP LOCKED"),
+    'SWEEPER-ACTIVE-01',
+    'prune_expired_chat_records protects active sessions with unexpired PROCESSING leases and uses FOR UPDATE SKIP LOCKED'
+  );
+
+  const renewCode = upSql.substring(upSql.indexOf('CREATE OR REPLACE FUNCTION public.renew_chat_turn_lease'));
+  const hasFallbackRenewal = renewCode.includes('WHERE idempotency_key = p_idempotency_key FOR UPDATE;');
+  assert(
+    !hasFallbackRenewal &&
+    renewCode.includes("v_idem.status != 'PROCESSING'") &&
+    renewCode.includes('v_now >= v_idem.lease_expires_at') &&
+    renewCode.includes('v_now >= v_idem.hard_deadline_at'),
+    'RENEWAL-IDENTITY-01',
+    'renew_chat_turn_lease eliminates identity-free fallback and enforces PROCESSING state, lease expiry, and hard deadline checks'
+  );
+
+  const acquireCode = upSql.substring(upSql.indexOf('CREATE OR REPLACE FUNCTION public.acquire_chat_turn_lease'));
+  assert(
+    acquireCode.includes('v_now >= v_idem.hard_deadline_at') &&
+    acquireCode.includes('HARD_DEADLINE_EXCEEDED: Turn exceeded immutable hard execution deadline') &&
+    acquireCode.includes('HARD_DEADLINE_EXCEEDED: Failed turn exceeded immutable hard execution deadline') &&
+    acquireCode.includes('v_lease_duration := LEAST(v_lease_duration, v_idem.hard_deadline_at - v_now)'),
+    'HARD-DEADLINE-RECLAIM-01',
+    'acquire_chat_turn_lease bounds reclaimed/retried lease duration strictly within immutable hard execution deadline'
   );
 
   // ─── SUMMARY ────────────────────────────────────────────────────────────────
