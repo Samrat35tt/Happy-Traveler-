@@ -60,28 +60,46 @@ async function runTestSuite() {
   console.log('  HappyTraveler — Phase 1 Database Security & Persistence Tests');
   console.log('================================================================\n');
 
-  // ─── SUITE 1: CANONICAL REQUEST HASH & PRIVACY CONTRACT ──────────────────────
-  console.log('[Suite 1: Canonical Request Hash & Child Privacy Contract]');
+  // ─── SUITE 1: CANONICAL REQUEST HASH & CHILD POLICY GATING CONTRACT ──────────
+  console.log('[Suite 1: Canonical Request Hash & Child Policy Gating Contract]');
 
-  const hash1 = generateCanonicalRequestHash({
+  const hashAge5 = generateCanonicalRequestHash({
     message: 'Family resort in Orlando with pool',
     destination: 'Orlando, FL',
     travelStyle: 'Family Leisure',
     familyMembers: [
       { relationship: 'Spouse', age: 35 },
-      { relationship: 'Daughter', age: 7 },
-      { relationship: 'Son', age: 4 },
+      { relationship: 'Child', age: 5 }, // In child_4_12, but NOT eligible for junior club (6-12) or upper club (8-12)
     ],
   });
 
-  const hashIdentical = generateCanonicalRequestHash({
+  const hashAge8 = generateCanonicalRequestHash({
+    message: 'Family resort in Orlando with pool',
+    destination: 'Orlando, FL',
+    travelStyle: 'Family Leisure',
+    familyMembers: [
+      { relationship: 'Spouse', age: 35 },
+      { relationship: 'Child', age: 8 }, // In child_4_12, AND eligible for junior club (6-12) and upper club (8-12)
+    ],
+  });
+
+  const hashAge8Normalized = generateCanonicalRequestHash({
     message: '  Family resort in Orlando with pool  ',
     destination: 'orlando, fl',
     travelStyle: 'family leisure',
     familyMembers: [
-      { relationship: 'Spouse', age: 36 }, // age changed but still adult
-      { relationship: 'Daughter', age: 9 }, // age changed but still child
-      { relationship: 'Son', age: 5 },     // age changed but still child
+      { relationship: 'Spouse', age: 36 }, // Adult age difference is invariant (adult band)
+      { relationship: 'Child', age: 8 },
+    ],
+  });
+
+  const hashAge8Reordered = generateCanonicalRequestHash({
+    message: 'Family resort in Orlando with pool',
+    destination: 'Orlando, FL',
+    travelStyle: 'Family Leisure',
+    familyMembers: [
+      { relationship: 'Child', age: 8 }, // Child listed first
+      { relationship: 'Spouse', age: 35 }, // Adult listed second
     ],
   });
 
@@ -93,23 +111,37 @@ async function runTestSuite() {
   });
 
   assert(
-    typeof hash1 === 'string' && hash1.length === 64,
+    typeof hashAge5 === 'string' && hashAge5.length === 64,
     'HASH-01',
     'Canonical request hash is a valid SHA-256 64-character hex string'
   );
 
   assert(
-    hash1 === hashIdentical,
-    'HASH-02',
-    'Canonical hash is deterministic and invariant to children ages (Privacy Rule)',
-    `Expected ${hash1} === ${hashIdentical}`
+    hashAge5 !== hashAge8,
+    'HASH-POLICY-01',
+    'Children of different ages within the same demographic band (age 5 vs 8 in child_4_12) with differing hotel policy outcomes produce distinct canonical hashes',
+    `Expected ${hashAge5} !== ${hashAge8}`
   );
 
   assert(
-    hash1 !== hashDifferentIntent,
-    'HASH-03',
+    hashAge8 === hashAge8Normalized,
+    'HASH-POLICY-02',
+    'Canonical request hash is deterministic and invariant to message whitespace/casing and adult exact age',
+    `Expected ${hashAge8} === ${hashAge8Normalized}`
+  );
+
+  assert(
+    hashAge8 === hashAge8Reordered,
+    'HASH-POLICY-03',
+    'Canonical request hash is order-invariant to family member array order',
+    `Expected ${hashAge8} === ${hashAge8Reordered}`
+  );
+
+  assert(
+    hashAge5 !== hashDifferentIntent,
+    'HASH-POLICY-04',
     'Different message/destination generates different canonical request hash',
-    `Expected ${hash1} !== ${hashDifferentIntent}`
+    `Expected ${hashAge5} !== ${hashDifferentIntent}`
   );
 
   // ─── SUITE 2: CRYPTOGRAPHIC GUEST TOKEN VERIFICATION ────────────────────────
@@ -248,6 +280,12 @@ async function runTestSuite() {
     'Chat API handles COMPLETED_REPLAY for idempotent response replay'
   );
 
+  assert(
+    routeContent.includes('commitResult?.status === \'ERROR\'') && routeContent.includes('409'),
+    'API-05',
+    'Chat API detects commit_chat_turn error status and returns 409 Conflict response'
+  );
+
   // ─── SUITE 6: DECISION ENGINE & RECOMMENDATION REGRESSION ───────────────────
   console.log('\n[Suite 6: Decision Engine & Recommendation Regression]');
 
@@ -273,6 +311,57 @@ async function runTestSuite() {
     engineResult.parsedIntent?.destination?.toLowerCase().includes('orlando') || false,
     'ENG-03',
     'Decision engine correctly extracts destination intent'
+  );
+
+  // ─── SUITE 7: MESSAGE CONFLICT HANDLING & INTEGRITY IN COMMIT RPC ──────────
+  console.log('\n[Suite 7: Database commit_chat_turn Message Conflict Verification]');
+
+  assert(
+    upSql.includes('MESSAGE_ID_CONFLICT') &&
+    upSql.includes('MESSAGE_CONTENT_CONFLICT') &&
+    upSql.includes('v_existing_user_msg.content IS DISTINCT FROM v_user_content') &&
+    upSql.includes('v_existing_asst_msg.content IS DISTINCT FROM v_asst_content'),
+    'CONFLICT-01',
+    'commit_chat_turn explicitly rejects conflicting message IDs, identities, or mismatched content'
+  );
+
+  assert(
+    !upSql.includes('ON CONFLICT (id) DO NOTHING'),
+    'CONFLICT-02',
+    'Silent ON CONFLICT (id) DO NOTHING is removed to prevent unnoticed payload collisions'
+  );
+
+  // ─── SUITE 8: SHARED LOCKING HIERARCHY & MIGRATION CONCURRENCY ─────────────
+  console.log('\n[Suite 8: Shared Locking Hierarchy & Concurrency Protection]');
+
+  const acquireHasSessionLock = upSql.includes('FROM public.chat_sessions') &&
+    upSql.includes('FOR UPDATE') &&
+    upSql.includes('SESSION_MIGRATING_OR_MIGRATED');
+
+  assert(
+    acquireHasSessionLock,
+    'LOCK-01',
+    'acquire_chat_turn_lease locks chat_sessions FOR UPDATE first and blocks turns on migrating/migrated sessions'
+  );
+
+  const commitHasSessionLock = upSql.includes('SELECT * INTO v_session FROM public.chat_sessions WHERE id = p_session_id FOR UPDATE') &&
+    upSql.includes('SELECT * INTO v_idem FROM public.chat_turn_idempotency WHERE idempotency_key = p_idempotency_key FOR UPDATE') &&
+    upSql.includes('STALE_FENCING_TOKEN');
+
+  assert(
+    commitHasSessionLock,
+    'LOCK-02',
+    'commit_chat_turn locks chat_sessions FOR UPDATE first, then chat_turn_idempotency FOR UPDATE'
+  );
+
+  const migrationHasLockOrder = upSql.includes('UPDATE public.chat_turn_idempotency') &&
+    upSql.includes('fencing_token = fencing_token + 1') &&
+    upSql.includes('BLOCKED_ACTIVE_TURN');
+
+  assert(
+    migrationHasLockOrder,
+    'LOCK-03',
+    'migrate_guest_session checks for active in-flight turns and increments fencing tokens to invalidate stale workers'
   );
 
   // ─── SUMMARY ────────────────────────────────────────────────────────────────

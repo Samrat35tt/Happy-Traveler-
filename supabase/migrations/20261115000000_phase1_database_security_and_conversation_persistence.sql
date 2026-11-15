@@ -3,6 +3,7 @@
 -- Module: Database Security, Permissions, and Server-Side Conversation Persistence
 -- Target: Supabase PostgreSQL (public schema)
 -- Safety: Additive, Idempotent, Hardened
+-- Phase 1.1: Strengthened Message Conflict Rejection & Consistent Lock Hierarchy
 -- ==============================================================================
 
 BEGIN;
@@ -124,6 +125,7 @@ CREATE POLICY "Users can delete own chat sessions"
   USING (user_id = (SELECT auth.uid()));
 
 -- ─── 5. RPC: ACQUIRE CHAT TURN LEASE ─────────────────────────────────────────
+-- Consistent Lock Order: Lock chat_sessions FOR UPDATE first, then chat_turn_idempotency FOR UPDATE
 CREATE OR REPLACE FUNCTION public.acquire_chat_turn_lease(
   p_session_id UUID,
   p_user_id UUID,
@@ -161,21 +163,21 @@ BEGIN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'MISSING_PARAMETERS: session_id, idempotency_key, and request_hash are required');
   END IF;
 
-  -- 2. Verify or create session atomically
-  SELECT * INTO v_session FROM public.chat_sessions WHERE id = p_session_id FOR SHARE;
+  -- 2. Lock chat_sessions row FOR UPDATE (consistent lock hierarchy)
+  SELECT * INTO v_session FROM public.chat_sessions WHERE id = p_session_id FOR UPDATE;
   IF NOT FOUND THEN
     INSERT INTO public.chat_sessions (id, user_id, guest_id, title, created_at, updated_at)
     VALUES (p_session_id, p_user_id, p_guest_id, COALESCE(p_default_title, 'Family Trip Discussion'), v_now, v_now);
   ELSE
-    -- Verify session ownership
+    -- Verify session ownership & migration status
     IF p_user_id IS NOT NULL THEN
       IF v_session.user_id IS DISTINCT FROM p_user_id THEN
         RETURN jsonb_build_object('status', 'ERROR', 'error', 'UNAUTHORIZED_SESSION_ACCESS');
       END IF;
     ELSE
-      -- Guest turn
+      -- Guest turn: verify session is not currently migrating or already migrated
       IF v_session.is_migrating = TRUE OR v_session.migrated_at IS NOT NULL OR v_session.user_id IS NOT NULL THEN
-        RETURN jsonb_build_object('status', 'ERROR', 'error', 'SESSION_MIGRATING_OR_MIGRATED');
+        RETURN jsonb_build_object('status', 'ERROR', 'error', 'SESSION_MIGRATING_OR_MIGRATED: Cannot start guest turn during or after session migration');
       END IF;
       IF v_session.guest_id IS DISTINCT FROM p_guest_id THEN
         RETURN jsonb_build_object('status', 'ERROR', 'error', 'UNAUTHORIZED_SESSION_ACCESS');
@@ -183,7 +185,7 @@ BEGIN
     END IF;
   END IF;
 
-  -- 3. Check idempotency record
+  -- 3. Lock chat_turn_idempotency row FOR UPDATE
   SELECT * INTO v_idem FROM public.chat_turn_idempotency WHERE idempotency_key = p_idempotency_key FOR UPDATE;
   IF FOUND THEN
     -- Check session alignment
@@ -297,6 +299,8 @@ END;
 $$;
 
 -- ─── 6. RPC: COMMIT CHAT TURN ────────────────────────────────────────────────
+-- Consistent Lock Order: Lock chat_sessions FOR UPDATE first, then chat_turn_idempotency FOR UPDATE
+-- Strict Message Conflict Check: Rejects conflicting IDs or mismatched content; never silently ignores conflicts
 CREATE OR REPLACE FUNCTION public.commit_chat_turn(
   p_session_id UUID,
   p_idempotency_key TEXT,
@@ -315,15 +319,30 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 DECLARE
-  v_idem RECORD;
   v_session RECORD;
+  v_idem RECORD;
+  v_existing_user_msg RECORD;
+  v_existing_asst_msg RECORD;
   v_now TIMESTAMPTZ;
   v_user_msg_id UUID;
   v_asst_msg_id UUID;
+  v_user_content TEXT;
+  v_asst_content TEXT;
 BEGIN
   v_now := TIMEZONE('utc'::text, NOW());
 
-  -- 1. Lock and validate idempotency record
+  -- 1. Step 1 in Lock Order: Lock and verify chat_sessions FOR UPDATE
+  SELECT * INTO v_session FROM public.chat_sessions WHERE id = p_session_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('status', 'ERROR', 'error', 'SESSION_NOT_FOUND');
+  END IF;
+
+  -- Guard against migrating or already-migrated guest session
+  IF p_guest_id IS NOT NULL AND (v_session.is_migrating = TRUE OR v_session.migrated_at IS NOT NULL OR v_session.user_id IS NOT NULL) THEN
+    RETURN jsonb_build_object('status', 'ERROR', 'error', 'SESSION_MIGRATING_OR_MIGRATED: Cannot commit guest turn during or after session migration');
+  END IF;
+
+  -- 2. Step 2 in Lock Order: Lock and validate idempotency record FOR UPDATE
   SELECT * INTO v_idem FROM public.chat_turn_idempotency WHERE idempotency_key = p_idempotency_key FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'IDEMPOTENCY_RECORD_NOT_FOUND');
@@ -365,50 +384,77 @@ BEGIN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'HARD_DEADLINE_EXCEEDED: Turn exceeded hard execution deadline');
   END IF;
 
-  -- 2. Verify and lock session
-  SELECT * INTO v_session FROM public.chat_sessions WHERE id = p_session_id FOR UPDATE;
-  IF NOT FOUND THEN
-    RETURN jsonb_build_object('status', 'ERROR', 'error', 'SESSION_NOT_FOUND');
-  END IF;
-
-  -- Guard against migrating guest session
-  IF p_guest_id IS NOT NULL AND (v_session.is_migrating = TRUE OR v_session.migrated_at IS NOT NULL OR v_session.user_id IS NOT NULL) THEN
-    RETURN jsonb_build_object('status', 'ERROR', 'error', 'SESSION_MIGRATING_OR_MIGRATED');
-  END IF;
-
-  -- 3. Insert user message atomically
+  -- 3. Strict User Message Conflict Validation & Persistence
   v_user_msg_id := (p_user_message->>'id')::UUID;
-  INSERT INTO public.chat_messages (
-    id, session_id, user_id, guest_id, sender, content, hotels_payload, created_at
-  ) VALUES (
-    v_user_msg_id,
-    p_session_id,
-    p_user_id,
-    p_guest_id,
-    'user',
-    p_user_message->>'content',
-    COALESCE(p_user_message->'hotels_payload', '{}'::jsonb),
-    COALESCE((p_user_message->>'created_at')::TIMESTAMPTZ, v_now)
-  )
-  ON CONFLICT (id) DO NOTHING;
+  v_user_content := p_user_message->>'content';
 
-  -- 4. Insert assistant message atomically
+  SELECT * INTO v_existing_user_msg FROM public.chat_messages WHERE id = v_user_msg_id FOR UPDATE;
+  IF FOUND THEN
+    -- Verify message belongs to expected session, identity, sender, and content
+    IF v_existing_user_msg.session_id IS DISTINCT FROM p_session_id THEN
+      RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_ID_CONFLICT: User message ID already exists in a different session');
+    END IF;
+    IF (p_user_id IS NOT NULL AND v_existing_user_msg.user_id IS DISTINCT FROM p_user_id) OR
+       (p_guest_id IS NOT NULL AND v_existing_user_msg.guest_id IS DISTINCT FROM p_guest_id) THEN
+      RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_ID_CONFLICT: User message ID belongs to another identity');
+    END IF;
+    IF v_existing_user_msg.sender IS DISTINCT FROM 'user' THEN
+      RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_ID_CONFLICT: User message ID exists with sender mismatch');
+    END IF;
+    IF v_existing_user_msg.content IS DISTINCT FROM v_user_content THEN
+      RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_CONTENT_CONFLICT: User message ID exists with conflicting content payload');
+    END IF;
+  ELSE
+    INSERT INTO public.chat_messages (
+      id, session_id, user_id, guest_id, sender, content, hotels_payload, created_at
+    ) VALUES (
+      v_user_msg_id,
+      p_session_id,
+      p_user_id,
+      p_guest_id,
+      'user',
+      v_user_content,
+      COALESCE(p_user_message->'hotels_payload', '{}'::jsonb),
+      COALESCE((p_user_message->>'created_at')::TIMESTAMPTZ, v_now)
+    );
+  END IF;
+
+  -- 4. Strict Assistant Message Conflict Validation & Persistence
   v_asst_msg_id := (p_assistant_message->>'id')::UUID;
-  INSERT INTO public.chat_messages (
-    id, session_id, user_id, guest_id, sender, content, hotels_payload, created_at
-  ) VALUES (
-    v_asst_msg_id,
-    p_session_id,
-    p_user_id,
-    p_guest_id,
-    'assistant',
-    p_assistant_message->>'content',
-    COALESCE(p_assistant_message->'hotels_payload', '{}'::jsonb),
-    COALESCE((p_assistant_message->>'created_at')::TIMESTAMPTZ, v_now)
-  )
-  ON CONFLICT (id) DO NOTHING;
+  v_asst_content := p_assistant_message->>'content';
 
-  -- 5. Update session updated_at and title if appropriate
+  SELECT * INTO v_existing_asst_msg FROM public.chat_messages WHERE id = v_asst_msg_id FOR UPDATE;
+  IF FOUND THEN
+    -- Verify message belongs to expected session, identity, sender, and content
+    IF v_existing_asst_msg.session_id IS DISTINCT FROM p_session_id THEN
+      RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_ID_CONFLICT: Assistant message ID already exists in a different session');
+    END IF;
+    IF (p_user_id IS NOT NULL AND v_existing_asst_msg.user_id IS DISTINCT FROM p_user_id) OR
+       (p_guest_id IS NOT NULL AND v_existing_asst_msg.guest_id IS DISTINCT FROM p_guest_id) THEN
+      RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_ID_CONFLICT: Assistant message ID belongs to another identity');
+    END IF;
+    IF v_existing_asst_msg.sender IS DISTINCT FROM 'assistant' THEN
+      RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_ID_CONFLICT: Assistant message ID exists with sender mismatch');
+    END IF;
+    IF v_existing_asst_msg.content IS DISTINCT FROM v_asst_content THEN
+      RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_CONTENT_CONFLICT: Assistant message ID exists with conflicting content payload');
+    END IF;
+  ELSE
+    INSERT INTO public.chat_messages (
+      id, session_id, user_id, guest_id, sender, content, hotels_payload, created_at
+    ) VALUES (
+      v_asst_msg_id,
+      p_session_id,
+      p_user_id,
+      p_guest_id,
+      'assistant',
+      v_asst_content,
+      COALESCE(p_assistant_message->'hotels_payload', '{}'::jsonb),
+      COALESCE((p_assistant_message->>'created_at')::TIMESTAMPTZ, v_now)
+    );
+  END IF;
+
+  -- 5. Update session title and updated_at
   IF p_session_title IS NOT NULL AND (v_session.title = 'Family Trip Discussion' OR v_session.title = 'New Conversation' OR v_session.title IS NULL) THEN
     UPDATE public.chat_sessions SET title = p_session_title, updated_at = v_now WHERE id = p_session_id;
   ELSE
@@ -471,6 +517,7 @@ END;
 $$;
 
 -- ─── 8. RPC: MIGRATE GUEST SESSION ───────────────────────────────────────────
+-- Consistent Lock Order: Lock chat_sessions FOR UPDATE first, then chat_turn_idempotency FOR UPDATE
 CREATE OR REPLACE FUNCTION public.migrate_guest_session(
   p_guest_session_id UUID,
   p_guest_id TEXT,
@@ -492,7 +539,7 @@ BEGIN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'MISSING_PARAMETERS');
   END IF;
 
-  -- 1. Lock guest session row
+  -- 1. Lock guest session row FOR UPDATE first (consistent hierarchy)
   SELECT * INTO v_session FROM public.chat_sessions WHERE id = p_guest_session_id FOR UPDATE;
   IF NOT FOUND THEN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'SESSION_NOT_FOUND');
@@ -513,13 +560,13 @@ BEGIN
     RETURN jsonb_build_object('status', 'ERROR', 'error', 'UNAUTHORIZED_GUEST_SESSION');
   END IF;
 
-  -- 2. Mark session as migrating to block new guest turns
+  -- 2. Mark session as migrating to block new guest turns immediately
   UPDATE public.chat_sessions SET is_migrating = TRUE WHERE id = p_guest_session_id;
 
-  -- 3. Lock all idempotency records for this session
+  -- 3. Lock all idempotency records for this session FOR UPDATE second
   PERFORM 1 FROM public.chat_turn_idempotency WHERE session_id = p_guest_session_id FOR UPDATE;
 
-  -- 4. Check for active turns currently processing
+  -- 4. Check for active turns currently processing within lease
   SELECT * INTO v_active_turn 
   FROM public.chat_turn_idempotency 
   WHERE session_id = p_guest_session_id 

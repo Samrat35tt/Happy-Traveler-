@@ -317,7 +317,17 @@ export async function POST(req: NextRequest) {
       });
 
       if (commitErr || commitResult?.status === 'ERROR') {
-        console.warn('[Chat Turn Commit Note]:', commitErr || commitResult?.error);
+        const errorDetail = commitErr?.message || commitResult?.error || 'COMMIT_FAILED';
+        console.error('[Chat Turn Commit Error]:', errorDetail);
+        const isConflict = errorDetail.includes('CONFLICT') || errorDetail.includes('FENCING') || errorDetail.includes('LEASE');
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Failed to commit conversation turn: ${errorDetail}`,
+            code: errorDetail,
+          },
+          { status: isConflict ? 409 : 500 }
+        );
       }
     }
 
