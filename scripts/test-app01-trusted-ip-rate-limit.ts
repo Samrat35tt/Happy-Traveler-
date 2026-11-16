@@ -50,7 +50,7 @@ async function runTestSuite() {
   // ─── SUITE 1: CLOUDFLARE ORIGIN TRUST & ADVERSARIAL FORGED HEADERS ────────
   console.log('[Suite 1: Cloudflare Origin Trust & Adversarial Forgery Rejection]');
 
-  // Test 1: Legitimate Cloudflare-originated request (Case 1A: Verified Origin Secret via X-Origin-Verify)
+  // Test 1A: Legitimate Cloudflare-originated request (Verified Origin Secret via X-Origin-Verify)
   const req1a = createMockRequest({
     'cf-connecting-ip': '203.0.113.195',
     'cf-ray': '8d1234567890abcd-IAD',
@@ -59,58 +59,97 @@ async function runTestSuite() {
   });
   const ip1a = getTrustedClientIp(req1a, {
     cloudflareOriginSecret: 'valid-cf-secret-token-32-chars-long',
+    requireCloudflareOrigin: true,
   });
   assert(
     ip1a === '203.0.113.195',
     'ADV-01A',
-    'Legitimate Cloudflare request: Pre-shared X-Origin-Verify secret verifies Cloudflare ingress; CF-Connecting-IP trusted',
+    'Valid origin secret accepted: Pre-shared X-Origin-Verify secret verifies Cloudflare ingress; CF-Connecting-IP trusted',
     { ip1a }
   );
 
-  // Test 1B: Legitimate Cloudflare-originated request (Case 1B: Verified Cloudflare CIDR Connecting Peer)
-  // 162.158.1.5 is in Cloudflare IP block 162.158.0.0/15
+  // Test 1B: Strict mode rejects missing X-Origin-Verify, even when CF-Connecting-IP and Cloudflare-looking XFF CIDR are supplied
+  // 162.158.1.5 is in Cloudflare IP block 162.158.0.0/15, but without X-Origin-Verify it MUST be rejected in strict mode
   const req1b = createMockRequest({
     'cf-connecting-ip': '203.0.113.195',
     'cf-ray': '8d1234567890abcd-IAD',
     'x-forwarded-for': '203.0.113.195, 162.158.1.5',
   });
-  const ip1b = getTrustedClientIp(req1b);
+  const ip1b = getTrustedClientIp(req1b, {
+    cloudflareOriginSecret: 'valid-cf-secret-token-32-chars-long',
+    requireCloudflareOrigin: true,
+  });
   assert(
-    ip1b === '203.0.113.195',
+    ip1b === 'untrusted_direct_connection',
     'ADV-01B',
-    'Legitimate Cloudflare request: Connecting peer IP in Cloudflare CIDR verifies Cloudflare origin; CF-Connecting-IP trusted',
+    'Strict mode rejects missing X-Origin-Verify: Cloudflare-looking XFF CIDR cannot authenticate origin or bypass secret check',
     { ip1b }
   );
 
-  // Test 1C: Direct Render request with FORGED X-Origin-Verify
+  // Test 1C: Strict mode rejects invalid secret, even when CIDR-looking headers are present
   const req1c = createMockRequest({
-    'cf-connecting-ip': '1.1.1.1',
+    'cf-connecting-ip': '203.0.113.195',
+    'cf-ray': '8d1234567890abcd-IAD',
     'x-origin-verify': 'invalid-attacker-supplied-origin-token',
-    'x-forwarded-for': '198.51.100.50',
+    'x-forwarded-for': '203.0.113.195, 162.158.1.5',
   });
   const ip1c = getTrustedClientIp(req1c, {
     cloudflareOriginSecret: 'valid-cf-secret-token-32-chars-long',
+    requireCloudflareOrigin: true,
   });
   assert(
-    ip1c === '198.51.100.50',
+    ip1c === 'untrusted_direct_connection',
     'ADV-01C',
-    'Direct Render request with forged X-Origin-Verify: Constant-time comparison rejects forged secret; CF-Connecting-IP discarded',
-    { ip1c, expected: '198.51.100.50' }
+    'Strict mode rejects invalid secret: Constant-time comparison rejects forged secret; CIDR headers cannot bypass check',
+    { ip1c, expected: 'untrusted_direct_connection' }
   );
 
-  // Test 2: Direct Render request with forged CF-Ray
-  // Attacker sends CF-Ray: "fake-ray" to direct Render origin, connecting from 198.51.100.50
+  // Test 1D: A forged XFF chain with CIDR hop cannot authenticate a direct-origin request
+  const req1d = createMockRequest({
+    'cf-connecting-ip': '1.1.1.1',
+    'x-forwarded-for': '10.0.0.1, 192.168.1.1, 162.158.1.5, 198.51.100.50',
+  });
+  const ip1d = getTrustedClientIp(req1d, {
+    cloudflareOriginSecret: 'valid-cf-secret-token-32-chars-long',
+    requireCloudflareOrigin: false,
+    trustedProxyDepth: 1,
+  });
+  assert(
+    ip1d === '198.51.100.50',
+    'ADV-01D',
+    'Forged XFF chain with CIDR hop cannot authenticate direct origin: CF-Connecting-IP discarded; extracts genuine client IP',
+    { ip1d, expected: '198.51.100.50' }
+  );
+
+  // Test 2: CF-Ray and RENDER=true alone never authenticate Cloudflare
+  // Attacker sends CF-Ray: "fake-ray" to direct Render origin, connecting from 198.51.100.50 with RENDER=true
+  process.env.RENDER = 'true';
   const req2 = createMockRequest({
     'cf-ray': 'fake-ray-attacker-injection',
+    'cf-connecting-ip': '1.1.1.1',
     'x-forwarded-for': '198.51.100.50',
   });
-  const ip2 = getTrustedClientIp(req2);
+  const ip2 = getTrustedClientIp(req2, {
+    requireCloudflareOrigin: false,
+  });
   assert(
     ip2 === '198.51.100.50',
-    'ADV-02',
-    'Direct Render request with forged CF-Ray: CF-Ray alone does NOT grant trust; resolves genuine client IP',
+    'ADV-02A',
+    'Direct Render: CF-Ray and RENDER=true alone never authenticate Cloudflare; CF-Connecting-IP discarded, resolves genuine client IP',
     { ip2, expected: '198.51.100.50' }
   );
+
+  const ip2Strict = getTrustedClientIp(req2, {
+    requireCloudflareOrigin: true,
+    cloudflareOriginSecret: 'valid-cf-secret-token-32-chars-long',
+  });
+  assert(
+    ip2Strict === 'untrusted_direct_connection',
+    'ADV-02B',
+    'Strict mode: CF-Ray and RENDER=true without valid X-Origin-Verify strictly fails closed to untrusted_direct_connection',
+    { ip2Strict, expected: 'untrusted_direct_connection' }
+  );
+  process.env.RENDER = undefined;
 
   // Test 3: Direct Render request with forged CF-Connecting-IP
   // Attacker sends CF-Connecting-IP: "1.1.1.1" directly to Render origin

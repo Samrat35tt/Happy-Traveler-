@@ -15,9 +15,13 @@
  *    - The application verifies this header using constant-time comparison (crypto.timingSafeEqual).
  *    - If CLOUDFLARE_ORIGIN_SECRET is configured, matching X-Origin-Verify cryptographically proves
  *      the request passed through Cloudflare's edge.
- * 5. Connecting Peer CIDR Fallback:
- *    - If CLOUDFLARE_ORIGIN_SECRET is unset, the connecting peer IP to Render's load balancer
- *      (rightmost hop in X-Forwarded-For) is validated against Cloudflare's published CIDRs.
+ * 5. Isolation of CIDR Matching (No Socket Peer Access):
+ *    - In containerized PaaS platforms (such as Render), the Node.js application runs behind an
+ *      internal reverse proxy / load balancer and cannot inspect the raw TCP peer socket.
+ *    - An IP address parsed from X-Forwarded-For cannot be verified as the genuine TCP connecting peer
+ *      without platform-level cryptographic attestation.
+ *    - Therefore, CIDR-based origin authentication is DISABLED and ISOLATED from the origin-trust path.
+ *    - X-Origin-Verify is the SOLE AUTHORITATIVE origin authentication mechanism.
  * 6. Origin Rejection & Direct Render Ingress:
  *    - If Cloudflare origin verification fails:
  *      * Client-supplied CF-Connecting-IP and CF-Ray headers are strictly DISCARDED as untrusted.
@@ -148,28 +152,33 @@ export function getTrustedClientIp(
       .filter((s: string) => s.length > 0 && s.toLowerCase() !== 'unknown');
   }
 
-  // Connecting peer IP to Render's load balancer (rightmost hop in X-Forwarded-For)
-  const connectingPeerIp = rawIps.length > 0 ? rawIps[rawIps.length - 1] : null;
-
   // 1. Establish Cloudflare Origin Trust
-  // A request is confirmed to genuinely originate from Cloudflare IF:
-  // a) Pre-shared origin secret matches X-Origin-Verify (authoritative custom header), OR
-  // b) The connecting peer IP to Render's load balancer is a verified Cloudflare CIDR IP, OR
-  // c) Explicitly verified in test via isCloudflareTrusted option.
+  // In a containerized cloud environment (such as Render), the Node.js application runs behind
+  // an internal reverse proxy and cannot inspect the raw TCP peer socket. Therefore, extracting
+  // an IP from X-Forwarded-For cannot be trusted as the genuine TCP peer without hosting guarantees.
+  // Consequently, CIDR-based origin authentication is DISABLED and isolated.
+  //
+  // Cryptographic Pre-Shared Secret (X-Origin-Verify) is the SOLE AUTHORITATIVE origin-authentication mechanism.
   let isOriginCloudflareVerified = false;
 
-  if (expectedOriginSecret) {
+  if (options.isCloudflareTrusted === true) {
+    // Explicit test harness bypass
+    isOriginCloudflareVerified = true;
+  } else if (expectedOriginSecret) {
     // Authoritative cryptographic verification via X-Origin-Verify
     isOriginCloudflareVerified = verifyOriginSecret(originSecretHeader, expectedOriginSecret);
-  } else if (connectingPeerIp && isCloudflareEdgeIp(connectingPeerIp)) {
-    // Network-level CIDR verification of connecting proxy
-    isOriginCloudflareVerified = true;
-  } else if (options.isCloudflareTrusted === true) {
-    // Explicit test / mock bypass
-    isOriginCloudflareVerified = true;
   }
 
-  // If Cloudflare origin is verified, trust CF-Connecting-IP
+  // 2. Strict Origin Enforcement (REQUIRE_CLOUDFLARE_ORIGIN=true)
+  // When strict Cloudflare origin verification is required:
+  // - A valid X-Origin-Verify secret is MANDATORY for every request.
+  // - Missing, invalid, or malformed secrets fail closed immediately to 'untrusted_direct_connection' (HTTP 403).
+  // - Cloudflare CIDR matching CANNOT bypass this mandatory check.
+  if (requireCloudflareOrigin && !isOriginCloudflareVerified) {
+    return 'untrusted_direct_connection';
+  }
+
+  // 3. Resolve Client IP for Verified Cloudflare Requests
   if (isOriginCloudflareVerified) {
     if (cfIp && net.isIP(cfIp)) {
       return cfIp;
@@ -183,14 +192,7 @@ export function getTrustedClientIp(
     }
   }
 
-  // If strict Cloudflare origin is required and verification failed, FAIL CLOSED
-  if (requireCloudflareOrigin && !isOriginCloudflareVerified) {
-    if (isProduction) {
-      return 'untrusted_direct_connection';
-    }
-  }
-
-  // 2. Direct Render Ingress (or Fallback when Cloudflare headers are forged)
+  // 4. Direct Render Ingress (When Cloudflare origin is NOT required/verified)
   // When Cloudflare origin is NOT verified:
   // - Any incoming CF-Connecting-IP and CF-Ray headers are treated as FORGED and DISCARDED.
   // - Client IP is derived from Render's trusted reverse-proxy boundary in X-Forwarded-For.
