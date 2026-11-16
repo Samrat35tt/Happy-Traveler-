@@ -3,11 +3,12 @@
  *
  * Requirements (Gate 1 Remediation):
  * 1. Dedicated, high-entropy signing secret (GUEST_TOKEN_SECRET >= 32 characters / 256 bits).
- * 2. Zero fallback to hardcoded strings or LOG_HASH_SALT.
- * 3. Fails closed when secret is missing, empty, or invalid.
- * 4. Keyring secret rotation via GUEST_TOKEN_PREVIOUS_SECRETS.
- * 5. Startup configuration validation.
- * 6. Never outputs or exposes secret values in logs or exception messages.
+ * 2. Cryptographic Shannon entropy validation (rate >= 3.0 bits/char, distinct chars >= 12, total >= 96 bits).
+ * 3. Zero fallback to hardcoded strings or LOG_HASH_SALT.
+ * 4. Fails closed when secret is missing, empty, low-entropy, or placeholder.
+ * 5. Keyring secret rotation via GUEST_TOKEN_PREVIOUS_SECRETS.
+ * 6. Startup/early configuration validation executing before requests are served.
+ * 7. Never outputs or exposes secret values in logs or exception messages.
  */
 
 import { NextRequest, NextResponse } from 'next/server';
@@ -15,9 +16,40 @@ import crypto from 'crypto';
 
 const GUEST_COOKIE_NAME = 'happytraveler_guest_token';
 export const MIN_SECRET_LENGTH = 32;
+export const MIN_DISTINCT_CHARS = 12;
+export const MIN_SHANNON_ENTROPY_RATE = 3.0; // Bits per character
+
+/**
+ * Calculates the Shannon entropy of a string (in bits per character).
+ */
+export function calculateShannonEntropy(str: string): number {
+  if (!str || str.length === 0) return 0;
+  const len = str.length;
+  const freq: Record<string, number> = {};
+  for (let i = 0; i < len; i++) {
+    const char = str[i];
+    freq[char] = (freq[char] || 0) + 1;
+  }
+  let entropy = 0;
+  for (const char in freq) {
+    const p = freq[char] / len;
+    entropy -= p * Math.log2(p);
+  }
+  return entropy;
+}
+
+/**
+ * Generates a cryptographically secure, high-entropy guest token signing secret.
+ * Uses the OS cryptographically secure pseudorandom number generator (CSPRNG).
+ * Produces 64 hexadecimal characters representing 256 bits of true cryptographic entropy.
+ */
+export function generateCryptographicSecret(): string {
+  return crypto.randomBytes(32).toString('hex');
+}
 
 /**
  * Validates the active guest token signing configuration.
+ * Enforces cryptographic Shannon entropy, character diversity, and minimum length.
  * Never prints or leaks secret values in error descriptions.
  */
 export function validateGuestTokenConfig(): { valid: boolean; error?: string } {
@@ -51,6 +83,32 @@ export function validateGuestTokenConfig(): { valid: boolean; error?: string } {
     };
   }
 
+  // Cryptographic entropy validation: Distinct character diversity
+  const uniqueChars = new Set(trimmed);
+  if (uniqueChars.size < MIN_DISTINCT_CHARS) {
+    return {
+      valid: false,
+      error: `CRITICAL: GUEST_TOKEN_SECRET lacks character diversity (found ${uniqueChars.size} unique characters, minimum required is ${MIN_DISTINCT_CHARS}). Low entropy strings are rejected.`,
+    };
+  }
+
+  // Cryptographic entropy validation: Shannon entropy rate
+  const entropyRate = calculateShannonEntropy(trimmed);
+  if (entropyRate < MIN_SHANNON_ENTROPY_RATE) {
+    return {
+      valid: false,
+      error: `CRITICAL: GUEST_TOKEN_SECRET has insufficient Shannon entropy (${entropyRate.toFixed(2)} bits/char, minimum required is ${MIN_SHANNON_ENTROPY_RATE} bits/char). Use generateCryptographicSecret() or crypto.randomBytes(32).toString('hex').`,
+    };
+  }
+
+  // Reject obvious repeating patterns (e.g., 5 identical characters in a row)
+  if (/(.)\1{4,}/.test(trimmed)) {
+    return {
+      valid: false,
+      error: 'CRITICAL: GUEST_TOKEN_SECRET contains repeating character sequences. Cryptographically random secret required.',
+    };
+  }
+
   return { valid: true };
 }
 
@@ -74,7 +132,7 @@ export function getVerificationKeyring(): string[] {
   const rawFallbacks = (process.env.GUEST_TOKEN_PREVIOUS_SECRETS || process.env.GUEST_TOKEN_FALLBACK_SECRETS || '')
     .split(',')
     .map((s) => s.trim())
-    .filter((s) => s.length >= MIN_SECRET_LENGTH);
+    .filter((s) => s.length >= MIN_SECRET_LENGTH && calculateShannonEntropy(s) >= MIN_SHANNON_ENTROPY_RATE);
 
   return [active, ...rawFallbacks];
 }
@@ -98,34 +156,46 @@ export function generateGuestToken(guestId?: string): { guestId: string; token: 
 
 /**
  * Cryptographically verify a guest token against server secret keyring.
- * Supports zero-downtime secret rotation by checking active secret first, then fallback secrets.
+ * Returns guestId if signature is valid against current or previous secrets; null otherwise.
  */
-export function verifyGuestToken(token: string | null | undefined): string | null {
-  if (!token || typeof token !== 'string') return null;
-  const parts = token.split('.');
-  if (parts.length !== 2) return null;
-
-  const [guestId, providedHmac] = parts;
-  if (!guestId.startsWith('guest_') || !providedHmac) return null;
-
-  let candidateSecrets: string[];
-  try {
-    candidateSecrets = getVerificationKeyring();
-  } catch {
-    // If configuration is invalid, fail closed
+export function verifyGuestToken(tokenString?: string | null): string | null {
+  if (!tokenString || typeof tokenString !== 'string') {
     return null;
   }
 
-  for (const secret of candidateSecrets) {
-    const expectedHmac = crypto.createHmac('sha256', secret).update(guestId).digest('hex');
-    const providedBuffer = Buffer.from(providedHmac);
-    const expectedBuffer = Buffer.from(expectedHmac);
+  const parts = tokenString.split('.');
+  if (parts.length !== 2) {
+    return null;
+  }
 
-    if (
-      providedBuffer.length === expectedBuffer.length &&
-      crypto.timingSafeEqual(providedBuffer, expectedBuffer)
-    ) {
-      return guestId;
+  const [guestId, providedHmac] = parts;
+  if (!guestId || !providedHmac || !guestId.startsWith('guest_')) {
+    return null;
+  }
+
+  let keyring: string[];
+  try {
+    keyring = getVerificationKeyring();
+  } catch (err: any) {
+    console.error('[GUEST AUTH CONFIG ERROR] Keyring retrieval failed:', err.message);
+    return null;
+  }
+
+  for (const candidateSecret of keyring) {
+    try {
+      const expectedHmac = crypto
+        .createHmac('sha256', candidateSecret)
+        .update(guestId)
+        .digest('hex');
+
+      const expectedBuf = Buffer.from(expectedHmac, 'utf8');
+      const providedBuf = Buffer.from(providedHmac, 'utf8');
+
+      if (expectedBuf.length === providedBuf.length && crypto.timingSafeEqual(expectedBuf, providedBuf)) {
+        return guestId;
+      }
+    } catch {
+      // Continue to next keyring secret
     }
   }
 
@@ -133,41 +203,41 @@ export function verifyGuestToken(token: string | null | undefined): string | nul
 }
 
 /**
- * Resolves or creates a server-trusted guest identity from request cookies or header.
+ * Resolves or establishes guest identity from NextRequest cookies.
  */
-export function resolveServerTrustedGuest(req: NextRequest): VerifiedGuest {
-  const cookieToken = req.cookies.get(GUEST_COOKIE_NAME)?.value;
-  const headerToken = req.headers.get('x-guest-token');
-  const rawToken = cookieToken || headerToken;
+export function resolveOrCreateGuestSession(req: NextRequest): VerifiedGuest {
+  const cookieValue = req.cookies.get(GUEST_COOKIE_NAME)?.value;
+  const verifiedId = verifyGuestToken(cookieValue);
 
-  const verifiedGuestId = verifyGuestToken(rawToken);
-  if (verifiedGuestId && rawToken) {
+  if (verifiedId && cookieValue) {
     return {
-      guestId: verifiedGuestId,
-      token: rawToken,
+      guestId: verifiedId,
+      token: cookieValue,
       isNew: false,
     };
   }
 
-  // Issue brand-new server-signed guest identity
-  const { guestId, token } = generateGuestToken();
+  const newGuest = generateGuestToken();
   return {
-    guestId,
-    token,
+    guestId: newGuest.guestId,
+    token: newGuest.token,
     isNew: true,
   };
 }
 
+export const resolveServerTrustedGuest = resolveOrCreateGuestSession;
+
 /**
- * Attach guest cookie to outgoing NextResponse
- * Cookie lifetime is strictly aligned to the 7-day guest session TTL.
+ * Attaches guest token cookie to an outgoing NextResponse.
  */
 export function attachGuestCookie(res: NextResponse, token: string): void {
-  res.cookies.set(GUEST_COOKIE_NAME, token, {
+  res.cookies.set({
+    name: GUEST_COOKIE_NAME,
+    value: token,
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
     path: '/',
-    maxAge: 60 * 60 * 24 * 7, // 7 days (aligned with guest session lifecycle)
+    maxAge: 60 * 60 * 24 * 7, // 7 days TTL
   });
 }

@@ -22,7 +22,7 @@ import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { cookies } from 'next/headers';
 import { checkUserFamilyAccess } from '@/lib/family/family-service';
 import { buildFamilyContext } from '@/lib/family/context-api';
-import { checkRateLimit } from '@/lib/rate-limiter';
+import { checkRateLimit, checkSharedRateLimit } from '@/lib/rate-limiter';
 import { getTrustedClientIp } from '@/lib/security/trusted-ip';
 import { buildTravelerUnderstanding, buildPersonalizationContext } from '@/lib/intelligence';
 
@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
     const authHeader = req.headers.get('authorization') || '';
     const rateLimitIdentifier = authHeader.length > 20 ? authHeader.slice(-20) : clientIp;
 
-    const rateStatus = checkRateLimit(`rec_${rateLimitIdentifier}`, {
+    const rateStatus = await checkSharedRateLimit(`rec_${rateLimitIdentifier}`, {
       windowMs: 10000,
       maxRequests: 30,
     });

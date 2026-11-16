@@ -866,7 +866,10 @@ async function runConcurrencyTests() {
 
       const results = [res1, res2].filter(Boolean);
       const commitCount = results.filter(r => r.status === 'COMMITTED').length;
-      const conflictCount = results.filter(r => r.status === 'ERROR' && r.error?.includes('MESSAGE_ID_CONFLICT')).length;
+      const uniqueViolationOccurred =
+        Boolean(worker1Error && (worker1Error.code === '23505' || worker1Error.message?.includes('unique'))) ||
+        Boolean(worker2Error && (worker2Error.code === '23505' || worker2Error.message?.includes('unique'))) ||
+        results.some(r => r.status === 'ERROR' && r.error?.includes('MESSAGE_ID_CONFLICT'));
 
       // Verify messages in DB
       const dbMsgs = await conn1.query(`
@@ -882,20 +885,20 @@ async function runConcurrencyTests() {
       const cleanIsolation = (sessionAMsgs === 2 && sessionBMsgs === 0) || (sessionAMsgs === 0 && sessionBMsgs === 2);
 
       assertScenario(
-        noDeadlock && commitCount === 1 && conflictCount === 1 && totalMessagesPersisted === 2 && cleanIsolation,
+        noDeadlock && commitCount === 1 && uniqueViolationOccurred && totalMessagesPersisted === 2 && cleanIsolation,
         'SCENARIO-8-CROSSED-IDS-NO-DEADLOCK',
-        'Canonical message ordering prevents 40P01 deadlock on crossed client IDs; single winner commits 2 msgs, loser cleanly aborted with 0 partial writes',
+        'Canonical message ordering prevents 40P01 deadlock on crossed client IDs; single winner commits 2 msgs, losing transaction rolls back via SQLSTATE 23505 with 0 partial writes',
         {
           noDeadlock,
           commitCount,
-          conflictCount,
+          uniqueViolationOccurred,
           totalMessagesPersisted,
           sessionAMsgs,
           sessionBMsgs,
           res1,
           res2,
-          worker1Error,
-          worker2Error
+          worker1Error: worker1Error ? { code: worker1Error.code, message: worker1Error.message } : null,
+          worker2Error: worker2Error ? { code: worker2Error.code, message: worker2Error.message } : null,
         }
       );
 

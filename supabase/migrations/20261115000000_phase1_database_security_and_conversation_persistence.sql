@@ -579,78 +579,72 @@ BEGIN
   -- 5. Atomic Message Writes: Both messages validated with zero conflicts
   -- Insert in canonical order (matching lock acquisition order) to avoid any lock conversion inversion
   -- DEF-10: Populate BOTH role and sender with identical values to preserve full compatibility with all history readers
-  -- Wrap write operations in subtransaction exception block to trap concurrent duplicate key collisions
-  -- and return clean MESSAGE_ID_CONFLICT error with 0 partial writes.
-  BEGIN
-    IF v_user_msg_id < v_asst_msg_id THEN
-      IF NOT v_user_msg_found THEN
-        INSERT INTO public.chat_messages (
-          id, session_id, user_id, guest_id, role, sender, content, hotels_payload, created_at
-        ) VALUES (
-          v_user_msg_id,
-          p_session_id,
-          p_user_id,
-          p_guest_id,
-          'user',
-          'user',
-          v_user_content,
-          COALESCE(p_user_message->'hotels_payload', '{}'::jsonb),
-          COALESCE((p_user_message->>'created_at')::TIMESTAMPTZ, v_now)
-        );
-      END IF;
-
-      IF NOT v_asst_msg_found THEN
-        INSERT INTO public.chat_messages (
-          id, session_id, user_id, guest_id, role, sender, content, hotels_payload, created_at
-        ) VALUES (
-          v_asst_msg_id,
-          p_session_id,
-          p_user_id,
-          p_guest_id,
-          'assistant',
-          'assistant',
-          v_asst_content,
-          COALESCE(p_assistant_message->'hotels_payload', '{}'::jsonb),
-          COALESCE((p_assistant_message->>'created_at')::TIMESTAMPTZ, v_now)
-        );
-      END IF;
-    ELSE
-      IF NOT v_asst_msg_found THEN
-        INSERT INTO public.chat_messages (
-          id, session_id, user_id, guest_id, role, sender, content, hotels_payload, created_at
-        ) VALUES (
-          v_asst_msg_id,
-          p_session_id,
-          p_user_id,
-          p_guest_id,
-          'assistant',
-          'assistant',
-          v_asst_content,
-          COALESCE(p_assistant_message->'hotels_payload', '{}'::jsonb),
-          COALESCE((p_assistant_message->>'created_at')::TIMESTAMPTZ, v_now)
-        );
-      END IF;
-
-      IF NOT v_user_msg_found THEN
-        INSERT INTO public.chat_messages (
-          id, session_id, user_id, guest_id, role, sender, content, hotels_payload, created_at
-        ) VALUES (
-          v_user_msg_id,
-          p_session_id,
-          p_user_id,
-          p_guest_id,
-          'user',
-          'user',
-          v_user_content,
-          COALESCE(p_user_message->'hotels_payload', '{}'::jsonb),
-          COALESCE((p_user_message->>'created_at')::TIMESTAMPTZ, v_now)
-        );
-      END IF;
+  -- Zero JSON error returns after writes begin: Any unexpected failure triggers full PostgreSQL transaction rollback
+  IF v_user_msg_id < v_asst_msg_id THEN
+    IF NOT v_user_msg_found THEN
+      INSERT INTO public.chat_messages (
+        id, session_id, user_id, guest_id, role, sender, content, hotels_payload, created_at
+      ) VALUES (
+        v_user_msg_id,
+        p_session_id,
+        p_user_id,
+        p_guest_id,
+        'user',
+        'user',
+        v_user_content,
+        COALESCE(p_user_message->'hotels_payload', '{}'::jsonb),
+        COALESCE((p_user_message->>'created_at')::TIMESTAMPTZ, v_now)
+      );
     END IF;
-  EXCEPTION
-    WHEN unique_violation THEN
-      RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_ID_CONFLICT: Duplicate message ID inserted concurrently by another transaction');
-  END;
+
+    IF NOT v_asst_msg_found THEN
+      INSERT INTO public.chat_messages (
+        id, session_id, user_id, guest_id, role, sender, content, hotels_payload, created_at
+      ) VALUES (
+        v_asst_msg_id,
+        p_session_id,
+        p_user_id,
+        p_guest_id,
+        'assistant',
+        'assistant',
+        v_asst_content,
+        COALESCE(p_assistant_message->'hotels_payload', '{}'::jsonb),
+        COALESCE((p_assistant_message->>'created_at')::TIMESTAMPTZ, v_now)
+      );
+    END IF;
+  ELSE
+    IF NOT v_asst_msg_found THEN
+      INSERT INTO public.chat_messages (
+        id, session_id, user_id, guest_id, role, sender, content, hotels_payload, created_at
+      ) VALUES (
+        v_asst_msg_id,
+        p_session_id,
+        p_user_id,
+        p_guest_id,
+        'assistant',
+        'assistant',
+        v_asst_content,
+        COALESCE(p_assistant_message->'hotels_payload', '{}'::jsonb),
+        COALESCE((p_assistant_message->>'created_at')::TIMESTAMPTZ, v_now)
+      );
+    END IF;
+
+    IF NOT v_user_msg_found THEN
+      INSERT INTO public.chat_messages (
+        id, session_id, user_id, guest_id, role, sender, content, hotels_payload, created_at
+      ) VALUES (
+        v_user_msg_id,
+        p_session_id,
+        p_user_id,
+        p_guest_id,
+        'user',
+        'user',
+        v_user_content,
+        COALESCE(p_user_message->'hotels_payload', '{}'::jsonb),
+        COALESCE((p_user_message->>'created_at')::TIMESTAMPTZ, v_now)
+      );
+    END IF;
+  END IF;
 
   -- 6. Update session title and updated_at
   IF p_session_title IS NOT NULL AND (v_session.title = 'Family Trip Discussion' OR v_session.title = 'New Conversation' OR v_session.title IS NULL) THEN

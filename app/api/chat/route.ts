@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { runHappyTravelerEngine, recordHotelQueryHit } from '@/lib/engine/decision-engine';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { checkRateLimit } from '@/lib/rate-limiter';
-import { isIpBlacklisted, blacklistIp } from '@/lib/security/ip-jail';
+import { checkRateLimit, checkSharedRateLimit, validateRateLimiterConfig } from '@/lib/rate-limiter';
+import { isIpBlacklisted, blacklistIp, isIpBlacklistedShared, blacklistIpShared } from '@/lib/security/ip-jail';
 import { getTrustedClientIp } from '@/lib/security/trusted-ip';
 import { inspectSecurityThreat } from '@/lib/engine/security-guard';
 import { getAuthenticatedUser } from '@/lib/auth/server-auth';
@@ -32,11 +32,21 @@ export async function POST(req: NextRequest) {
         { status: 403 }
       );
     }
+
+    // Validate rate limiter store configuration in production
+    const rateConfig = validateRateLimiterConfig();
+    if (!rateConfig.valid) {
+      return NextResponse.json(
+        { success: false, error: 'Service Unavailable: Distributed rate limiting store unconfigured in production.' },
+        { status: 503 }
+      );
+    }
+
     const authHeader = req.headers.get('authorization') || '';
     const rateLimitIdentifier = authHeader.length > 20 ? authHeader.slice(-20) : clientIp;
 
-    // 2. Automated IP Blacklist Check
-    const blacklistStatus = isIpBlacklisted(clientIp);
+    // 2. Automated IP Blacklist Check (Shared across instances)
+    const blacklistStatus = await isIpBlacklistedShared(clientIp);
     if (blacklistStatus.blacklisted) {
       return NextResponse.json(
         {
@@ -48,8 +58,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 3. Strict Rate Limiting (Exactly 30 queries per 10 seconds)
-    const rateStatus = checkRateLimit(rateLimitIdentifier, {
+    // 3. Strict Rate Limiting (Shared atomic counter: exactly 30 queries per 10 seconds)
+    const rateStatus = await checkSharedRateLimit(rateLimitIdentifier, {
       windowMs: 10000, // 10 seconds
       maxRequests: 30, // 30 queries
     });
@@ -59,7 +69,7 @@ export async function POST(req: NextRequest) {
 
       // If user aggressively exceeds limit, put IP in 30-minute jail
       if (rateStatus.count >= 35) {
-        blacklistIp(clientIp, 'Exceeded 35 queries in 10 seconds (DoS flood attempt)', 30);
+        await blacklistIpShared(clientIp, 'Exceeded 35 queries in 10 seconds (DoS flood attempt)', 30);
       }
 
       return NextResponse.json(

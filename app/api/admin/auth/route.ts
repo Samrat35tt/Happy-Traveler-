@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { checkAuthAttemptAllowed, recordAuthFailure, recordAuthSuccess } from '@/lib/security/auth-limiter';
-import { isIpBlacklisted, blacklistIp } from '@/lib/security/ip-jail';
+import { isIpBlacklisted, blacklistIp, isIpBlacklistedShared, blacklistIpShared } from '@/lib/security/ip-jail';
 import { getTrustedClientIp } from '@/lib/security/trusted-ip';
 
 export async function POST(req: NextRequest) {
@@ -9,8 +9,8 @@ export async function POST(req: NextRequest) {
     // 1. Client IP Resolution using trusted proxy boundary
     const clientIp = getTrustedClientIp(req.headers);
 
-    // 2. Check if IP is permanently or temporarily blacklisted
-    const jailCheck = isIpBlacklisted(clientIp);
+    // 2. Check if IP is permanently or temporarily blacklisted (Shared across instances)
+    const jailCheck = await isIpBlacklistedShared(clientIp);
     if (jailCheck.blacklisted) {
       return NextResponse.json(
         {
@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
 
       if (failureResult.isLocked) {
         // Escalate to automated IP blacklist for 15 minutes
-        blacklistIp(clientIp, 'Exceeded 5 failed admin login attempts', 15);
+        await blacklistIpShared(clientIp, 'Exceeded 5 failed admin login attempts', 15);
 
         return NextResponse.json(
           {

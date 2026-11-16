@@ -4,10 +4,11 @@
  * Verifies:
  * 1. Hardcoded fallback elimination: No fallback to default string or LOG_HASH_SALT.
  * 2. Strict secret validation: Fails closed when GUEST_TOKEN_SECRET is missing, empty, short, or placeholder.
- * 3. High-entropy secret signing: Signs and verifies tokens with HMAC-SHA256.
- * 4. Tamper resistance: Rejects tampered payloads, altered HMACs, or unsigned IDs.
- * 5. Keyring secret rotation: Tokens signed with previous secret verify when previous secret is in keyring.
- * 6. Secret leak prevention: Error messages never disclose secret values.
+ * 3. Cryptographic Shannon entropy enforcement: Rejects low-entropy strings, repeated characters, or low character diversity.
+ * 4. High-entropy CSPRNG secret generation: Signs and verifies tokens with HMAC-SHA256.
+ * 5. Tamper resistance: Rejects tampered payloads, altered HMACs, or unsigned IDs.
+ * 6. Keyring secret rotation: Tokens signed with previous secret verify when previous secret is in keyring.
+ * 7. Secret leak prevention: Error messages never disclose secret values.
  */
 
 import crypto from 'crypto';
@@ -16,7 +17,10 @@ import {
   getActiveGuestTokenSecret,
   generateGuestToken,
   verifyGuestToken,
+  generateCryptographicSecret,
+  calculateShannonEntropy,
   MIN_SECRET_LENGTH,
+  MIN_SHANNON_ENTROPY_RATE,
 } from '../lib/auth/guest-token';
 
 let totalTests = 0;
@@ -71,7 +75,7 @@ async function runTestSuite() {
     process.env.GUEST_TOKEN_SECRET = 'short_secret_12345'; // 18 chars
     const configShort = validateGuestTokenConfig();
     assert(
-      !configShort.valid && configShort.error?.includes(String(MIN_SECRET_LENGTH)),
+      !configShort.valid && Boolean(configShort.error?.includes(String(MIN_SECRET_LENGTH))),
       'APP-02-02',
       `Secret shorter than ${MIN_SECRET_LENGTH} characters is rejected`
     );
@@ -80,7 +84,7 @@ async function runTestSuite() {
     process.env.GUEST_TOKEN_SECRET = 'happytraveler_guest_hmac_secret_key_v1';
     const configPlaceholder = validateGuestTokenConfig();
     assert(
-      !configPlaceholder.valid && configPlaceholder.error?.includes('insecure default or placeholder'),
+      !configPlaceholder.valid && Boolean(configPlaceholder.error?.includes('insecure default or placeholder')),
       'APP-02-03',
       'Legacy hardcoded placeholder is explicitly rejected'
     );
@@ -94,61 +98,87 @@ async function runTestSuite() {
       'Generic template placeholder (replace_me) is rejected'
     );
 
-    // ─── SUITE 2: CRYPTOGRAPHIC SIGNING & VERIFICATION ────────────────────────
-    console.log('\n[Suite 2: Cryptographic Signing & Verification]');
+    // Test 5: Low-entropy string with repeated characters rejected (length 40 but 1 unique char)
+    process.env.GUEST_TOKEN_SECRET = 'a'.repeat(40);
+    const configRepeated = validateGuestTokenConfig();
+    assert(
+      !configRepeated.valid && Boolean(configRepeated.error?.includes('lacks character diversity')),
+      'APP-02-05',
+      'Low-entropy string with repeated characters is rejected despite length >= 32'
+    );
 
-    const validSecret = 'valid_high_entropy_guest_signing_secret_at_least_32_bytes_long_123!';
-    process.env.GUEST_TOKEN_SECRET = validSecret;
+    // Test 6: Low Shannon entropy string rejected (< 3.0 bits/char)
+    process.env.GUEST_TOKEN_SECRET = '12341234123412341234123412341234';
+    const entropy1234 = calculateShannonEntropy(process.env.GUEST_TOKEN_SECRET);
+    const configLowEntropy = validateGuestTokenConfig();
+    assert(
+      !configLowEntropy.valid && entropy1234 < MIN_SHANNON_ENTROPY_RATE,
+      'APP-02-06',
+      `Low Shannon entropy string (${entropy1234.toFixed(2)} bits/char) is rejected`
+    );
 
+    // ─── SUITE 2: CRYPTOGRAPHIC SIGNING & CSPRNG GENERATION ────────────────────
+    console.log('\n[Suite 2: Cryptographic Signing & CSPRNG Secret Generation]');
+
+    // Test 7: CSPRNG generation utility
+    const csprngSecret = generateCryptographicSecret();
+    const csprngEntropy = calculateShannonEntropy(csprngSecret);
+    assert(
+      csprngSecret.length === 64 && csprngEntropy >= MIN_SHANNON_ENTROPY_RATE,
+      'APP-02-07',
+      `generateCryptographicSecret() produces 256 bits of high-entropy secret (${csprngEntropy.toFixed(2)} bits/char)`
+    );
+
+    process.env.GUEST_TOKEN_SECRET = csprngSecret;
     const configValid = validateGuestTokenConfig();
-    assert(configValid.valid, 'APP-02-05', 'High-entropy 32+ char secret validates successfully');
+    assert(configValid.valid, 'APP-02-08', 'CSPRNG-generated 256-bit secret validates successfully');
 
-    // Test 5: Generate and verify token
+    // Test 8: Generate and verify token
     const generated = generateGuestToken('guest_alpha_999');
     assert(
       generated.token.startsWith('guest_alpha_999.') && generated.token.split('.').length === 2,
-      'APP-02-06',
+      'APP-02-09',
       'Token is formatted as guestId.hmac'
     );
 
     const verified = verifyGuestToken(generated.token);
     assert(
       verified === 'guest_alpha_999',
-      'APP-02-07',
+      'APP-02-10',
       'Authentic token signed with active secret is verified successfully'
     );
 
-    // Test 6: Tampered payload
+    // Test 9: Tampered payload
     const tamperedPayload = 'guest_beta_888.' + generated.token.split('.')[1];
     const verifiedTampered = verifyGuestToken(tamperedPayload);
     assert(
       verifiedTampered === null,
-      'APP-02-08',
+      'APP-02-11',
       'Tampered payload with mismatched signature is rejected (returns null)'
     );
 
-    // Test 7: Tampered HMAC
+    // Test 10: Tampered HMAC
     const tamperedHmac = generated.token.slice(0, -4) + 'abcd';
     const verifiedTamperedHmac = verifyGuestToken(tamperedHmac);
     assert(
       verifiedTamperedHmac === null,
-      'APP-02-09',
+      'APP-02-12',
       'Tampered HMAC signature is rejected (returns null)'
     );
 
-    // Test 8: Plain unsigned guest ID rejected
+    // Test 11: Plain unsigned guest ID rejected
     const verifiedPlain = verifyGuestToken('guest_alpha_999');
     assert(
       verifiedPlain === null,
-      'APP-02-10',
+      'APP-02-13',
       'Plain un-signed guest ID string without HMAC is rejected (returns null)'
     );
 
     // ─── SUITE 3: KEYRING ROTATION ─────────────────────────────────────────────
     console.log('\n[Suite 3: Keyring Secret Rotation Support]');
 
-    const oldSecret = 'a1f8e2d4c7b9a0e3f5d6c8b7a9e1d3c5b7a9e1d3c5b7a9e1d3c5b7a9e1d3c5b7';
-    const newSecret = 'e9b2c4d6a8f0e1d3c5b7a9e1d3c5b7a9e1d3c5b7a9e1d3c5b7a9e1d3c5b7a9e1';
+    const oldSecret = generateCryptographicSecret();
+    const newSecret = generateCryptographicSecret();
 
     // Sign token with old secret
     process.env.GUEST_TOKEN_SECRET = oldSecret;
@@ -162,7 +192,7 @@ async function runTestSuite() {
     const verifiedOldUnderNew = verifyGuestToken(tokenSignedWithOld.token);
     assert(
       verifiedOldUnderNew === 'guest_rotated_777',
-      'APP-02-11',
+      'APP-02-14',
       'Token signed with previous secret verifies successfully via keyring fallback'
     );
 
@@ -171,18 +201,18 @@ async function runTestSuite() {
     const verifiedNew = verifyGuestToken(tokenSignedWithNew.token);
     assert(
       verifiedNew === 'guest_new_turn_888',
-      'APP-02-12',
+      'APP-02-15',
       'New tokens are signed with active secret and verified'
     );
 
     // Token signed with completely unknown secret must be rejected
-    const unknownSecret = 'completely_unknown_unregistered_secret_key_32_bytes!';
+    const unknownSecret = generateCryptographicSecret();
     const hmacUnknown = crypto.createHmac('sha256', unknownSecret).update('guest_hacker_000').digest('hex');
     const unknownToken = `guest_hacker_000.${hmacUnknown}`;
     const verifiedUnknown = verifyGuestToken(unknownToken);
     assert(
       verifiedUnknown === null,
-      'APP-02-13',
+      'APP-02-16',
       'Token signed with retired or unknown secret not in keyring is rejected'
     );
 

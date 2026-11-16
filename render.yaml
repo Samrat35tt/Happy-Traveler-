@@ -38,8 +38,12 @@ services:
         sync: false
       - key: GUEST_TOKEN_PREVIOUS_SECRETS
         sync: false
+      - key: REDIS_URL
+        sync: false
       - key: TRUST_CLOUDFLARE_EDGE
-        value: "false"
+        value: "true"
+      - key: XFF_STRATEGY
+        value: render_leftmost
       - key: RATE_LIMIT_FAIL_MODE
         value: FAIL_CLOSED
       - key: NEXT_PUBLIC_SITE_URL
@@ -90,8 +94,12 @@ services:
         sync: false
       - key: GUEST_TOKEN_PREVIOUS_SECRETS
         sync: false
+      - key: REDIS_URL
+        sync: false
       - key: TRUST_CLOUDFLARE_EDGE
-        value: "false"
+        value: "true"
+      - key: XFF_STRATEGY
+        value: render_leftmost
       - key: RATE_LIMIT_FAIL_MODE
         value: FAIL_CLOSED
       - key: NEXT_PUBLIC_SITE_URL

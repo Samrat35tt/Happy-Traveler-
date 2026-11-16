@@ -3,8 +3,13 @@
  * Automatically bans abusive IPs that exceed rate limits repeatedly,
  * or attempt SQL injection / Prompt Injection attacks.
  *
- * Supports both process-local memory store and pluggable shared multi-instance stores.
+ * Supports both:
+ * 1. Process-local memory store with escalating ban multipliers.
+ * 2. Shared Redis / Render Key Value store for multi-instance deployments.
  */
+
+import Redis from 'ioredis';
+import { getRedisClient } from './redis-client';
 
 export interface BlacklistRecord {
   bannedUntil: number;
@@ -13,8 +18,15 @@ export interface BlacklistRecord {
 }
 
 export interface SharedBlacklistStore {
-  isBlacklisted(ip: string): Promise<{ blacklisted: boolean; reason?: string; remainingMinutes?: number }> | { blacklisted: boolean; reason?: string; remainingMinutes?: number };
-  blacklist(ip: string, reason: string, durationMinutes: number): Promise<{ bannedUntil: Date; reason: string }> | { bannedUntil: Date; reason: string };
+  isBlacklisted(
+    ip: string
+  ): Promise<{ blacklisted: boolean; reason?: string; remainingMinutes?: number }> |
+    { blacklisted: boolean; reason?: string; remainingMinutes?: number };
+  blacklist(
+    ip: string,
+    reason: string,
+    durationMinutes: number
+  ): Promise<{ bannedUntil: Date; reason: string }> | { bannedUntil: Date; reason: string };
   unban(ip: string): Promise<boolean> | boolean;
 }
 
@@ -23,15 +35,119 @@ const blacklistedIps = new Map<string, BlacklistRecord>();
 let activeSharedBlacklistStore: SharedBlacklistStore | null = null;
 
 // Pre-seeded list of known malicious test IPs/ranges if needed
-const PERMANENT_BLACKLIST = new Set<string>([
-  // Can be populated from env or database
-]);
+const PERMANENT_BLACKLIST = new Set<string>([]);
+
+/**
+ * Redis-backed shared threat jail / blacklist store.
+ */
+export class RedisBlacklistStore implements SharedBlacklistStore {
+  private redis: Redis;
+
+  constructor(redis: Redis) {
+    this.redis = redis;
+  }
+
+  async isBlacklisted(
+    ip: string
+  ): Promise<{ blacklisted: boolean; reason?: string; remainingMinutes?: number }> {
+    const cleanIp = ip.trim();
+    if (PERMANENT_BLACKLIST.has(cleanIp)) {
+      return {
+        blacklisted: true,
+        reason: 'IP permanently blocked due to severe security violations.',
+        remainingMinutes: 999999,
+      };
+    }
+
+    try {
+      const key = `jail:${cleanIp}`;
+      const data = await this.redis.get(key);
+      if (!data) {
+        return { blacklisted: false };
+      }
+
+      const record = JSON.parse(data);
+      const now = Date.now();
+      if (now > record.bannedUntil) {
+        await this.redis.del(key);
+        return { blacklisted: false };
+      }
+
+      const remainingMinutes = Math.ceil((record.bannedUntil - now) / 60000);
+      return {
+        blacklisted: true,
+        reason: record.reason,
+        remainingMinutes,
+      };
+    } catch (err: any) {
+      console.error('[REDIS BLACKLIST GET ERROR]', err.message);
+      return isIpBlacklisted(cleanIp);
+    }
+  }
+
+  async blacklist(
+    ip: string,
+    reason: string,
+    durationMinutes: number = 60
+  ): Promise<{ bannedUntil: Date; reason: string }> {
+    const cleanIp = ip.trim();
+    try {
+      const key = `jail:${cleanIp}`;
+      const existing = await this.redis.get(key);
+      let violationCount = 1;
+      if (existing) {
+        try {
+          const parsed = JSON.parse(existing);
+          violationCount = (parsed.violationCount || 1) + 1;
+        } catch {}
+      }
+
+      const multiplier = violationCount === 1 ? 1 : violationCount === 2 ? 4 : 24;
+      const effectiveMinutes = durationMinutes * multiplier;
+      const bannedUntilMs = Date.now() + effectiveMinutes * 60000;
+
+      const record: BlacklistRecord = {
+        bannedUntil: bannedUntilMs,
+        reason: `${reason} (Violation #${violationCount})`,
+        violationCount,
+      };
+
+      await this.redis.set(key, JSON.stringify(record), 'EX', effectiveMinutes * 60);
+
+      return {
+        bannedUntil: new Date(bannedUntilMs),
+        reason,
+      };
+    } catch (err: any) {
+      console.error('[REDIS BLACKLIST SET ERROR]', err.message);
+      return blacklistIp(cleanIp, reason, durationMinutes);
+    }
+  }
+
+  async unban(ip: string): Promise<boolean> {
+    const cleanIp = ip.trim();
+    try {
+      const key = `jail:${cleanIp}`;
+      const res = await this.redis.del(key);
+      return res > 0;
+    } catch (err: any) {
+      console.error('[REDIS BLACKLIST DEL ERROR]', err.message);
+      return unbanIp(cleanIp);
+    }
+  }
+}
 
 export function setSharedBlacklistStore(store: SharedBlacklistStore | null): void {
   activeSharedBlacklistStore = store;
 }
 
 export function getSharedBlacklistStore(): SharedBlacklistStore | null {
+  if (!activeSharedBlacklistStore) {
+    const redis = getRedisClient();
+    if (redis) {
+      activeSharedBlacklistStore = new RedisBlacklistStore(redis);
+    }
+  }
   return activeSharedBlacklistStore;
 }
 
@@ -40,13 +156,14 @@ export function clearBlacklistMemoryStore(): void {
 }
 
 /**
- * Checks whether an IP is currently blacklisted.
+ * Checks whether an IP is currently blacklisted (sync).
  */
 export function isIpBlacklisted(ip: string): { blacklisted: boolean; reason?: string; remainingMinutes?: number } {
   const cleanIp = ip.trim();
 
-  if (activeSharedBlacklistStore) {
-    const res = activeSharedBlacklistStore.isBlacklisted(cleanIp);
+  const store = getSharedBlacklistStore();
+  if (store) {
+    const res = store.isBlacklisted(cleanIp);
     if (res && !(res as any).then) {
       return res as { blacklisted: boolean; reason?: string; remainingMinutes?: number };
     }
@@ -85,15 +202,16 @@ export function isIpBlacklisted(ip: string): { blacklisted: boolean; reason?: st
 export async function isIpBlacklistedShared(ip: string): Promise<{ blacklisted: boolean; reason?: string; remainingMinutes?: number }> {
   const cleanIp = ip.trim();
 
-  if (activeSharedBlacklistStore) {
-    return await activeSharedBlacklistStore.isBlacklisted(cleanIp);
+  const store = getSharedBlacklistStore();
+  if (store) {
+    return await store.isBlacklisted(cleanIp);
   }
 
   return isIpBlacklisted(cleanIp);
 }
 
 /**
- * Blacklists an IP address for a specified duration (default: 60 minutes).
+ * Blacklists an IP address for a specified duration (default: 60 minutes) (sync).
  */
 export function blacklistIp(
   ip: string,
@@ -102,8 +220,9 @@ export function blacklistIp(
 ): { bannedUntil: Date; reason: string } {
   const cleanIp = ip.trim();
 
-  if (activeSharedBlacklistStore) {
-    const res = activeSharedBlacklistStore.blacklist(cleanIp, reason, durationMinutes);
+  const store = getSharedBlacklistStore();
+  if (store) {
+    const res = store.blacklist(cleanIp, reason, durationMinutes);
     if (res && !(res as any).then) {
       return res as { bannedUntil: Date; reason: string };
     }
@@ -139,8 +258,9 @@ export async function blacklistIpShared(
 ): Promise<{ bannedUntil: Date; reason: string }> {
   const cleanIp = ip.trim();
 
-  if (activeSharedBlacklistStore) {
-    return await activeSharedBlacklistStore.blacklist(cleanIp, reason, durationMinutes);
+  const store = getSharedBlacklistStore();
+  if (store) {
+    return await store.blacklist(cleanIp, reason, durationMinutes);
   }
 
   return blacklistIp(cleanIp, reason, durationMinutes);
@@ -149,15 +269,26 @@ export async function blacklistIpShared(
 /**
  * Manually unbans an IP (Admin action)
  */
-export function unbanIp(ip: string): boolean {
-  if (activeSharedBlacklistStore) {
-    activeSharedBlacklistStore.unban(ip.trim());
+export async function unbanIpShared(ip: string): Promise<boolean> {
+  const cleanIp = ip.trim();
+  const store = getSharedBlacklistStore();
+  if (store) {
+    await store.unban(cleanIp);
   }
-  return blacklistedIps.delete(ip.trim());
+  return blacklistedIps.delete(cleanIp);
+}
+
+export function unbanIp(ip: string): boolean {
+  const cleanIp = ip.trim();
+  const store = getSharedBlacklistStore();
+  if (store) {
+    store.unban(cleanIp);
+  }
+  return blacklistedIps.delete(cleanIp);
 }
 
 /**
- * Get all currently blacklisted IPs (for Admin Portal view)
+ * Get all currently blacklisted IPs in memory (for Admin Portal view)
  */
 export function getActiveBlacklist() {
   const now = Date.now();

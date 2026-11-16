@@ -569,7 +569,7 @@ async function runTestSuite() {
 
   assert(
     simResult.status === 'ERROR' &&
-    simResult.error.includes('MESSAGE_ID_CONFLICT') &&
+    Boolean(simResult.error?.includes('MESSAGE_ID_CONFLICT')) &&
     simResult.persisted.length === 0,
     'DEF-01-REGRESSION-TEST',
     'Assistant message conflict after nonexistent user message ID prevents both writes and persists zero partial messages'
