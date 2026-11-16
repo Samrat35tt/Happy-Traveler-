@@ -5,23 +5,27 @@
  * 1. Render web services have public origins (e.g. https://<service>.onrender.com).
  * 2. An adversarial client can attempt direct-to-origin access, supplying forged
  *    CF-Connecting-IP, CF-Ray, or X-Forwarded-For headers.
- * 3. Therefore, headers like CF-Ray, CF-Connecting-IP, or environment flags (RENDER=true)
+ * 3. Therefore, CF-Ray is strictly a request-tracing header, and environment flags (RENDER=true)
  *    alone NEVER constitute proof of authentic Cloudflare edge ingress.
- * 4. To establish verifiable origin trust:
- *    a) Cryptographic Pre-Shared Origin Secret (CLOUDFLARE_ORIGIN_SECRET / CF-Origin-Secret header).
- *       Cloudflare Transform Rules attach this secret. If configured, matching requests are proven
- *       to originate from Cloudflare's edge.
- *    b) Connecting Peer CIDR Verification: The immediate upstream proxy connecting to Render's
- *       load balancer (recorded in X-Forwarded-For at the trusted proxy offset) must belong to
- *       Cloudflare's official public IPv4 CIDR blocks.
- * 5. If Cloudflare origin is NOT verified:
- *    - Client-supplied CF-Connecting-IP and CF-Ray headers are strictly DISCARDED as untrusted.
- *    - If strict Cloudflare origin is required (REQUIRE_CLOUDFLARE_ORIGIN=true), direct access is rejected.
- *    - Otherwise, legitimate direct Render ingress resolves the client IP via Render's trusted
- *      reverse-proxy boundary (depth 1 from right: rawIps[rawIps.length - depth]), discarding
- *      any attacker-prepended forged X-Forwarded-For entries.
- * 6. Missing or malformed proxy identities fail closed to 'untrusted_direct_connection' (HTTP 403)
- *    in production (NODE_ENV=production or RENDER=true).
+ * 4. Authoritative Cloudflare Origin Verification (X-Origin-Verify):
+ *    - Cloudflare Request Header Transform Rules allow setting custom headers such as 'X-Origin-Verify'.
+ *      (Note: Cloudflare blocks Request Header Transform Rules from modifying headers starting with 'cf-').
+ *    - The Transform Rule is configured to "Set static" on 'X-Origin-Verify' with a pre-shared secret,
+ *      which automatically overwrites any client-supplied header of the same name.
+ *    - The application verifies this header using constant-time comparison (crypto.timingSafeEqual).
+ *    - If CLOUDFLARE_ORIGIN_SECRET is configured, matching X-Origin-Verify cryptographically proves
+ *      the request passed through Cloudflare's edge.
+ * 5. Connecting Peer CIDR Fallback:
+ *    - If CLOUDFLARE_ORIGIN_SECRET is unset, the connecting peer IP to Render's load balancer
+ *      (rightmost hop in X-Forwarded-For) is validated against Cloudflare's published CIDRs.
+ * 6. Origin Rejection & Direct Render Ingress:
+ *    - If Cloudflare origin verification fails:
+ *      * Client-supplied CF-Connecting-IP and CF-Ray headers are strictly DISCARDED as untrusted.
+ *      * If REQUIRE_CLOUDFLARE_ORIGIN=true, the request fails closed to 'untrusted_direct_connection' (HTTP 403).
+ *      * Otherwise, if direct Render ingress is permitted, the client IP is extracted from Render's
+ *        trusted reverse-proxy boundary in X-Forwarded-For (depth 1 from right: rawIps[rawIps.length - depth]),
+ *        discarding attacker-prepended IP chains.
+ * 7. Missing or malformed proxy identities fail closed to 'untrusted_direct_connection' in production.
  */
 
 import net from 'net';
@@ -94,6 +98,7 @@ export function isCloudflareEdgeIp(ip: string): boolean {
 
 /**
  * Constant-time comparison of pre-shared origin verification secrets.
+ * Prevents timing attacks when validating the X-Origin-Verify header.
  */
 function verifyOriginSecret(
   providedSecret: string | null | undefined,
@@ -126,10 +131,7 @@ export function getTrustedClientIp(
   const isProduction = process.env.NODE_ENV === 'production' || isRender;
 
   const cfIp = headers.get('cf-connecting-ip')?.trim();
-  const cfRay = headers.get('cf-ray')?.trim();
-  const originSecretHeader =
-    headers.get('cf-origin-secret')?.trim() ||
-    headers.get('x-origin-verify')?.trim();
+  const originSecretHeader = headers.get('x-origin-verify')?.trim();
 
   const expectedOriginSecret =
     options.cloudflareOriginSecret || process.env.CLOUDFLARE_ORIGIN_SECRET;
@@ -146,18 +148,18 @@ export function getTrustedClientIp(
       .filter((s: string) => s.length > 0 && s.toLowerCase() !== 'unknown');
   }
 
-  // The connecting peer IP seen by Render's load balancer (rightmost hop in X-Forwarded-For)
+  // Connecting peer IP to Render's load balancer (rightmost hop in X-Forwarded-For)
   const connectingPeerIp = rawIps.length > 0 ? rawIps[rawIps.length - 1] : null;
 
   // 1. Establish Cloudflare Origin Trust
   // A request is confirmed to genuinely originate from Cloudflare IF:
-  // a) Pre-shared origin secret matches (Transform Rule / Worker authentication), OR
+  // a) Pre-shared origin secret matches X-Origin-Verify (authoritative custom header), OR
   // b) The connecting peer IP to Render's load balancer is a verified Cloudflare CIDR IP, OR
   // c) Explicitly verified in test via isCloudflareTrusted option.
   let isOriginCloudflareVerified = false;
 
   if (expectedOriginSecret) {
-    // Cryptographic origin secret takes precedence if configured
+    // Authoritative cryptographic verification via X-Origin-Verify
     isOriginCloudflareVerified = verifyOriginSecret(originSecretHeader, expectedOriginSecret);
   } else if (connectingPeerIp && isCloudflareEdgeIp(connectingPeerIp)) {
     // Network-level CIDR verification of connecting proxy
@@ -181,7 +183,7 @@ export function getTrustedClientIp(
     }
   }
 
-  // If strict Cloudflare origin is required, reject unverified direct origin requests in production
+  // If strict Cloudflare origin is required and verification failed, FAIL CLOSED
   if (requireCloudflareOrigin && !isOriginCloudflareVerified) {
     if (isProduction) {
       return 'untrusted_direct_connection';

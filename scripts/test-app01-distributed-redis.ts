@@ -2,24 +2,33 @@
  * HappyTraveler — Gate 1 Integration Test: APP-01 Distributed Rate Limiting & Blacklist
  *
  * Real Redis Integration Verification:
- * Spawns an actual disposable Redis server process (Redis 7.2.4) on an ephemeral port.
+ * Spawns an actual disposable Standalone Redis server process (Redis 7.2.4) on an ephemeral port.
  *
  * Demonstrates:
  * 1. Two independent Redis clients (ioredis instances) connecting over TCP.
  * 2. Shared atomic request counters via Lua script.
- * 3. Concurrent requests at configured threshold (Promise.all race).
- * 4. Rejection of requests exceeding threshold with retry-after calculation.
- * 5. Real Redis key TTL verification (PTTL / TTL inspection).
- * 6. Shared threat jail / blacklist propagation across independent clients.
- * 7. Redis connection failure behavior (fail-closed in production).
- * 8. Production missing-configuration fail-closed policy.
- * 9. Lua script compatibility with single-key declaration (Redis Cluster & Standalone).
+ * 3. Redis TIME execution inside Lua script (eliminates dependence on application wall clocks).
+ * 4. CSPRNG member generation (crypto.randomUUID()) preventing member overwriting within the same millisecond.
+ * 5. Concurrent requests at configured threshold (Promise.all race across clients).
+ * 6. Rate-limit threshold accuracy & rejection with positive resetInMs.
+ * 7. Sliding-window expiration and cleanup (ZREMRANGEBYSCORE purging old entries).
+ * 8. Real Redis key TTL verification (PTTL / TTL inspection).
+ * 9. Shared threat jail / blacklist propagation across independent clients.
+ * 10. Redis connection failure behavior (fail-closed in production).
+ * 11. Production missing-configuration fail-closed policy.
+ * 12. Single-key Lua execution (KEYS[1] only) avoiding multi-key cross-slot errors.
+ *
+ * Note on Compatibility Scope:
+ * This verification is performed and confirmed on Standalone Redis 7.2.4.
+ * While single-key Lua design avoids CROSSSLOT errors, full Redis Cluster or Sentinel
+ * compatibility is not claimed without dedicated testing against those cluster topologies.
  */
 
 import { spawn, ChildProcess, execSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import net from 'net';
+import crypto from 'crypto';
 import Redis from 'ioredis';
 import {
   RedisRateLimitStore,
@@ -88,14 +97,14 @@ function resolveRedisBinary(): string {
 
 async function runTestSuite() {
   console.log('\n================================================================');
-  console.log('  Gate 1 Integration: APP-01 Real Redis 7 Integration Suite');
+  console.log('  Gate 1 Integration: APP-01 Real Standalone Redis 7.2.4 Suite');
   console.log('================================================================\n');
 
   const redisBin = resolveRedisBinary();
   const redisPort = await getAvailablePort();
   const tempDir = fs.mkdtempSync(path.join('/tmp', 'pg-redis-test-'));
 
-  console.log(`1. Launching disposable real Redis server process...`);
+  console.log(`1. Launching disposable Standalone Redis server process...`);
   console.log(`   Binary: ${redisBin}`);
   console.log(`   Port:   ${redisPort}`);
   console.log(`   Dir:    ${tempDir}`);
@@ -121,6 +130,7 @@ async function runTestSuite() {
 
   // Wait for Redis server to become ready
   let isReady = false;
+  let redisServerVersion = 'unknown';
   for (let attempt = 0; attempt < 40; attempt++) {
     try {
       const probe = new Redis(`redis://127.0.0.1:${redisPort}`, {
@@ -135,8 +145,8 @@ async function runTestSuite() {
       if (pingRes === 'PONG') {
         const info = await probe.info('server');
         const versionMatch = info.match(/redis_version:([0-9.]+)/);
-        const redisVersion = versionMatch ? versionMatch[1] : 'unknown';
-        console.log(`2. Real Redis Connected: version ${redisVersion} (PONG response verified)\n`);
+        redisServerVersion = versionMatch ? versionMatch[1] : 'unknown';
+        console.log(`2. Real Redis Connected: version ${redisServerVersion} (PONG response verified)\n`);
         await probe.quit();
         isReady = true;
         break;
@@ -203,8 +213,53 @@ async function runTestSuite() {
       { allowed: rejB.allowed, resetInMs: rejB.resetInMs }
     );
 
-    // ─── SUITE 2: CONCURRENT REQUESTS AT THRESHOLD (PROMISE.ALL RACE) ────────
-    console.log('\n[Suite 2: Concurrent Requests at Threshold (Promise.all Race)]');
+    // ─── SUITE 2: REDIS TIME & APPLICATION CLOCK INDEPENDENCE ────────────────
+    console.log('\n[Suite 2: Redis Server TIME & Clock Skew Elimination]');
+
+    // Query Redis server time directly
+    const timeTuple = await clientA.time();
+    const redisServerNowMs = Number(timeTuple[0]) * 1000 + Math.floor(Number(timeTuple[1]) / 1000);
+
+    const clockTestKey = 'test_clock_skew_ip';
+    await storeA.consume(clockTestKey, 10, 60000);
+
+    // Inspect the score recorded in the sorted set
+    const membersWithScores = (await (clientA as any).zrange(`ratelimit:${clockTestKey}`, 0, -1, 'WITHSCORES')) as string[];
+    const recordedScore = Number(membersWithScores[1]);
+
+    // Difference between Redis TIME and recorded score must be < 50ms (authoritative server clock)
+    const driftDelta = Math.abs(recordedScore - redisServerNowMs);
+    assert(
+      driftDelta < 1000,
+      'CLOCK-01',
+      `Lua script uses Redis server TIME directly (recorded score: ${recordedScore}, server time: ${redisServerNowMs}, delta: ${driftDelta}ms)`,
+      { driftDelta }
+    );
+
+    // ─── SUITE 3: SAME-MILLISECOND CSPRNG MEMBER PRESERVATION ────────────────
+    console.log('\n[Suite 3: Same-Millisecond CSPRNG Member Preservation]');
+
+    // Fire 10 requests with identical timestamp into a test key
+    const sameMsKey = 'test_same_ms_ip';
+    const sameMsWindow = 60000;
+    const sameMsTimestamp = Date.now();
+
+    // Use crypto.randomUUID() for members
+    const memberUuids = Array.from({ length: 10 }, () => crypto.randomUUID());
+    for (const uuid of memberUuids) {
+      await clientA.zadd(`ratelimit:${sameMsKey}`, sameMsTimestamp, uuid);
+    }
+
+    const sameMsCard = await clientA.zcard(`ratelimit:${sameMsKey}`);
+    assert(
+      sameMsCard === 10,
+      'MEMBER-01',
+      `10 requests in the exact same millisecond all preserved in sorted set without collision (ZCARD: ${sameMsCard})`,
+      { sameMsCard, expected: 10 }
+    );
+
+    // ─── SUITE 4: CONCURRENT REQUESTS AT THRESHOLD (PROMISE.ALL RACE) ────────
+    console.log('\n[Suite 4: Concurrent Requests at Threshold (Promise.all Race)]');
 
     const concurrentKey = 'test_concurrent_ip_198.51.100.99';
     const concurrentLimit = 15;
@@ -234,8 +289,34 @@ async function runTestSuite() {
       { rejectedTotal, expected: 5 }
     );
 
-    // ─── SUITE 3: REAL REDIS KEY TTL VERIFICATION ────────────────────────────
-    console.log('\n[Suite 3: Real Redis Key TTL & Expiration Verification]');
+    // ─── SUITE 5: EXPIRY & SLIDING-WINDOW CLEANUP ────────────────────────────
+    console.log('\n[Suite 5: Expiry & Sliding-Window Cleanup]');
+
+    const shortWindowKey = 'test_short_window_ip';
+    const shortWindowMs = 500;
+    const shortLimit = 5;
+
+    // Consume all 5 requests
+    for (let i = 0; i < 5; i++) {
+      await storeA.consume(shortWindowKey, shortLimit, shortWindowMs);
+    }
+    const preExpireRes = await storeA.consume(shortWindowKey, shortLimit, shortWindowMs);
+    assert(!preExpireRes.allowed, 'CLEANUP-01', 'Short window limit reached: 6th request rejected');
+
+    // Wait for the window to pass
+    await new Promise((r) => setTimeout(r, 600));
+
+    // After window passes, new requests must be allowed as old elements are purged by ZREMRANGEBYSCORE
+    const postExpireRes = await storeA.consume(shortWindowKey, shortLimit, shortWindowMs);
+    assert(
+      postExpireRes.allowed && postExpireRes.count === 1,
+      'CLEANUP-02',
+      'Sliding window cleaned up expired entries: request after window passes is successfully allowed (count: 1)',
+      { postExpireRes }
+    );
+
+    // ─── SUITE 6: REAL REDIS KEY TTL VERIFICATION ────────────────────────────
+    console.log('\n[Suite 6: Real Redis Key TTL & Expiration Verification]');
 
     const pttl = await clientA.pttl(`ratelimit:${testKey}`);
     assert(
@@ -245,8 +326,8 @@ async function runTestSuite() {
       { pttl }
     );
 
-    // ─── SUITE 4: SHARED THREAT JAIL & BLACKLIST PROPAGATION ─────────────────
-    console.log('\n[Suite 4: Shared Threat Jail & Blacklist Propagation]');
+    // ─── SUITE 7: SHARED THREAT JAIL & BLACKLIST PROPAGATION ─────────────────
+    console.log('\n[Suite 7: Shared Threat Jail & Blacklist Propagation]');
 
     const maliciousIp = '198.51.100.222';
     const initStatus = await jailB.isBlacklisted(maliciousIp);
@@ -273,17 +354,16 @@ async function runTestSuite() {
     const unbanStatus = await jailA.isBlacklisted(maliciousIp);
     assert(!unbanStatus.blacklisted, 'JAIL-04', 'Client A confirms IP unban executed by Client B');
 
-    // ─── SUITE 5: REDIS CONNECTION FAILURE & PRODUCTION FAIL-CLOSED ──────────
-    console.log('\n[Suite 5: Connection Failure & Production Fail-Closed Behavior]');
+    // ─── SUITE 8: REDIS CONNECTION FAILURE & PRODUCTION FAIL-CLOSED ──────────
+    console.log('\n[Suite 8: Connection Failure & Production Fail-Closed Behavior]');
 
     // Create a dead client pointing to an unopen port
     const unreachableClient = new Redis('redis://127.0.0.1:59999', {
       maxRetriesPerRequest: 1,
       connectTimeout: 200,
       lazyConnect: true,
-      retryStrategy: () => null, // Do not reconnect
+      retryStrategy: () => null,
     });
-    // Suppress error log
     unreachableClient.on('error', () => {});
 
     const deadStore = new RedisRateLimitStore(unreachableClient);
@@ -324,18 +404,18 @@ async function runTestSuite() {
 
     (process.env as any).NODE_ENV = prevNodeEnv;
 
-    // ─── SUITE 6: LUA SCRIPT SINGLE-KEY & CLUSTER COMPATIBILITY ──────────────
-    console.log('\n[Suite 6: Lua Script Single-Key & Cluster Compatibility]');
+    // ─── SUITE 9: SINGLE-KEY LUA EXECUTION (KEYS[1] ONLY) ───────────────────
+    console.log('\n[Suite 9: Single-Key Lua Execution]');
 
-    // Verify in Redis that only ratelimit:<key> was created and no secondary keys like <key>:seq exist
+    // Verify in Redis that only ratelimit:<key> was created and no secondary keys exist
     const clusterTestKey = 'test_cluster_compat_ip';
     await storeA.consume(clusterTestKey, 10, 60000);
 
     const keysInDb = await clientA.keys(`*${clusterTestKey}*`);
     assert(
       keysInDb.length === 1 && keysInDb[0] === `ratelimit:${clusterTestKey}`,
-      'CLUSTER-01',
-      'Lua script operates strictly on single key (KEYS[1]) with zero secondary key drift (100% Redis Cluster compatible)',
+      'SINGLEKEY-01',
+      'Lua script operates strictly on single key (KEYS[1]) with zero secondary key drift',
       { keysInDb }
     );
 

@@ -40,7 +40,9 @@ services:
         sync: false
       - key: REDIS_URL
         sync: false
-      - key: TRUST_CLOUDFLARE_EDGE
+      - key: CLOUDFLARE_ORIGIN_SECRET
+        sync: false
+      - key: REQUIRE_CLOUDFLARE_ORIGIN
         value: "true"
       - key: XFF_STRATEGY
         value: render_leftmost
@@ -96,7 +98,9 @@ services:
         sync: false
       - key: REDIS_URL
         sync: false
-      - key: TRUST_CLOUDFLARE_EDGE
+      - key: CLOUDFLARE_ORIGIN_SECRET
+        sync: false
+      - key: REQUIRE_CLOUDFLARE_ORIGIN
         value: "true"
       - key: XFF_STRATEGY
         value: render_leftmost

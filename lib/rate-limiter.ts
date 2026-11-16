@@ -11,6 +11,7 @@
  */
 
 import Redis from 'ioredis';
+import crypto from 'crypto';
 import { getRedisClient, isRedisConfigured } from './security/redis-client';
 
 export interface RateLimitRecord {
@@ -80,35 +81,49 @@ export function validateRateLimiterConfig(): { valid: boolean; error?: string } 
  * Redis-backed atomic sliding window rate limiter.
  * Uses atomic Lua script to evaluate and record requests within the window.
  *
- * Redis Cluster & Standalone Compatibility:
- * Operates strictly on a single key (KEYS[1]). Does not access multiple keys or dynamically
- * construct secondary keys (e.g. no key .. ':seq'), avoiding CROSSSLOT errors in Redis Cluster
- * while ensuring 100% atomicity across all deployment topologies.
+ * Requirements (Gate 1 Accuracy Remediation):
+ * 1. Redis Server Time: Obtains current time via redis.call('TIME') inside the script,
+ *    eliminating dependence on application-instance wall clocks or clock skew.
+ * 2. CSPRNG Member Generation: Each request is inserted with a crypto.randomUUID() member
+ *    supplied as an argument, preventing member collisions when multiple requests occur
+ *    within the exact same millisecond.
+ * 3. Atomic Single-Key Execution: Operates strictly on KEYS[1], guaranteeing 100% atomicity
+ *    and avoiding cross-slot key access.
+ * 4. Sliding-Window Cleanup & TTL: Automatically purges elements older than nowMs - windowMs
+ *    and refreshes the key expiration to windowMs * 2.
  */
 const ATOMIC_SLIDING_WINDOW_LUA = `
 local key = KEYS[1]
-local now = tonumber(ARGV[1])
-local windowMs = tonumber(ARGV[2])
-local maxRequests = tonumber(ARGV[3])
-local member = ARGV[4] or (now .. '-' .. math.random(1000000))
-local ttlSec = math.ceil(windowMs / 1000)
+local windowMs = tonumber(ARGV[1])
+local maxRequests = tonumber(ARGV[2])
+local member = ARGV[3]
 
-local clearBefore = now - windowMs
+-- 1. Authoritative time from Redis server clock (eliminates client wall-clock drift)
+local timeArray = redis.call('TIME')
+local nowSec = tonumber(timeArray[1])
+local nowMicro = tonumber(timeArray[2])
+local nowMs = (nowSec * 1000) + math.floor(nowMicro / 1000)
+
+local ttlSec = math.ceil(windowMs / 1000)
+local clearBefore = nowMs - windowMs
+
+-- 2. Atomic sliding-window cleanup
 redis.call('ZREMRANGEBYSCORE', key, 0, clearBefore)
 local currentCount = redis.call('ZCARD', key)
 
+-- 3. Atomic threshold evaluation and member insertion
 if currentCount < maxRequests then
-  redis.call('ZADD', key, now, member)
+  redis.call('ZADD', key, nowMs, member)
   redis.call('EXPIRE', key, ttlSec * 2)
-  return {1, currentCount + 1, maxRequests, windowMs}
+  return {1, currentCount + 1, maxRequests, windowMs, nowMs}
 else
   local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
-  local oldestScore = now
+  local oldestScore = nowMs
   if oldest and #oldest >= 2 then
     oldestScore = tonumber(oldest[2])
   end
-  local resetInMs = math.max(0, windowMs - (now - oldestScore))
-  return {0, currentCount, maxRequests, resetInMs}
+  local resetInMs = math.max(0, windowMs - (nowMs - oldestScore))
+  return {0, currentCount, maxRequests, resetInMs, nowMs}
 end
 `;
 
@@ -121,19 +136,17 @@ export class RedisRateLimitStore implements DistributedRateLimitStore {
 
   async consume(key: string, maxRequests: number, windowMs: number): Promise<RateLimitResult> {
     const rateLimitKey = `ratelimit:${key}`;
-    const now = Date.now();
-    const uniqueMember = `${now}-${Math.random().toString(36).slice(2, 10)}`;
+    const member = crypto.randomUUID();
 
     try {
       const res = (await this.redis.eval(
         ATOMIC_SLIDING_WINDOW_LUA,
         1,
         rateLimitKey,
-        now,
         windowMs,
         maxRequests,
-        uniqueMember
-      )) as [number, number, number, number];
+        member
+      )) as [number, number, number, number, number];
 
       const allowed = res[0] === 1;
       const count = Number(res[1]);

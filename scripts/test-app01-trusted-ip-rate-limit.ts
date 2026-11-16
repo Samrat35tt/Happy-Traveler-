@@ -50,11 +50,11 @@ async function runTestSuite() {
   // ─── SUITE 1: CLOUDFLARE ORIGIN TRUST & ADVERSARIAL FORGED HEADERS ────────
   console.log('[Suite 1: Cloudflare Origin Trust & Adversarial Forgery Rejection]');
 
-  // Test 1: Legitimate Cloudflare-originated request (Case 1A: Verified Origin Secret)
+  // Test 1: Legitimate Cloudflare-originated request (Case 1A: Verified Origin Secret via X-Origin-Verify)
   const req1a = createMockRequest({
     'cf-connecting-ip': '203.0.113.195',
     'cf-ray': '8d1234567890abcd-IAD',
-    'cf-origin-secret': 'valid-cf-secret-token-32-chars-long',
+    'x-origin-verify': 'valid-cf-secret-token-32-chars-long',
     'x-forwarded-for': '203.0.113.195',
   });
   const ip1a = getTrustedClientIp(req1a, {
@@ -63,7 +63,7 @@ async function runTestSuite() {
   assert(
     ip1a === '203.0.113.195',
     'ADV-01A',
-    'Legitimate Cloudflare request: Pre-shared origin secret verifies Cloudflare ingress; CF-Connecting-IP trusted',
+    'Legitimate Cloudflare request: Pre-shared X-Origin-Verify secret verifies Cloudflare ingress; CF-Connecting-IP trusted',
     { ip1a }
   );
 
@@ -80,6 +80,22 @@ async function runTestSuite() {
     'ADV-01B',
     'Legitimate Cloudflare request: Connecting peer IP in Cloudflare CIDR verifies Cloudflare origin; CF-Connecting-IP trusted',
     { ip1b }
+  );
+
+  // Test 1C: Direct Render request with FORGED X-Origin-Verify
+  const req1c = createMockRequest({
+    'cf-connecting-ip': '1.1.1.1',
+    'x-origin-verify': 'invalid-attacker-supplied-origin-token',
+    'x-forwarded-for': '198.51.100.50',
+  });
+  const ip1c = getTrustedClientIp(req1c, {
+    cloudflareOriginSecret: 'valid-cf-secret-token-32-chars-long',
+  });
+  assert(
+    ip1c === '198.51.100.50',
+    'ADV-01C',
+    'Direct Render request with forged X-Origin-Verify: Constant-time comparison rejects forged secret; CF-Connecting-IP discarded',
+    { ip1c, expected: '198.51.100.50' }
   );
 
   // Test 2: Direct Render request with forged CF-Ray
