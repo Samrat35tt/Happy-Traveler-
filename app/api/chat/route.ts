@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
   try {
     // 1. Identify Client IP & User Anchor using trusted proxy boundary (APP-01)
     const clientIp = getTrustedClientIp(req.headers);
-    if (clientIp === 'untrusted_direct_connection' && process.env.NODE_ENV === 'production') {
+    if (clientIp === 'untrusted_direct_connection' && (process.env.NODE_ENV === 'production' || process.env.RENDER === 'true')) {
       return NextResponse.json(
         { success: false, error: 'Access denied: Untrusted direct connection without verified reverse-proxy boundary.' },
         { status: 403 }

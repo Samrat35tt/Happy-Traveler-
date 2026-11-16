@@ -22,14 +22,18 @@
  *      without platform-level cryptographic attestation.
  *    - Therefore, CIDR-based origin authentication is DISABLED and ISOLATED from the origin-trust path.
  *    - X-Origin-Verify is the SOLE AUTHORITATIVE origin authentication mechanism.
- * 6. Origin Rejection & Direct Render Ingress:
+ * 6. Cloudflare Visitor IP Resolution:
+ *    - For verified Cloudflare requests, only a valid CF-Connecting-IP (IPv4 or IPv6) is accepted.
+ *    - If CF-Connecting-IP is missing or malformed, the request strictly fails closed ('untrusted_direct_connection').
+ *    - The application never infers visitor IP from an assumed XFF index or position.
+ * 7. Origin Rejection & Direct Render Ingress:
  *    - If Cloudflare origin verification fails:
  *      * Client-supplied CF-Connecting-IP and CF-Ray headers are strictly DISCARDED as untrusted.
  *      * If REQUIRE_CLOUDFLARE_ORIGIN=true, the request fails closed to 'untrusted_direct_connection' (HTTP 403).
  *      * Otherwise, if direct Render ingress is permitted, the client IP is extracted from Render's
  *        trusted reverse-proxy boundary in X-Forwarded-For (depth 1 from right: rawIps[rawIps.length - depth]),
  *        discarding attacker-prepended IP chains.
- * 7. Missing or malformed proxy identities fail closed to 'untrusted_direct_connection' in production.
+ * 8. Missing or malformed proxy identities fail closed to 'untrusted_direct_connection' in production.
  */
 
 import net from 'net';
@@ -161,8 +165,11 @@ export function getTrustedClientIp(
   // Cryptographic Pre-Shared Secret (X-Origin-Verify) is the SOLE AUTHORITATIVE origin-authentication mechanism.
   let isOriginCloudflareVerified = false;
 
-  if (options.isCloudflareTrusted === true) {
-    // Explicit test harness bypass
+  // Test-harness bypass is isolated strictly to non-production environments and ONLY when
+  // strict Cloudflare origin verification is NOT required.
+  // In production (NODE_ENV=production or RENDER=true) or when requireCloudflareOrigin is enabled,
+  // successful cryptographic validation of X-Origin-Verify is ALWAYS mandatory.
+  if (!isProduction && !requireCloudflareOrigin && options.isCloudflareTrusted === true) {
     isOriginCloudflareVerified = true;
   } else if (expectedOriginSecret) {
     // Authoritative cryptographic verification via X-Origin-Verify
@@ -173,23 +180,24 @@ export function getTrustedClientIp(
   // When strict Cloudflare origin verification is required:
   // - A valid X-Origin-Verify secret is MANDATORY for every request.
   // - Missing, invalid, or malformed secrets fail closed immediately to 'untrusted_direct_connection' (HTTP 403).
-  // - Cloudflare CIDR matching CANNOT bypass this mandatory check.
+  // - Test overrides or CIDR matching CANNOT bypass this mandatory check.
   if (requireCloudflareOrigin && !isOriginCloudflareVerified) {
     return 'untrusted_direct_connection';
   }
 
   // 3. Resolve Client IP for Verified Cloudflare Requests
+  // When a request is verified to originate from Cloudflare:
+  // - Cloudflare's edge proxy is authoritative for connecting client identity via CF-Connecting-IP.
+  // - Only a valid IPv4 or IPv6 CF-Connecting-IP header is accepted.
+  // - If CF-Connecting-IP is missing, empty, or malformed, the request strictly FAILS CLOSED.
+  // - We DO NOT infer visitor IP from an assumed XFF index or position (no rawIps fallback).
+  // - An invalid client IP CANNOT silently become a shared IP or localhost in production.
   if (isOriginCloudflareVerified) {
     if (cfIp && net.isIP(cfIp)) {
       return cfIp;
     }
-    // If cf-connecting-ip was missing, use client IP from before Cloudflare hop in XFF
-    if (rawIps.length >= 2) {
-      const clientBeforeCf = rawIps[rawIps.length - 2];
-      if (clientBeforeCf && net.isIP(clientBeforeCf)) {
-        return clientBeforeCf;
-      }
-    }
+    // Missing or malformed CF-Connecting-IP on verified Cloudflare request: fail closed
+    return 'untrusted_direct_connection';
   }
 
   // 4. Direct Render Ingress (When Cloudflare origin is NOT required/verified)

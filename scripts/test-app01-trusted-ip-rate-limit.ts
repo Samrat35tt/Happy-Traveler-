@@ -121,6 +121,72 @@ async function runTestSuite() {
     { ip1d, expected: '198.51.100.50' }
   );
 
+  // Test 1E: Production strict mode rejects test-override bypass attempt (isCloudflareTrusted cannot bypass secret)
+  const req1e = createMockRequest({
+    'cf-connecting-ip': '203.0.113.195',
+    'x-forwarded-for': '203.0.113.195',
+  });
+  const ip1e = getTrustedClientIp(req1e, {
+    cloudflareOriginSecret: 'valid-cf-secret-token-32-chars-long',
+    requireCloudflareOrigin: true,
+    isCloudflareTrusted: true, // Attempted test bypass without X-Origin-Verify
+  });
+  assert(
+    ip1e === 'untrusted_direct_connection',
+    'ADV-01E',
+    'Production strict mode rejects test override: isCloudflareTrusted=true cannot bypass mandatory X-Origin-Verify validation',
+    { ip1e, expected: 'untrusted_direct_connection' }
+  );
+
+  // Test 1F: Verified Cloudflare mode rejects missing CF-Connecting-IP (no XFF fallback, fails closed)
+  const req1f = createMockRequest({
+    'x-origin-verify': 'valid-cf-secret-token-32-chars-long',
+    'x-forwarded-for': '203.0.113.195, 10.0.0.1', // Assumed XFF position is NOT used
+  });
+  const ip1f = getTrustedClientIp(req1f, {
+    cloudflareOriginSecret: 'valid-cf-secret-token-32-chars-long',
+    requireCloudflareOrigin: true,
+  });
+  assert(
+    ip1f === 'untrusted_direct_connection',
+    'ADV-01F',
+    'Verified Cloudflare mode rejects missing CF-Connecting-IP: strictly fails closed without unverified XFF fallback',
+    { ip1f, expected: 'untrusted_direct_connection' }
+  );
+
+  // Test 1G: Verified Cloudflare mode rejects malformed CF-Connecting-IP (fails closed)
+  const req1g = createMockRequest({
+    'cf-connecting-ip': 'invalid-attacker-ip-string',
+    'x-origin-verify': 'valid-cf-secret-token-32-chars-long',
+    'x-forwarded-for': '203.0.113.195',
+  });
+  const ip1g = getTrustedClientIp(req1g, {
+    cloudflareOriginSecret: 'valid-cf-secret-token-32-chars-long',
+    requireCloudflareOrigin: true,
+  });
+  assert(
+    ip1g === 'untrusted_direct_connection',
+    'ADV-01G',
+    'Verified Cloudflare mode rejects malformed CF-Connecting-IP: net.isIP() fails, strictly fails closed',
+    { ip1g, expected: 'untrusted_direct_connection' }
+  );
+
+  // Test 1H: Non-strict verified Cloudflare mode cannot silently become localhost or shared IP
+  const req1h = createMockRequest({
+    'x-origin-verify': 'valid-cf-secret-token-32-chars-long',
+    'x-forwarded-for': '198.51.100.50',
+  });
+  const ip1h = getTrustedClientIp(req1h, {
+    cloudflareOriginSecret: 'valid-cf-secret-token-32-chars-long',
+    requireCloudflareOrigin: false,
+  });
+  assert(
+    ip1h === 'untrusted_direct_connection',
+    'ADV-01H',
+    'Non-strict verified Cloudflare mode: Missing CF-Connecting-IP fails closed, cannot become localhost or fallback IP',
+    { ip1h, expected: 'untrusted_direct_connection' }
+  );
+
   // Test 2: CF-Ray and RENDER=true alone never authenticate Cloudflare
   // Attacker sends CF-Ray: "fake-ray" to direct Render origin, connecting from 198.51.100.50 with RENDER=true
   process.env.RENDER = 'true';
