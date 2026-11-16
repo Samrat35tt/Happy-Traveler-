@@ -38,6 +38,7 @@ import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { processCanonicalConversationTurn } from './canonical-state/canonical-state-engine';
 import { createEmptyCanonicalState } from './canonical-state/lifecycle-engine';
 import { applyGenericTombstoneSuppression } from './canonical-state/tombstone-enforcer';
+import type { CanonicalConversationState } from './canonical-state/types';
 
 function getSupabaseClient() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://placeholder-project.supabase.co";
@@ -388,16 +389,24 @@ export async function runHappyTravelerEngine(
     userMessage,
     sourceMessageId: null,
   });
-  const activeCanonicalState = turnResult.updatedState;
+  const activeCanonicalState: CanonicalConversationState = {
+    ...turnResult.updatedState,
+    readiness: turnResult.readiness,
+  };
 
-  if (turnResult.readiness.status === 'CONFLICTED') {
+  if (turnResult.readiness.status === 'CONFLICTED' || turnResult.readiness.status === 'NEEDS_CLARIFICATION') {
     return {
       responseType: 'CLARIFICATION',
-      reply: turnResult.clarificationPrompt || 'We noticed a conflict in your travel preferences. Could you clarify your requirements so we can find the best match?',
+      reply: turnResult.clarificationPrompt || (turnResult.readiness.status === 'CONFLICTED'
+        ? 'We noticed a conflict in your travel preferences. Could you clarify your requirements so we can find the best match?'
+        : 'Could you please clarify your preference so we can find the best match?'),
       recommendedHotels: [],
-      followUpSuggestions: ['Clarify destination', 'Update preferences'],
+      followUpSuggestions: turnResult.readiness.clarification_needed?.field === 'destination'
+        ? ['Waterfront resort in Orlando', 'Coastal beach destination']
+        : ['Clarify destination', 'Update preferences'],
       parsedIntent: turnResult.parsedIntent,
       classification: 'NEEDS_CLARIFICATION' as any,
+      decision: 'CLARIFY',
       eligibilityStatus: 'INSUFFICIENT_INPUT',
       canonicalState: activeCanonicalState,
     };

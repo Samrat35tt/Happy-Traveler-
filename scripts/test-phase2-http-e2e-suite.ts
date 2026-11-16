@@ -399,6 +399,178 @@ async function runHttpE2eSuite() {
     assert(dbStateReplay.messages.length === initialMsgCount, 'HTTP-38', 'Zero duplicate messages inserted into database on replay');
     assert(dbStateReplay.state_version === 9, 'HTTP-39', 'Database state_version remained 9 without modification');
 
+    // =============================================================
+    // SECTION 2: ACTUAL HTTP GEOGRAPHIC AMBIGUITY SUITE
+    // =============================================================
+    console.log('\n================================================================');
+    console.log('  Section 2: Actual HTTP Geographic Ambiguity Test');
+    console.log('================================================================');
+
+    // Helper for independent conversation session
+    async function createChatSession() {
+      const sessId = crypto.randomUUID();
+      let cookie = '';
+      let hist: any[] = [];
+
+      async function send(msg: string) {
+        const uId = crypto.randomUUID();
+        const aId = crypto.randomUUID();
+        const iKey = crypto.randomUUID();
+
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (cookie) {
+          headers['Cookie'] = cookie;
+          headers['x-guest-token'] = cookie.replace('happytraveler_guest_token=', '');
+        }
+
+        const res = await fetch(`${BASE_URL}/api/chat`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            sessionId: sessId,
+            idempotencyKey: iKey,
+            userMessageId: uId,
+            assistantMessageId: aId,
+            message: msg,
+            conversationHistory: hist,
+          }),
+        });
+
+        const rawSetCookie = (res.headers as any).getSetCookie ? (res.headers as any).getSetCookie() : [res.headers.get('set-cookie') || ''];
+        for (const sc of rawSetCookie) {
+          const match = String(sc).match(/happytraveler_guest_token=[^;]+/);
+          if (match) {
+            cookie = match[0];
+            break;
+          }
+        }
+
+        const data = await res.json().catch((e) => ({ error: String(e) }));
+        if (res.status === 200 && data.data?.reply) {
+          hist.push({ role: 'user', content: msg });
+          hist.push({ role: 'assistant', content: data.data.reply });
+        }
+        return { status: res.status, body: data };
+      }
+
+      return { sessionId: sessId, send };
+    }
+
+    // -------------------------------------------------------------
+    // Outcome A: Customer confirms Orlando waterfront/lake
+    // -------------------------------------------------------------
+    console.log('\n[Outcome A: Orlando Beachfront -> Clarify to Waterfront]');
+    const sessionA = await createChatSession();
+
+    // Turn 1: "We want to stay in Orlando."
+    const geoA1 = await sessionA.send('We want to stay in Orlando.');
+    assert(geoA1.status === 200 && geoA1.body.stateVersion === 1, 'HTTP-40', 'Outcome A Turn 1 returned HTTP 200 with stateVersion: 1');
+    const dbGeoA1 = await getDatabaseSessionState(sessionA.sessionId);
+    assert(findActiveReq(dbGeoA1.canonical_state, 'destination')?.value === 'Orlando, FL', 'HTTP-41', 'Destination active as Orlando, FL');
+
+    // Turn 2: "We would prefer beachfront accommodation."
+    const geoA2 = await sessionA.send('We would prefer beachfront accommodation.');
+    assert(geoA2.status === 200 && geoA2.body.stateVersion === 2, 'HTTP-42', 'Outcome A Turn 2 returned HTTP 200 with stateVersion: 2');
+
+    const dbGeoA2 = await getDatabaseSessionState(sessionA.sessionId);
+    const destA2 = findActiveReq(dbGeoA2.canonical_state, 'destination');
+    const beachA2 = findActiveReq(dbGeoA2.canonical_state, 'beachfront');
+
+    assert(
+      destA2?.value === 'Orlando, FL',
+      'HTTP-43',
+      'Orlando remains active destination without invented substitute category (no invented coastal destination)'
+    );
+
+    assert(
+      beachA2?.value === true && beachA2?.priority === 'PREFERRED' && beachA2?.provenance === 'EXPLICIT',
+      'HTTP-44',
+      'Beachfront remains customer original preference with PREFERRED priority and EXPLICIT provenance'
+    );
+
+    const hotelsA2 = geoA2.body.data?.recommendedHotels || [];
+    const readinessA2 = dbGeoA2.canonical_state?.readiness;
+    assert(
+      hotelsA2.length === 0 && (readinessA2?.can_proceed === false || readinessA2?.status === 'NEEDS_CLARIFICATION'),
+      'HTTP-45',
+      'Search engine is paused (can_proceed: false, recommendedHotels is empty)'
+    );
+
+    const replyA2 = geoA2.body.data?.reply || '';
+    assert(
+      /inland|coast|waterfront|beach/i.test(replyA2),
+      'HTTP-46',
+      'API response asks focused clarification question explaining Orlando is inland / offers waterfront vs coastal beach'
+    );
+
+    // Turn 3: "We mean waterfront accommodation in Orlando with a pool or lake."
+    const geoA3 = await sessionA.send('We mean waterfront accommodation in Orlando with a pool or lake.');
+    assert(geoA3.status === 200 && geoA3.body.stateVersion === 3, 'HTTP-47', 'Outcome A Turn 3 returned HTTP 200 with stateVersion: 3');
+
+    const dbGeoA3 = await getDatabaseSessionState(sessionA.sessionId);
+    const destA3 = findActiveReq(dbGeoA3.canonical_state, 'destination');
+    const beachA3 = findActiveReq(dbGeoA3.canonical_state, 'beachfront');
+    const readinessA3 = dbGeoA3.canonical_state?.readiness;
+
+    assert(
+      destA3?.value === 'Orlando, FL',
+      'HTTP-48',
+      'Destination remains Orlando, FL in canonical state'
+    );
+
+    assert(
+      beachA3?.value === 'waterfront' || beachA3?.value === true,
+      'HTTP-49',
+      'Beachfront clarified to waterfront accommodation in canonical state'
+    );
+
+    assert(
+      readinessA3?.status === 'READY' && readinessA3?.can_proceed === true,
+      'HTTP-50',
+      'Search unblocks and proceeds (readiness: READY, can_proceed: true)'
+    );
+
+    // -------------------------------------------------------------
+    // Outcome B: Customer switches to coastal destination
+    // -------------------------------------------------------------
+    console.log('\n[Outcome B: Orlando Beachfront -> Switch to Coastal Destination]');
+    const sessionB = await createChatSession();
+
+    // Turn 1: "We want to stay in Orlando."
+    const geoB1 = await sessionB.send('We want to stay in Orlando.');
+    assert(geoB1.status === 200 && geoB1.body.stateVersion === 1, 'HTTP-51', 'Outcome B Turn 1 returned HTTP 200 with stateVersion: 1');
+
+    // Turn 2: "We would prefer beachfront accommodation."
+    const geoB2 = await sessionB.send('We would prefer beachfront accommodation.');
+    assert(geoB2.status === 200 && geoB2.body.stateVersion === 2, 'HTTP-52', 'Outcome B Turn 2 returned HTTP 200 with stateVersion: 2');
+
+    // Turn 3: "Actually, let's switch to Miami, FL on the coast."
+    const geoB3 = await sessionB.send("Actually, let's switch to Miami, FL on the coast.");
+    assert(geoB3.status === 200 && geoB3.body.stateVersion === 3, 'HTTP-53', 'Outcome B Turn 3 returned HTTP 200 with stateVersion: 3');
+
+    const dbGeoB3 = await getDatabaseSessionState(sessionB.sessionId);
+    const destB3 = findActiveReq(dbGeoB3.canonical_state, 'destination');
+    const beachB3 = findActiveReq(dbGeoB3.canonical_state, 'beachfront');
+    const readinessB3 = dbGeoB3.canonical_state?.readiness;
+
+    assert(
+      destB3?.value === 'Miami, FL',
+      'HTTP-54',
+      'Destination successfully updated to coastal city (Miami, FL)'
+    );
+
+    assert(
+      Boolean(beachB3) && (beachB3?.status === 'ACTIVE' || beachB3?.status === 'DETECTED'),
+      'HTTP-55',
+      'Beachfront requirement remains active and preserved'
+    );
+
+    assert(
+      readinessB3?.status === 'READY' && readinessB3?.can_proceed === true,
+      'HTTP-56',
+      'Search unblocks and proceeds for coastal destination (readiness: READY, can_proceed: true)'
+    );
+
   } finally {
     await stopServer();
   }

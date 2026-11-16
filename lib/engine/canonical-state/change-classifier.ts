@@ -107,7 +107,7 @@ export function classifyContextChange(
   }
 
   // Pool removal
-  if (/\b(?:no\s+longer\s+need|don'?t\s+need|cancel|remove|drop|skip|forget)\s+(?:the\s+|a\s+)?(?:pool|swimming\s*pool)\b/i.test(lower) ||
+  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget)\s+(?:the\s+|a\s+)?(?:pool|swimming\s*pool)\b/i.test(lower) ||
       /\b(?:without|no)\s+pool\b/i.test(lower)) {
     signals.push({
       changeType: 'REMOVAL',
@@ -125,7 +125,7 @@ export function classifyContextChange(
   }
 
   // Laundry removal
-  if (/\b(?:no\s+longer\s+need|don'?t\s+need|cancel|remove|drop|skip|forget)\s+(?:the\s+|a\s+)?(?:laundry|washer|dryer)\b/i.test(lower)) {
+  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|without)\s+(?:the\s+|a\s+)?(?:laundry|washer|dryer)\b/i.test(lower)) {
     signals.push({
       changeType: 'REMOVAL',
       field: 'laundry',
@@ -142,7 +142,7 @@ export function classifyContextChange(
   }
 
   // Connecting rooms removal
-  if (/\b(?:no\s+longer\s+need|don'?t\s+need|cancel|remove|drop|skip|forget)\s+(?:the\s+|a\s+)?connecting\s*rooms?\b/i.test(lower)) {
+  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|without)\s+(?:the\s+|a\s+)?connecting\s*rooms?\b/i.test(lower)) {
     signals.push({
       changeType: 'REMOVAL',
       field: 'connecting_rooms',
@@ -151,6 +151,66 @@ export function classifyContextChange(
       provenance: 'EXPLICIT',
       confidence: 1.0,
       reason: 'Customer explicitly retracted connecting rooms requirement',
+      isCorrection: false,
+      isRemoval: true,
+      isConfirmation: false,
+      isReaddition: false,
+    });
+  }
+
+  // Destination removal / cancellation
+  if (/\b(?:cancel|remove|drop|forget)\s+(?:the\s+destination|orlando|miami|san diego)\b/i.test(lower) ||
+      /\bnot\s+going\s+to\s+[a-z\s,]+\s+anymore\b/i.test(lower)) {
+    const existingDest = getActiveRequirementForField(state, 'destination');
+    if (existingDest) {
+      signals.push({
+        changeType: 'REMOVAL',
+        field: 'destination',
+        value: existingDest.value,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Customer explicitly cancelled or removed destination',
+        isCorrection: false,
+        isRemoval: true,
+        isConfirmation: false,
+        isReaddition: false,
+      });
+    }
+  }
+
+  // Budget removal
+  if (/\b(?:remove|cancel|drop|skip|forget)\s+(?:the\s+)?budget(?:\s+limit|\s+cap)?\b/i.test(lower) ||
+      /\bprice\s+is\s+no\s+object\b/i.test(lower)) {
+    const existingBudget = getActiveRequirementForField(state, 'budget');
+    if (existingBudget) {
+      signals.push({
+        changeType: 'REMOVAL',
+        field: 'budget',
+        value: null,
+        priority: 'INFORMATIONAL',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Customer explicitly removed budget limit',
+        isCorrection: false,
+        isRemoval: true,
+        isConfirmation: false,
+        isReaddition: false,
+      });
+    }
+  }
+
+  // Pet-friendly removal
+  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|not\s+required)\s+(?:the\s+|a\s+)?(?:pet-?friendly|pets?|dog)\b/i.test(lower) ||
+      /\bpet-?friendly\s+is\s+not\s+required\b/i.test(lower)) {
+    signals.push({
+      changeType: 'REMOVAL',
+      field: 'pet_friendly',
+      value: false,
+      priority: 'INFORMATIONAL',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: 'Customer explicitly retracted pet-friendly requirement',
       isCorrection: false,
       isRemoval: true,
       isConfirmation: false,
@@ -194,7 +254,8 @@ export function classifyContextChange(
     }
   }
 
-  if (detectedDestination) {
+  const isDestRetracted = signals.some((s) => s.field === 'destination' && s.isRemoval);
+  if (detectedDestination && !isDestRetracted) {
     const existingDest = getActiveRequirementForField(state, 'destination');
     const isExplicitCorrection =
       /\b(?:actually|instead|rather|make\s+it|change\s+(?:the\s+)?destination\s+to|let'?s\s+go\s+to)\b/i.test(lower) ||
@@ -499,6 +560,133 @@ export function classifyContextChange(
         isRemoval: false,
         isConfirmation: false,
         isReaddition: Boolean(removedKitchen),
+      });
+    }
+  }
+
+  // Laundry addition/re-addition
+  const laundryMentioned = /\b(?:laundry|washer|dryer|washing\s*machine)\b/i.test(lower);
+  const isLaundryRetracted = signals.some((s) => s.field === 'laundry' && s.isRemoval);
+  if (laundryMentioned && !isLaundryRetracted) {
+    const existingLaundry = getActiveRequirementForField(state, 'laundry');
+    const removedLaundry = getRemovedRequirementForField(state, 'laundry');
+    if (existingLaundry) {
+      signals.push({
+        changeType: 'EXISTING_INFORMATION',
+        field: 'laundry',
+        value: true,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Laundry already active',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    } else {
+      signals.push({
+        changeType: 'ADDITION',
+        field: 'laundry',
+        value: true,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: removedLaundry ? 'Re-added laundry requirement after prior retraction' : 'Customer requested laundry facilities',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: Boolean(removedLaundry),
+      });
+    }
+  }
+
+  // Pet-friendly addition/re-addition
+  const petMentioned = /\b(?:pet-?friendly|bringing\s+(?:our\s+)?(?:dog|pet|cat)|dog\s+is\s+coming|must\s+be\s+pet-?friendly)\b/i.test(lower);
+  const isPetRetracted = signals.some((s) => s.field === 'pet_friendly' && s.isRemoval);
+  if (petMentioned && !isPetRetracted) {
+    const existingPet = getActiveRequirementForField(state, 'pet_friendly');
+    const removedPet = getRemovedRequirementForField(state, 'pet_friendly');
+    if (existingPet) {
+      signals.push({
+        changeType: 'EXISTING_INFORMATION',
+        field: 'pet_friendly',
+        value: true,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Pet-friendly already active',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    } else {
+      signals.push({
+        changeType: 'ADDITION',
+        field: 'pet_friendly',
+        value: true,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: removedPet ? 'Re-added pet-friendly requirement after prior retraction' : 'Customer requested pet-friendly hotel',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: Boolean(removedPet),
+      });
+    }
+  }
+
+  // Budget addition / re-addition / correction
+  const budgetMatch = lower.match(/(?:budget|cap|limit|under|max|around|up\s+to|nightly)\s*(?:is|of|at|back\s+to)?\s*\$?([0-9]{2,5})\s*(?:per\s*night|\/night|dollars)?/i) ||
+                      lower.match(/\$([0-9]{2,5})\s*(?:per\s*night|\/night|budget)/i);
+  const isBudgetRetracted = signals.some((s) => s.field === 'budget' && s.isRemoval);
+  if (budgetMatch && budgetMatch[1] && !isBudgetRetracted) {
+    const budgetVal = parseInt(budgetMatch[1], 10);
+    const existingBudget = getActiveRequirementForField(state, 'budget');
+    const removedBudget = getRemovedRequirementForField(state, 'budget');
+    if (existingBudget && existingBudget.value === budgetVal) {
+      signals.push({
+        changeType: 'EXISTING_INFORMATION',
+        field: 'budget',
+        value: budgetVal,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Budget matches existing active state',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    } else if (existingBudget && existingBudget.value !== budgetVal) {
+      signals.push({
+        changeType: 'CORRECTION',
+        field: 'budget',
+        value: budgetVal,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: `Budget updated from ${existingBudget.value} to ${budgetVal}`,
+        isCorrection: true,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: false,
+      });
+    } else {
+      signals.push({
+        changeType: 'ADDITION',
+        field: 'budget',
+        value: budgetVal,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: removedBudget ? 'Re-added budget limit after prior removal' : 'Customer specified budget limit',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: Boolean(removedBudget),
       });
     }
   }

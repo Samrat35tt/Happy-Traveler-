@@ -166,6 +166,7 @@ export interface CanonicalConversationState {
   clarifications: Record<string, FieldClarificationRecord>; // keyed by field
   last_operation?: TravelOperation;
   last_readiness?: Record<TravelOperation, OperationReadinessResult>;
+  readiness?: OperationReadinessResult;
   last_updated_at: string;
   turn_count: number;
 }
