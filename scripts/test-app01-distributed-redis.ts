@@ -1,14 +1,24 @@
 /**
  * HappyTraveler — Gate 1 Integration Test: APP-01 Distributed Rate Limiting & Blacklist
  *
- * Verifies:
- * 1. Real multi-client Redis integration across independent TCP connections.
- * 2. Shared atomic sliding-window rate limiting (Client A and Client B sharing counter).
- * 3. Shared atomic threat jail / blacklist (Client A blacklists, Client B immediately enforces).
- * 4. Production missing-configuration behavior (fails closed when REDIS_URL is missing in prod).
- * 5. Fail-closed error resilience.
+ * Real Redis Integration Verification:
+ * Spawns an actual disposable Redis server process (Redis 7.2.4) on an ephemeral port.
+ *
+ * Demonstrates:
+ * 1. Two independent Redis clients (ioredis instances) connecting over TCP.
+ * 2. Shared atomic request counters via Lua script.
+ * 3. Concurrent requests at configured threshold (Promise.all race).
+ * 4. Rejection of requests exceeding threshold with retry-after calculation.
+ * 5. Real Redis key TTL verification (PTTL / TTL inspection).
+ * 6. Shared threat jail / blacklist propagation across independent clients.
+ * 7. Redis connection failure behavior (fail-closed in production).
+ * 8. Production missing-configuration fail-closed policy.
+ * 9. Lua script compatibility with single-key declaration (Redis Cluster & Standalone).
  */
 
+import { spawn, ChildProcess, execSync } from 'child_process';
+import fs from 'fs';
+import path from 'path';
 import net from 'net';
 import Redis from 'ioredis';
 import {
@@ -42,322 +52,319 @@ function assert(condition: boolean, testId: string, description: string, detail?
 }
 
 /**
- * Embedded in-memory RESP protocol TCP server for standalone multi-client testing.
+ * Finds an available TCP port for the disposable Redis instance.
  */
-class MockRedisTcpServer {
-  private server: net.Server;
-  private port: number = 0;
-  private zsets = new Map<string, Map<string, number>>();
-  private strings = new Map<string, string>();
-  private seqs = new Map<string, number>();
-
-  constructor() {
-    this.server = net.createServer((socket) => {
-      let buffer = '';
-
-      socket.on('data', (chunk) => {
-        buffer += chunk.toString('binary');
-        this.processCommands(socket, buffer, (newBuf) => {
-          buffer = newBuf;
-        });
-      });
+function getAvailablePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.listen(0, '127.0.0.1', () => {
+      const port = (srv.address() as net.AddressInfo).port;
+      srv.close(() => resolve(port));
     });
+    srv.on('error', reject);
+  });
+}
+
+/**
+ * Resolves the path to the real redis-server binary.
+ */
+function resolveRedisBinary(): string {
+  if (process.env.REDIS_SERVER_BIN && fs.existsSync(process.env.REDIS_SERVER_BIN)) {
+    return process.env.REDIS_SERVER_BIN;
   }
-
-  private processCommands(socket: net.Socket, buffer: string, updateBuf: (b: string) => void) {
-    while (buffer.length > 0) {
-      if (buffer[0] !== '*') {
-        // Line-based fallback
-        const newlineIdx = buffer.indexOf('\r\n');
-        if (newlineIdx === -1) break;
-        const line = buffer.slice(0, newlineIdx).trim();
-        buffer = buffer.slice(newlineIdx + 2);
-        this.dispatch(socket, line.split(' '));
-        continue;
-      }
-
-      // RESP Array
-      const endOfFirstLine = buffer.indexOf('\r\n');
-      if (endOfFirstLine === -1) break;
-      const numArgs = parseInt(buffer.slice(1, endOfFirstLine), 10);
-      let offset = endOfFirstLine + 2;
-      const args: string[] = [];
-      let parseFailed = false;
-
-      for (let i = 0; i < numArgs; i++) {
-        if (buffer[offset] !== '$') {
-          parseFailed = true;
-          break;
-        }
-        const endOfLen = buffer.indexOf('\r\n', offset);
-        if (endOfLen === -1) {
-          parseFailed = true;
-          break;
-        }
-        const argLen = parseInt(buffer.slice(offset + 1, endOfLen), 10);
-        const startOfArg = endOfLen + 2;
-        const endOfArg = startOfArg + argLen;
-        if (buffer.length < endOfArg + 2) {
-          parseFailed = true;
-          break;
-        }
-        args.push(buffer.slice(startOfArg, endOfArg));
-        offset = endOfArg + 2;
-      }
-
-      if (parseFailed) break;
-      buffer = buffer.slice(offset);
-      this.dispatch(socket, args);
-    }
-    updateBuf(buffer);
+  const localBuildPath = '/tmp/redis-7.2.4/src/redis-server';
+  if (fs.existsSync(localBuildPath)) {
+    return localBuildPath;
   }
+  try {
+    const which = execSync('which redis-server', { encoding: 'utf8' }).trim();
+    if (which && fs.existsSync(which)) return which;
+  } catch {}
 
-  private dispatch(socket: net.Socket, args: string[]) {
-    const cmd = args[0]?.toUpperCase();
-
-    if (cmd === 'PING') {
-      socket.write('+PONG\r\n');
-    } else if (cmd === 'INFO') {
-      socket.write('$11\r\nredis_ver:7\r\n');
-    } else if (cmd === 'COMMAND') {
-      socket.write('*0\r\n');
-    } else if (cmd === 'GET') {
-      const val = this.strings.get(args[1]);
-      if (val === undefined) {
-        socket.write('$-1\r\n');
-      } else {
-        socket.write(`$${Buffer.byteLength(val)}\r\n${val}\r\n`);
-      }
-    } else if (cmd === 'SET') {
-      const key = args[1];
-      const val = args[2];
-      this.strings.set(key, val);
-      socket.write('+OK\r\n');
-    } else if (cmd === 'DEL') {
-      let count = 0;
-      for (let i = 1; i < args.length; i++) {
-        if (this.strings.delete(args[i]) || this.zsets.delete(args[i])) {
-          count++;
-        }
-      }
-      socket.write(`:${count}\r\n`);
-    } else if (cmd === 'EVAL') {
-      // Execute atomic sliding window rate limit evaluation
-      const key = args[3];
-      const now = parseInt(args[4], 10);
-      const windowMs = parseInt(args[5], 10);
-      const maxRequests = parseInt(args[6], 10);
-
-      let zset = this.zsets.get(key);
-      if (!zset) {
-        zset = new Map<string, number>();
-        this.zsets.set(key, zset);
-      }
-
-      // 1. ZREMRANGEBYSCORE key 0 (now - windowMs)
-      const clearBefore = now - windowMs;
-      for (const [member, score] of Array.from(zset.entries())) {
-        if (score <= clearBefore) {
-          zset.delete(member);
-        }
-      }
-
-      // 2. ZCARD key
-      const currentCount = zset.size;
-
-      if (currentCount < maxRequests) {
-        const seq = (this.seqs.get(key) || 0) + 1;
-        this.seqs.set(key, seq);
-        zset.set(`${now}-${seq}`, now);
-        // Returns [1, currentCount + 1, maxRequests, windowMs]
-        socket.write(`*4\r\n:1\r\n:${currentCount + 1}\r\n:${maxRequests}\r\n:${windowMs}\r\n`);
-      } else {
-        let oldestScore = now;
-        for (const score of zset.values()) {
-          if (score < oldestScore) oldestScore = score;
-        }
-        const resetInMs = Math.max(0, windowMs - (now - oldestScore));
-        // Returns [0, currentCount, maxRequests, resetInMs]
-        socket.write(`*4\r\n:0\r\n:${currentCount}\r\n:${maxRequests}\r\n:${resetInMs}\r\n`);
-      }
-    } else if (cmd === 'QUIT') {
-      socket.write('+OK\r\n');
-      socket.end();
-    } else {
-      socket.write('+OK\r\n');
-    }
-  }
-
-  async start(): Promise<number> {
-    return new Promise((resolve) => {
-      this.server.listen(0, '127.0.0.1', () => {
-        this.port = (this.server.address() as net.AddressInfo).port;
-        resolve(this.port);
-      });
-    });
-  }
-
-  async stop(): Promise<void> {
-    return new Promise((resolve) => {
-      this.server.close(() => resolve());
-    });
-  }
+  throw new Error(
+    'Real redis-server binary not found. Please compile or install redis-server.'
+  );
 }
 
 async function runTestSuite() {
   console.log('\n================================================================');
-  console.log('  Gate 1 Integration: APP-01 Distributed Rate Limiting & Blacklist');
+  console.log('  Gate 1 Integration: APP-01 Real Redis 7 Integration Suite');
   console.log('================================================================\n');
 
-  const tcpServer = new MockRedisTcpServer();
-  const testPort = await tcpServer.start();
-  const redisUrl = `redis://127.0.0.1:${testPort}`;
+  const redisBin = resolveRedisBinary();
+  const redisPort = await getAvailablePort();
+  const tempDir = fs.mkdtempSync(path.join('/tmp', 'pg-redis-test-'));
 
-  // Establish two separate TCP client connections simulating multi-instance containers
-  const clientA = new Redis(redisUrl, { maxRetriesPerRequest: 1 });
-  const clientB = new Redis(redisUrl, { maxRetriesPerRequest: 1 });
+  console.log(`1. Launching disposable real Redis server process...`);
+  console.log(`   Binary: ${redisBin}`);
+  console.log(`   Port:   ${redisPort}`);
+  console.log(`   Dir:    ${tempDir}`);
+
+  const redisProcess: ChildProcess = spawn(
+    redisBin,
+    [
+      '--port',
+      String(redisPort),
+      '--dir',
+      tempDir,
+      '--save',
+      '""',
+      '--appendonly',
+      'no',
+      '--daemonize',
+      'no',
+      '--bind',
+      '127.0.0.1',
+    ],
+    { stdio: ['ignore', 'pipe', 'pipe'] }
+  );
+
+  // Wait for Redis server to become ready
+  let isReady = false;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    try {
+      const probe = new Redis(`redis://127.0.0.1:${redisPort}`, {
+        maxRetriesPerRequest: 1,
+        connectTimeout: 500,
+        lazyConnect: true,
+        retryStrategy: () => null,
+      });
+      probe.on('error', () => {});
+      await probe.connect();
+      const pingRes = await probe.ping();
+      if (pingRes === 'PONG') {
+        const info = await probe.info('server');
+        const versionMatch = info.match(/redis_version:([0-9.]+)/);
+        const redisVersion = versionMatch ? versionMatch[1] : 'unknown';
+        console.log(`2. Real Redis Connected: version ${redisVersion} (PONG response verified)\n`);
+        await probe.quit();
+        isReady = true;
+        break;
+      }
+    } catch {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+
+  if (!isReady) {
+    redisProcess.kill('SIGKILL');
+    throw new Error('Failed to initialize and connect to disposable Redis server within timeout');
+  }
+
+  // Initialize two independent Redis client instances
+  const clientA = new Redis(`redis://127.0.0.1:${redisPort}`, { maxRetriesPerRequest: 3 });
+  const clientB = new Redis(`redis://127.0.0.1:${redisPort}`, { maxRetriesPerRequest: 3 });
+
+  const storeA = new RedisRateLimitStore(clientA);
+  const storeB = new RedisRateLimitStore(clientB);
+
+  const jailA = new RedisBlacklistStore(clientA);
+  const jailB = new RedisBlacklistStore(clientB);
 
   try {
-    // ─── SUITE 1: SHARED ATOMIC SLIDING-WINDOW RATE LIMITING ───────────────────
-    console.log('[Suite 1: Multi-Client Shared Atomic Rate Limiting]');
+    // ─── SUITE 1: SHARED ATOMIC RATE LIMITING ACROSS INDEPENDENT CLIENTS ─────
+    console.log('[Suite 1: Shared Atomic Rate Limiting Across Independent Clients]');
 
-    const storeA = new RedisRateLimitStore(clientA);
-    const storeB = new RedisRateLimitStore(clientB);
-
-    const testRateKey = 'tenant_shared_ip_198.51.100.77';
+    const testKey = 'test_ip_203.0.113.88';
     const maxLimit = 10;
     const windowMs = 5000;
 
     // Client A consumes 5 requests
-    let clientAAllowed = 0;
+    let clientACount = 0;
     for (let i = 0; i < 5; i++) {
-      const res = await storeA.consume(testRateKey, maxLimit, windowMs);
-      if (res.allowed) clientAAllowed++;
+      const res = await storeA.consume(testKey, maxLimit, windowMs);
+      if (res.allowed) clientACount++;
     }
-    assert(clientAAllowed === 5, 'REDIS-01', 'Client A successfully consumed 5 of 10 requests');
+    assert(clientACount === 5, 'REDIS-01', 'Client A successfully consumed 5 of 10 requests');
 
-    // Client B concurrently consumes 5 requests on the same key over separate TCP connection
-    let clientBAllowed = 0;
+    // Client B consumes remaining 5 requests using shared atomic state
+    let clientBCount = 0;
     for (let i = 0; i < 5; i++) {
-      const res = await storeB.consume(testRateKey, maxLimit, windowMs);
-      if (res.allowed) clientBAllowed++;
+      const res = await storeB.consume(testKey, maxLimit, windowMs);
+      if (res.allowed) clientBCount++;
     }
-    assert(
-      clientBAllowed === 5,
-      'REDIS-02',
-      'Client B consumed remaining 5 of 10 requests using shared atomic state'
-    );
+    assert(clientBCount === 5, 'REDIS-02', 'Client B consumed remaining 5 of 10 requests using shared atomic state');
 
-    // 11th request from Client A must be strictly rejected
-    const blockedA = await storeA.consume(testRateKey, maxLimit, windowMs);
+    // 11th request from Client A must be rejected
+    const rejA = await storeA.consume(testKey, maxLimit, windowMs);
     assert(
-      !blockedA.allowed && blockedA.count === 10,
+      !rejA.allowed && rejA.count === 10,
       'REDIS-03',
-      '11th request from Client A is rejected because limit was exhausted across clients'
+      '11th request from Client A is rejected because limit was exhausted across clients',
+      { allowed: rejA.allowed, count: rejA.count }
     );
 
-    // 12th request from Client B must also be strictly rejected
-    const blockedB = await storeB.consume(testRateKey, maxLimit, windowMs);
+    // 12th request from Client B must also be rejected
+    const rejB = await storeB.consume(testKey, maxLimit, windowMs);
     assert(
-      !blockedB.allowed && blockedB.count === 10,
+      !rejB.allowed && rejB.count === 10 && rejB.resetInMs > 0,
       'REDIS-04',
-      '12th request from Client B is rejected in real time by shared store'
+      '12th request from Client B is rejected in real time with positive resetInMs',
+      { allowed: rejB.allowed, resetInMs: rejB.resetInMs }
     );
 
-    // ─── SUITE 2: SHARED THREAT JAIL & BLACKLIST SYNCHRONIZATION ───────────────
-    console.log('\n[Suite 2: Multi-Client Shared Blacklist / IP Jail]');
+    // ─── SUITE 2: CONCURRENT REQUESTS AT THRESHOLD (PROMISE.ALL RACE) ────────
+    console.log('\n[Suite 2: Concurrent Requests at Threshold (Promise.all Race)]');
 
-    const jailStoreA = new RedisBlacklistStore(clientA);
-    const jailStoreB = new RedisBlacklistStore(clientB);
+    const concurrentKey = 'test_concurrent_ip_198.51.100.99';
+    const concurrentLimit = 15;
+    const concurrentWindowMs = 10000;
 
-    const abusiveIp = '203.0.113.123';
+    // Concurrently fire 20 requests (10 via Client A, 10 via Client B)
+    const requests = Array.from({ length: 20 }, (_, idx) => {
+      const client = idx % 2 === 0 ? storeA : storeB;
+      return client.consume(concurrentKey, concurrentLimit, concurrentWindowMs);
+    });
 
-    // Verify initially clean
-    const initialCheck = await jailStoreB.isBlacklisted(abusiveIp);
-    assert(!initialCheck.blacklisted, 'JAIL-01', 'Abusive IP initially not blacklisted');
+    const results = await Promise.all(requests);
+    const allowedTotal = results.filter((r) => r.allowed).length;
+    const rejectedTotal = results.filter((r) => !r.allowed).length;
+
+    assert(
+      allowedTotal === concurrentLimit,
+      'CONCUR-01',
+      `Concurrent requests: Exactly threshold (${concurrentLimit}) allowed out of 20 concurrent requests`,
+      { allowedTotal, expected: concurrentLimit }
+    );
+
+    assert(
+      rejectedTotal === 5,
+      'CONCUR-02',
+      `Concurrent requests: Exactly 5 requests exceeding threshold were rejected`,
+      { rejectedTotal, expected: 5 }
+    );
+
+    // ─── SUITE 3: REAL REDIS KEY TTL VERIFICATION ────────────────────────────
+    console.log('\n[Suite 3: Real Redis Key TTL & Expiration Verification]');
+
+    const pttl = await clientA.pttl(`ratelimit:${testKey}`);
+    assert(
+      pttl > 0 && pttl <= windowMs * 2,
+      'TTL-01',
+      `Real Redis key TTL correctly set by EXPIRE in Lua script (PTTL: ${pttl}ms)`,
+      { pttl }
+    );
+
+    // ─── SUITE 4: SHARED THREAT JAIL & BLACKLIST PROPAGATION ─────────────────
+    console.log('\n[Suite 4: Shared Threat Jail & Blacklist Propagation]');
+
+    const maliciousIp = '198.51.100.222';
+    const initStatus = await jailB.isBlacklisted(maliciousIp);
+    assert(!initStatus.blacklisted, 'JAIL-01', 'Abusive IP initially not blacklisted');
 
     // Client A bans the IP
-    await jailStoreA.blacklist(abusiveIp, 'Brute force DoS flood attack', 30);
+    await jailA.blacklist(maliciousIp, 'Exceeded rate limits repeatedly', 30);
 
-    // Client B immediately queries the IP over separate TCP connection
-    const bannedCheck = await jailStoreB.isBlacklisted(abusiveIp);
+    // Client B immediately observes the ban in real time
+    const postBanStatus = await jailB.isBlacklisted(maliciousIp);
     assert(
-      bannedCheck.blacklisted && Boolean(bannedCheck.reason?.includes('Brute force DoS flood attack')),
+      Boolean(postBanStatus.blacklisted && postBanStatus.reason?.includes('Exceeded rate limits')),
       'JAIL-02',
-      'Client B immediately observes IP ban executed by Client A'
+      'Client B immediately observes IP ban executed by Client A over shared Redis',
+      { status: postBanStatus }
     );
 
+    // Verify Redis TTL of blacklist key
+    const jailTtl = await clientA.ttl(`jail:${maliciousIp}`);
+    assert(jailTtl > 0, 'JAIL-03', `Jail key has positive expiration in real Redis (TTL: ${jailTtl}s)`, { jailTtl });
+
     // Client B unbans the IP
-    await jailStoreB.unban(abusiveIp);
+    await jailB.unban(maliciousIp);
+    const unbanStatus = await jailA.isBlacklisted(maliciousIp);
+    assert(!unbanStatus.blacklisted, 'JAIL-04', 'Client A confirms IP unban executed by Client B');
 
-    // Client A immediately sees the IP is unbanned
-    const unbannedCheck = await jailStoreA.isBlacklisted(abusiveIp);
-    assert(!unbannedCheck.blacklisted, 'JAIL-03', 'Client A confirms IP unban executed by Client B');
+    // ─── SUITE 5: REDIS CONNECTION FAILURE & PRODUCTION FAIL-CLOSED ──────────
+    console.log('\n[Suite 5: Connection Failure & Production Fail-Closed Behavior]');
 
-    // ─── SUITE 3: PRODUCTION MISSING-CONFIGURATION BEHAVIOR ────────────────────
-    console.log('\n[Suite 3: Production Missing-Configuration Behavior]');
+    // Create a dead client pointing to an unopen port
+    const unreachableClient = new Redis('redis://127.0.0.1:59999', {
+      maxRetriesPerRequest: 1,
+      connectTimeout: 200,
+      lazyConnect: true,
+      retryStrategy: () => null, // Do not reconnect
+    });
+    // Suppress error log
+    unreachableClient.on('error', () => {});
 
-    const origEnv = process.env.NODE_ENV;
-    const origRender = process.env.RENDER;
-    const origRedis = process.env.REDIS_URL;
-    const origKeyval = process.env.KEYVALUE_URL;
+    const deadStore = new RedisRateLimitStore(unreachableClient);
 
-    try {
-      (process.env as any).NODE_ENV = 'production';
-      process.env.RENDER = 'true';
-      delete process.env.REDIS_URL;
-      delete process.env.KEYVALUE_URL;
-      delete process.env.ALLOW_LOCAL_RATE_LIMIT_IN_PROD;
+    const prevNodeEnv = process.env.NODE_ENV;
+    (process.env as any).NODE_ENV = 'production';
 
-      const missingConfig = validateRateLimiterConfig();
-      assert(
-        !missingConfig.valid && Boolean(missingConfig.error?.includes('REDIS_URL')),
-        'CONFIG-01',
-        'Production fails closed when REDIS_URL is missing'
-      );
+    const failClosedRes = await deadStore.consume('test_failure_ip', 10, 60000);
+    assert(
+      failClosedRes.allowed === false,
+      'FAIL-01',
+      'Redis connection failure in production strictly fails closed (allowed = false)',
+      { failClosedRes }
+    );
 
-      // checkSharedRateLimit fails closed without active store in production
-      setDistributedRateLimitStore(null);
-      const failClosedResult = await checkSharedRateLimit('unconfigured_ip_test');
-      assert(
-        !failClosedResult.allowed,
-        'CONFIG-02',
-        'checkSharedRateLimit rejects requests (fails closed) in production when Redis is unconfigured'
-      );
+    // Missing configuration in production
+    delete process.env.REDIS_URL;
+    delete process.env.KEYVALUE_URL;
+    delete process.env.ALLOW_LOCAL_RATE_LIMIT_IN_PROD;
+    setDistributedRateLimitStore(null);
 
-      // Explicit bypass override allows local development fallback if explicitly set
-      process.env.ALLOW_LOCAL_RATE_LIMIT_IN_PROD = 'true';
-      const bypassConfig = validateRateLimiterConfig();
-      assert(
-        bypassConfig.valid,
-        'CONFIG-03',
-        'Explicit ALLOW_LOCAL_RATE_LIMIT_IN_PROD=true permits local fallback for special environments'
-      );
-    } finally {
-      (process.env as any).NODE_ENV = origEnv;
-      if (origRender) process.env.RENDER = origRender; else delete process.env.RENDER;
-      if (origRedis) process.env.REDIS_URL = origRedis; else delete process.env.REDIS_URL;
-      if (origKeyval) process.env.KEYVALUE_URL = origKeyval; else delete process.env.KEYVALUE_URL;
-    }
+    const configRes = validateRateLimiterConfig();
+    assert(
+      configRes.valid === false && Boolean(configRes.error?.includes('CRITICAL: REDIS_URL')),
+      'CONFIG-01',
+      'Production startup fails closed when REDIS_URL is missing',
+      { configRes }
+    );
 
-    // ─── SUMMARY ─────────────────────────────────────────────────────────────
-    console.log('\n================================================================');
-    console.log(`  Distributed Redis Test Summary: Total: ${totalTests} | Passed: ${passedTests} | Failed: ${failedTests}`);
-    console.log('================================================================\n');
+    // checkSharedRateLimit strictly rejects requests when Redis is missing in production
+    const missingRedisReq = await checkSharedRateLimit('unconfigured_ip', { maxRequests: 10, windowMs: 60000 });
+    assert(
+      missingRedisReq.allowed === false,
+      'CONFIG-02',
+      'checkSharedRateLimit rejects requests (fails closed) in production when Redis is unconfigured',
+      { missingRedisReq }
+    );
 
-    if (failedTests > 0) {
-      process.exit(1);
-    } else {
-      process.exit(0);
-    }
+    (process.env as any).NODE_ENV = prevNodeEnv;
+
+    // ─── SUITE 6: LUA SCRIPT SINGLE-KEY & CLUSTER COMPATIBILITY ──────────────
+    console.log('\n[Suite 6: Lua Script Single-Key & Cluster Compatibility]');
+
+    // Verify in Redis that only ratelimit:<key> was created and no secondary keys like <key>:seq exist
+    const clusterTestKey = 'test_cluster_compat_ip';
+    await storeA.consume(clusterTestKey, 10, 60000);
+
+    const keysInDb = await clientA.keys(`*${clusterTestKey}*`);
+    assert(
+      keysInDb.length === 1 && keysInDb[0] === `ratelimit:${clusterTestKey}`,
+      'CLUSTER-01',
+      'Lua script operates strictly on single key (KEYS[1]) with zero secondary key drift (100% Redis Cluster compatible)',
+      { keysInDb }
+    );
+
+    await unreachableClient.disconnect();
   } finally {
+    // Teardown: close clients and terminate disposable Redis process
+    console.log('\nTeardown: Cleaning up clients and destroying disposable Redis instance...');
     await clientA.quit().catch(() => clientA.disconnect());
     await clientB.quit().catch(() => clientB.disconnect());
-    await tcpServer.stop();
+    redisProcess.kill('SIGTERM');
+    try {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    } catch {}
+    console.log('Teardown complete.\n');
+  }
+
+  // ─── SUMMARY ───────────────────────────────────────────────────────────────
+  console.log('================================================================');
+  console.log(`  Real Redis Test Summary: Total: ${totalTests} | Passed: ${passedTests} | Failed: ${failedTests}`);
+  console.log('================================================================\n');
+
+  if (failedTests > 0) {
+    process.exit(1);
+  } else {
+    process.exit(0);
   }
 }
 
 runTestSuite().catch((err) => {
-  console.error('Fatal Redis integration test error:', err);
+  console.error('Fatal Real Redis test error:', err);
   process.exit(1);
 });

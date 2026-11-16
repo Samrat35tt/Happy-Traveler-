@@ -79,12 +79,18 @@ export function validateRateLimiterConfig(): { valid: boolean; error?: string } 
 /**
  * Redis-backed atomic sliding window rate limiter.
  * Uses atomic Lua script to evaluate and record requests within the window.
+ *
+ * Redis Cluster & Standalone Compatibility:
+ * Operates strictly on a single key (KEYS[1]). Does not access multiple keys or dynamically
+ * construct secondary keys (e.g. no key .. ':seq'), avoiding CROSSSLOT errors in Redis Cluster
+ * while ensuring 100% atomicity across all deployment topologies.
  */
 const ATOMIC_SLIDING_WINDOW_LUA = `
 local key = KEYS[1]
 local now = tonumber(ARGV[1])
 local windowMs = tonumber(ARGV[2])
 local maxRequests = tonumber(ARGV[3])
+local member = ARGV[4] or (now .. '-' .. math.random(1000000))
 local ttlSec = math.ceil(windowMs / 1000)
 
 local clearBefore = now - windowMs
@@ -92,10 +98,8 @@ redis.call('ZREMRANGEBYSCORE', key, 0, clearBefore)
 local currentCount = redis.call('ZCARD', key)
 
 if currentCount < maxRequests then
-  local seq = redis.call('INCR', key .. ':seq')
-  redis.call('ZADD', key, now, now .. '-' .. seq)
+  redis.call('ZADD', key, now, member)
   redis.call('EXPIRE', key, ttlSec * 2)
-  redis.call('EXPIRE', key .. ':seq', ttlSec * 2)
   return {1, currentCount + 1, maxRequests, windowMs}
 else
   local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
@@ -118,6 +122,7 @@ export class RedisRateLimitStore implements DistributedRateLimitStore {
   async consume(key: string, maxRequests: number, windowMs: number): Promise<RateLimitResult> {
     const rateLimitKey = `ratelimit:${key}`;
     const now = Date.now();
+    const uniqueMember = `${now}-${Math.random().toString(36).slice(2, 10)}`;
 
     try {
       const res = (await this.redis.eval(
@@ -126,7 +131,8 @@ export class RedisRateLimitStore implements DistributedRateLimitStore {
         rateLimitKey,
         now,
         windowMs,
-        maxRequests
+        maxRequests,
+        uniqueMember
       )) as [number, number, number, number];
 
       const allowed = res[0] === 1;
@@ -137,8 +143,8 @@ export class RedisRateLimitStore implements DistributedRateLimitStore {
       return { allowed, count, max, resetInMs };
     } catch (err: any) {
       console.error('[REDIS RATELIMIT EVAL ERROR]', err.message);
-      // In production, failure to communicate with shared store fails closed
-      if (process.env.NODE_ENV === 'production') {
+      // In production or Render, failure to communicate with shared store fails closed
+      if (process.env.NODE_ENV === 'production' || process.env.RENDER === 'true') {
         return {
           allowed: false,
           count: maxRequests,

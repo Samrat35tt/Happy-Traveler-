@@ -129,6 +129,17 @@ async function runTestSuite() {
       `generateCryptographicSecret() produces 256 bits of high-entropy secret (${csprngEntropy.toFixed(2)} bits/char)`
     );
 
+    // Test 7B: Verify CSPRNG non-determinism (100 distinct secrets, zero collisions)
+    const generatedSecrets = new Set<string>();
+    for (let i = 0; i < 100; i++) {
+      generatedSecrets.add(generateCryptographicSecret());
+    }
+    assert(
+      generatedSecrets.size === 100,
+      'APP-02-07B',
+      'CSPRNG produces cryptographically non-deterministic output (100 unique 256-bit secrets across 100 calls)'
+    );
+
     process.env.GUEST_TOKEN_SECRET = csprngSecret;
     const configValid = validateGuestTokenConfig();
     assert(configValid.valid, 'APP-02-08', 'CSPRNG-generated 256-bit secret validates successfully');
