@@ -27,7 +27,7 @@ export function evaluateOperationReadiness(
   operation: TravelOperation,
   options?: ReadinessOptions
 ): OperationReadinessResult {
-  const activeReqs = Object.values(state.active_requirements);
+  const activeReqs = Object.values(state?.active_requirements || {});
   const conflictedReqs = activeReqs.filter((r) => r.status === 'CONFLICTED');
 
   // If ANY requirement in the active set is conflicted, readiness is CONFLICTED

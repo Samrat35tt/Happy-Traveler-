@@ -37,6 +37,7 @@ import {
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { processCanonicalConversationTurn } from './canonical-state/canonical-state-engine';
 import { createEmptyCanonicalState } from './canonical-state/lifecycle-engine';
+import { applyGenericTombstoneSuppression } from './canonical-state/tombstone-enforcer';
 
 function getSupabaseClient() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://placeholder-project.supabase.co";
@@ -379,7 +380,10 @@ export async function runHappyTravelerEngine(
   const history = conversationHistory || familyContext?.conversationHistory || [];
 
   // Phase 2: Canonical Conversation State & Requirement Lifecycle Engine
-  const currentCanonicalState = familyContext?.canonicalState || createEmptyCanonicalState(familyContext?.sessionId);
+  const rawCanonical = familyContext?.canonicalState;
+  const currentCanonicalState = (rawCanonical && rawCanonical.active_requirements)
+    ? rawCanonical
+    : createEmptyCanonicalState(familyContext?.sessionId);
   const turnResult = processCanonicalConversationTurn(currentCanonicalState, {
     userMessage,
     sourceMessageId: null,
@@ -505,52 +509,8 @@ export async function runHappyTravelerEngine(
   // Reconcile with Phase 2 canonical state (authoritative requirements)
   const canonicalIntent = turnResult.parsedIntent;
 
-  const isFieldTombstoned = (f: string) => {
-    const hasTombstone = Object.values(activeCanonicalState.removed_requirements || {}).some(
-      (r: any) => r.field === f && r.status === 'REMOVED'
-    );
-    const isReadded = Object.values(activeCanonicalState.active_requirements || {}).some(
-      (r: any) => r.field === f && (r.status === 'ACTIVE' || r.status === 'DETECTED')
-    );
-    return hasTombstone && !isReadded;
-  };
-
-  // 1. Authoritative Suppression of Tombstoned/Removed Requirements
-  if (isFieldTombstoned('kitchen')) {
-    parsedIntent.requiresKitchen = false;
-    parsedIntent.requiresFullKitchen = false;
-    parsedIntent.requiresKitchenette = false;
-    parsedIntent.requiresKitchenetteOrFull = false;
-    parsedIntent.keyAmenities = parsedIntent.keyAmenities.filter(a => !/kitchen/i.test(a));
-  }
-  if (isFieldTombstoned('laundry')) {
-    parsedIntent.requiresLaundry = false;
-    parsedIntent.requiresInSuiteLaundry = false;
-    parsedIntent.requiresInSuiteWasherDryer = false;
-    parsedIntent.requiresSharedGuestLaundry = false;
-    parsedIntent.requiresLaundryService = false;
-    parsedIntent.keyAmenities = parsedIntent.keyAmenities.filter(a => !/laundry|washer|dryer/i.test(a));
-  }
-  if (isFieldTombstoned('pool')) {
-    parsedIntent.requiresPool = false;
-    parsedIntent.keyAmenities = parsedIntent.keyAmenities.filter(a => !/pool/i.test(a));
-  }
-  if (isFieldTombstoned('connecting_rooms')) {
-    parsedIntent.requiresConnectingRooms = false;
-    parsedIntent.requiresGuaranteedConnectingRooms = false;
-  }
-  if (isFieldTombstoned('infant_care')) {
-    parsedIntent.requiresInfantCare = false;
-    parsedIntent.requiresCrib = false;
-    parsedIntent.requiresBabysitting = false;
-  }
-  if (isFieldTombstoned('destination')) {
-    parsedIntent.destination = null;
-  }
-  if (isFieldTombstoned('budget')) {
-    parsedIntent.maxBudgetPerNight = null;
-    parsedIntent.hasMandatoryBudget = false;
-  }
+  // 1. Authoritative Generic Suppression of Tombstoned/Removed Requirements
+  applyGenericTombstoneSuppression(parsedIntent, activeCanonicalState);
 
   // 2. Authoritative Assertion of Active Canonical Requirements
   if (canonicalIntent.destination) {

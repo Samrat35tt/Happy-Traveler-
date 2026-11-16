@@ -49,7 +49,7 @@ export function mapCanonicalStateToParsedIntent(
   state: CanonicalConversationState,
   summaryOfIntent: string = ''
 ): ParsedTripIntent {
-  const active = Object.values(state.active_requirements).filter(
+  const active = Object.values(state?.active_requirements || {}).filter(
     (r) => r.status === 'ACTIVE' || r.status === 'DETECTED'
   );
 
@@ -110,10 +110,15 @@ export function processCanonicalConversationTurn(
   currentState: CanonicalConversationState,
   input: ProcessTurnInput
 ): ProcessTurnResult {
-  const sessionId = currentState.session_id || 'default_session';
+  const sessionId = currentState?.session_id || 'default_session';
   let state: CanonicalConversationState = {
-    ...currentState,
-    turn_count: currentState.turn_count + 1,
+    ...createEmptyCanonicalState(sessionId),
+    ...(currentState || {}),
+    active_requirements: currentState?.active_requirements || {},
+    removed_requirements: currentState?.removed_requirements || {},
+    lifecycle_events: currentState?.lifecycle_events || [],
+    clarifications: currentState?.clarifications || {},
+    turn_count: (currentState?.turn_count ?? 0) + 1,
   };
 
   // 1. Classify Context Change
@@ -181,9 +186,30 @@ export function processCanonicalConversationTurn(
   );
 
   // 5. Evaluate Readiness for Target Operation
-  const readiness = evaluateOperationReadiness(state, targetOp, {
+  let readiness = evaluateOperationReadiness(state, targetOp, {
     comparisonTargets: input.comparisonTargets,
   });
+
+  // If geographic ambiguity was detected (e.g., Orlando + beachfront), pause search and ask focused clarification
+  if (classification.isGeographicallyAmbiguous && readiness.status === 'READY') {
+    readiness = {
+      operation: targetOp,
+      status: 'NEEDS_CLARIFICATION',
+      missing_mandatory_fields: [],
+      missing_recommended_fields: [],
+      conflicted_fields: [],
+      clarification_needed: {
+        field: 'destination',
+        suggested_question:
+          classification.suggestedClarificationQuestion ||
+          'Orlando is an inland city without ocean beaches. Did you mean a waterfront accommodation in Orlando, or are you looking for a genuine beach destination on the coast?',
+        reason:
+          classification.geographicAmbiguityReason ||
+          'Geographic ambiguity between inland destination and beach requirement',
+      },
+      can_proceed: false,
+    };
+  }
 
   // 6. Manage Clarifications if needed
   let clarificationPrompt: string | undefined;

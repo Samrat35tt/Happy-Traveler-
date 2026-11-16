@@ -5,6 +5,7 @@ import {
   StructuredTravelRequirementOutput,
   RequirementMetadataItem,
 } from './types';
+import { applyGenericTombstoneSuppression, isFieldTombstoned } from './canonical-state/tombstone-enforcer';
 
 /**
  * Enterprise Conversational Context Manager & Memory Engine
@@ -178,17 +179,7 @@ export function mergeConversationalContext(
     : (typeof userMessageOrHistory === 'string' ? userMessageOrHistory : '');
 
   const isTombstoned = (field: string): boolean => {
-    if (!canonicalState?.removed_requirements) return false;
-    const hasTombstone = Object.values(canonicalState.removed_requirements).some(
-      (r: any) => r.field === field && r.status === 'REMOVED'
-    );
-    const isReadded = Boolean(
-      canonicalState.active_requirements &&
-      Object.values(canonicalState.active_requirements).some(
-        (r: any) => r.field === field && (r.status === 'ACTIVE' || r.status === 'DETECTED')
-      )
-    );
-    return hasTombstone && !isReadded;
+    return isFieldTombstoned(field, canonicalState);
   };
 
   const baseIntent: ParsedTripIntent = {
@@ -565,59 +556,7 @@ export function mergeConversationalContext(
     else if (merged.requiresLaundry && (merged.mandatoryRequirements || []).includes('laundry')) mandatories.add('laundry');
   }
 
-  // Canonical tombstone suppression: If field was tombstoned, prevent historical resurrection
-  if (isTombstoned('kitchen')) {
-    merged.requiresKitchen = false;
-    merged.requiresKitchenette = false;
-    merged.requiresFullKitchen = false;
-    merged.requiresFullKitchenOnly = false;
-    merged.requiresKitchenetteOrFull = false;
-    merged.keyAmenities = merged.keyAmenities.filter(a => !/kitchen/i.test(a));
-    mandatories.delete('kitchen');
-    mandatories.delete('full_kitchen');
-    mandatories.delete('kitchenette');
-  }
-  if (isTombstoned('laundry')) {
-    merged.requiresLaundry = false;
-    merged.requiresInSuiteLaundry = false;
-    merged.requiresInSuiteWasherDryer = false;
-    merged.requiresSharedGuestLaundry = false;
-    merged.requiresLaundryService = false;
-    merged.keyAmenities = merged.keyAmenities.filter(a => !/laundry|washer|dryer/i.test(a));
-    mandatories.delete('laundry');
-    mandatories.delete('in_suite_laundry');
-    mandatories.delete('shared_laundry');
-  }
-  if (isTombstoned('pool')) {
-    merged.requiresPool = false;
-    merged.keyAmenities = merged.keyAmenities.filter(a => !/pool/i.test(a));
-    mandatories.delete('pool');
-  }
-  if (isTombstoned('connecting_rooms')) {
-    merged.requiresConnectingRooms = false;
-    merged.requiresGuaranteedConnectingRooms = false;
-    mandatories.delete('connecting_rooms');
-    mandatories.delete('guaranteed_connecting_rooms');
-  }
-  if (isTombstoned('infant_care')) {
-    merged.requiresInfantCare = false;
-    merged.requiresCrib = false;
-    merged.requiresBabysitting = false;
-    mandatories.delete('infant_care');
-    mandatories.delete('crib');
-    mandatories.delete('babysitting');
-    mandatories.delete('infant_care_or_babysitting');
-  }
-  if (isTombstoned('budget')) {
-    merged.maxBudgetPerNight = null;
-    merged.hasMandatoryBudget = false;
-    mandatories.delete('budget');
-  }
-  if (isTombstoned('destination')) {
-    merged.destination = null;
-  }
-
+  // Canonical generic tombstone suppression: If field was tombstoned, prevent historical resurrection
   merged.mandatoryRequirements = Array.from(mandatories);
-
-  return merged;
+  return applyGenericTombstoneSuppression(merged, canonicalState);
 }

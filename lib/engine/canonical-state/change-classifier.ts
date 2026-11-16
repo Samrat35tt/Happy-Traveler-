@@ -33,6 +33,9 @@ export interface ClassificationResult {
   signals: ClassifiedSignal[];
   isVagueOrUnspecified: boolean;
   rawIntentSummary: string;
+  isGeographicallyAmbiguous?: boolean;
+  geographicAmbiguityReason?: string;
+  suggestedClarificationQuestion?: string;
 }
 
 const KNOWN_DESTINATIONS: Record<string, string> = {
@@ -157,10 +160,37 @@ export function classifyContextChange(
 
   // ─── 2. DESTINATION DETECTION, CORRECTION & RE-ADDITION ───────────────────────
   let detectedDestination: string | null = null;
-  for (const [key, dest] of Object.entries(KNOWN_DESTINATIONS)) {
-    if (lower.includes(key)) {
-      detectedDestination = dest;
-      break;
+
+  // Check explicit destination correction phrase first (e.g. "change destination to Miami instead of Orlando", "to Miami, FL instead of Orlando")
+  const correctionMatch = lower.match(/(?:change\s+(?:the\s+)?destination\s+to|let'?s\s+go\s+to|going\s+to|head\s+to|to)\s+([a-z\s,]+?)(?:\s+instead\s+of|\s+not\s+[a-z\s]+|\.|$)/i);
+  if (correctionMatch && correctionMatch[1]) {
+    const cand = correctionMatch[1].trim().toLowerCase();
+    for (const [key, dest] of Object.entries(KNOWN_DESTINATIONS)) {
+      if (cand.includes(key)) {
+        detectedDestination = dest;
+        break;
+      }
+    }
+  }
+
+  // Fallback: check other destination mentions, ignoring anything after "instead of" or "not"
+  if (!detectedDestination) {
+    const cleanLower = lower.replace(/\b(?:instead\s+of|rather\s+than|not)\s+[a-z\s,]+/i, '');
+    for (const [key, dest] of Object.entries(KNOWN_DESTINATIONS)) {
+      if (cleanLower.includes(key)) {
+        detectedDestination = dest;
+        break;
+      }
+    }
+  }
+
+  // Final fallback to raw mention if still not found
+  if (!detectedDestination) {
+    for (const [key, dest] of Object.entries(KNOWN_DESTINATIONS)) {
+      if (lower.includes(key)) {
+        detectedDestination = dest;
+        break;
+      }
     }
   }
 
@@ -475,11 +505,11 @@ export function classifyContextChange(
 
   // ─── 5. CONFLICT RESOLUTION DETECTION ────────────────────────────────────────
   // If an active requirement is in CONFLICTED status and the customer provides an explicit resolution
-  const conflictedParty = Object.values(state.active_requirements).find(
+  const conflictedParty = Object.values(state?.active_requirements || {}).find(
     (r) => r.field === 'party_composition' && r.status === 'CONFLICTED'
   );
   if (conflictedParty) {
-    if (/\b(?:just\s+(?:the\s+)?two\s+adults|no\s+children|adults\s+only|child-free|two\s+adults\s+only)\b/i.test(lower)) {
+    if (/\b(?:just\s+(?:the\s+)?two\s+adults|no\s+children|adults\s+only|child-free|two\s+adults\s+only|strictly\s+for\s+(?:the\s+)?(?:two\s+)?adults|grandparents)\b/i.test(lower)) {
       signals.push({
         changeType: 'CORRECTION',
         field: 'party_composition',
@@ -515,8 +545,18 @@ export function classifyContextChange(
   const isNegatedAdultsOnly = /\b(?:not|never|no\s+longer)\s+(?:an?\s+)?(?:adults?[\s-]*only|child-free)\b/i.test(lower);
   const hasAdultsOnlyClaim = !isNegatedAdultsOnly &&
     /\b(?:adults?[\s-]*only|child-free|strictly\s*(?:with\s*)?no\s*(?:kids|children)|no\s*(?:kids|children)\s*allowed)\b/i.test(lower);
-  const hasChildrenClaim = /\b(?:with\s+(?:our\s+)?[0-9a-z]+\s*(?:kids?|children|toddlers?)|bringing\s+(?:our\s+)?[0-9a-z]+\s*(?:kids?|children|toddlers?)|kids?\s+ages?\s+[0-9]+)\b/i.test(lower) ||
-    signals.some((s) => s.field === 'children_count' && (typeof s.value === 'number' ? s.value > 0 : true));
+
+  const activeChildrenReq = getActiveRequirementForField(state, 'children_count');
+  const activeKidsAgesReq = getActiveRequirementForField(state, 'kids_ages');
+  const hasChildrenInCanonicalState = Boolean(
+    (activeChildrenReq && typeof activeChildrenReq.value === 'number' && activeChildrenReq.value > 0) ||
+    (activeKidsAgesReq && Array.isArray(activeKidsAgesReq.value) && activeKidsAgesReq.value.length > 0)
+  );
+
+  const hasChildrenClaim =
+    /\b(?:with\s+(?:our\s+)?[0-9a-z]+\s*(?:kids?|children|toddlers?)|bringing\s+(?:our\s+)?[0-9a-z]+\s*(?:kids?|children|toddlers?)|kids?\s+ages?\s+[0-9]+)\b/i.test(lower) ||
+    signals.some((s) => s.field === 'children_count' && (typeof s.value === 'number' ? s.value > 0 : true)) ||
+    hasChildrenInCanonicalState;
 
   // Only emit contradiction if not already resolved in this turn
   const partyResolvedInTurn = signals.some((s) => s.field === 'party_composition' && (s.isConfirmation || s.isCorrection));
@@ -559,29 +599,15 @@ export function classifyContextChange(
     }
   }
 
-  // C. Budget vs Luxury Tier Contradiction: e.g. <$50/night for 5-star Ritz/Four Seasons
-  const hasUltraLowBudget = /\b(?:under|max(?:imum)?|less\s+than|\$)\s*\$?(?:3[0-9]|4[0-9]|50)\s*(?:\/|\s*per\s*)?night\b/i.test(lower);
-  const hasUltraLuxuryTier = /\b(?:5-star|five\s*star|four\s*seasons|ritz-?carlton|presidential\s*suite)\b/i.test(lower);
-  if (hasUltraLowBudget && hasUltraLuxuryTier) {
-    signals.push({
-      changeType: 'CONTRADICTION',
-      field: 'budget',
-      value: 'CONFLICTED_BUDGET_LUXURY_TIER',
-      priority: 'MUST_HAVE',
-      provenance: 'EXPLICIT',
-      confidence: 1.0,
-      reason: 'Incompatible requirements: Non-negotiable $50/night budget cannot satisfy a 5-star luxury resort specification.',
-      isCorrection: false,
-      isRemoval: false,
-      isConfirmation: false,
-      isReaddition: false,
-    });
-  }
+  // ─── 7. BEACHFRONT AMENITY & GEOGRAPHIC AMBIGUITY DETECTION ─────────────────
+  // E.g. "beachfront in Orlando": Orlando is an inland city without ocean beaches.
+  // We preserve the customer's exact requirement (beachfront: true) with EXPLICIT provenance,
+  // do NOT invent substitute requirements or change destinations, and flag geographic ambiguity
+  // so the system can ask whether they mean a waterfront/lagoon accommodation or coastal beach.
+  let isGeographicallyAmbiguous = false;
+  let geographicAmbiguityReason: string | undefined;
+  let suggestedClarificationQuestion: string | undefined;
 
-  // ─── 7. BEACHFRONT AMENITY & AMBIGUOUS REQUIREMENTS ──────────────────────────
-  // E.g. "beachfront in Orlando": Orlando is inland, but offers resort beach lagoons
-  // (Disney Beach Club, Evermore lagoon) or nearby coastal day trips (Cocoa Beach).
-  // This is an AMBIGUOUS requirement, NOT a hard contradiction.
   if (/\b(?:beachfront|on\s+the\s+beach|oceanfront|beach\s*resort|coastal)\b/i.test(lower)) {
     const destSignal = signals.find((s) => s.field === 'destination')?.value || getActiveRequirementForField(state, 'destination')?.value;
     const isOrlando = destSignal && typeof destSignal === 'string' && destSignal.toLowerCase().includes('orlando');
@@ -589,23 +615,32 @@ export function classifyContextChange(
     signals.push({
       changeType: 'ADDITION',
       field: 'beachfront',
-      value: isOrlando ? 'Orlando Beach Lagoon / Coastal Option' : true,
+      value: true,
       priority: 'PREFERRED',
       provenance: 'EXPLICIT',
-      confidence: 0.9,
+      confidence: 1.0,
       reason: isOrlando
-        ? 'Ambiguous preference: Customer requested beach amenities in Orlando (e.g. lakefront beach lagoon like Disney Beach Club or Evermore, or Florida coastal split stay). Preserved without artificial conflict.'
+        ? 'Customer requested beachfront accommodation for an inland destination (Orlando).'
         : 'Customer requested beachfront / oceanfront property preference.',
       isCorrection: false,
       isRemoval: false,
       isConfirmation: false,
       isReaddition: false,
     });
+
+    if (isOrlando) {
+      isGeographicallyAmbiguous = true;
+      geographicAmbiguityReason = 'Orlando is an inland destination without an ocean coastline.';
+      suggestedClarificationQuestion = 'Orlando is an inland city without ocean beaches. Did you mean a waterfront accommodation in Orlando (such as a lakeside resort or pool lagoon), or are you looking for a genuine beach destination on the coast?';
+    }
   }
 
   return {
     signals,
     isVagueOrUnspecified: signals.length === 0,
     rawIntentSummary: text,
+    isGeographicallyAmbiguous,
+    geographicAmbiguityReason,
+    suggestedClarificationQuestion,
   };
 }

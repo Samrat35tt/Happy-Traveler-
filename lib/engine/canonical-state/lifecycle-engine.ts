@@ -51,7 +51,7 @@ export function getActiveRequirementForField(
   state: CanonicalConversationState,
   field: RequirementField
 ): TravelRequirement | undefined {
-  return Object.values(state.active_requirements).find(
+  return Object.values(state?.active_requirements || {}).find(
     (req) => req.field === field && (req.status === 'ACTIVE' || req.status === 'DETECTED' || req.status === 'PENDING_CONFIRMATION' || req.status === 'CONFLICTED')
   );
 }
@@ -63,7 +63,10 @@ export function getRemovedRequirementForField(
   state: CanonicalConversationState,
   field: RequirementField
 ): TravelRequirement | undefined {
-  return Object.values(state.removed_requirements).find(
+  const removedValues = state?.removed_requirements
+    ? (Array.isArray(state.removed_requirements) ? state.removed_requirements : Object.values(state.removed_requirements))
+    : [];
+  return removedValues.find(
     (req) => req.field === field && req.status === 'REMOVED'
   );
 }
@@ -85,10 +88,10 @@ export function applyRequirementTransition(
   const existingRemoved = getRemovedRequirementForField(state, input.field);
 
   // Deep clone state to ensure pure immutability during turn processing
-  const nextActive = { ...state.active_requirements };
-  const nextRemoved = { ...state.removed_requirements };
-  const nextEvents = [...state.lifecycle_events];
-  const nextClarifications = { ...state.clarifications };
+  const nextActive = { ...(state?.active_requirements || {}) };
+  const nextRemoved = { ...(state?.removed_requirements || {}) };
+  const nextEvents = [...(state?.lifecycle_events || [])];
+  const nextClarifications = { ...(state?.clarifications || {}) };
 
   let eventType: RequirementTransitionEvent;
   let newStatus: RequirementStatus;
