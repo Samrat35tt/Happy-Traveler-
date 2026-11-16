@@ -1,28 +1,56 @@
 /**
- * Automated IP Blacklist & Threat Jail System
+ * Automated IP Blacklist & Threat Jail System (APP-01)
  * Automatically bans abusive IPs that exceed rate limits repeatedly,
  * or attempt SQL injection / Prompt Injection attacks.
+ *
+ * Supports both process-local memory store and pluggable shared multi-instance stores.
  */
 
-interface BlacklistRecord {
+export interface BlacklistRecord {
   bannedUntil: number;
   reason: string;
   violationCount: number;
 }
 
+export interface SharedBlacklistStore {
+  isBlacklisted(ip: string): Promise<{ blacklisted: boolean; reason?: string; remainingMinutes?: number }> | { blacklisted: boolean; reason?: string; remainingMinutes?: number };
+  blacklist(ip: string, reason: string, durationMinutes: number): Promise<{ bannedUntil: Date; reason: string }> | { bannedUntil: Date; reason: string };
+  unban(ip: string): Promise<boolean> | boolean;
+}
+
 // In-memory threat jail store
 const blacklistedIps = new Map<string, BlacklistRecord>();
+let activeSharedBlacklistStore: SharedBlacklistStore | null = null;
 
 // Pre-seeded list of known malicious test IPs/ranges if needed
 const PERMANENT_BLACKLIST = new Set<string>([
   // Can be populated from env or database
 ]);
 
+export function setSharedBlacklistStore(store: SharedBlacklistStore | null): void {
+  activeSharedBlacklistStore = store;
+}
+
+export function getSharedBlacklistStore(): SharedBlacklistStore | null {
+  return activeSharedBlacklistStore;
+}
+
+export function clearBlacklistMemoryStore(): void {
+  blacklistedIps.clear();
+}
+
 /**
  * Checks whether an IP is currently blacklisted.
  */
 export function isIpBlacklisted(ip: string): { blacklisted: boolean; reason?: string; remainingMinutes?: number } {
   const cleanIp = ip.trim();
+
+  if (activeSharedBlacklistStore) {
+    const res = activeSharedBlacklistStore.isBlacklisted(cleanIp);
+    if (res && !(res as any).then) {
+      return res as { blacklisted: boolean; reason?: string; remainingMinutes?: number };
+    }
+  }
 
   if (PERMANENT_BLACKLIST.has(cleanIp)) {
     return {
@@ -39,7 +67,6 @@ export function isIpBlacklisted(ip: string): { blacklisted: boolean; reason?: st
 
   const now = Date.now();
   if (now > record.bannedUntil) {
-    // Ban expired -> release from jail
     blacklistedIps.delete(cleanIp);
     return { blacklisted: false };
   }
@@ -53,6 +80,19 @@ export function isIpBlacklisted(ip: string): { blacklisted: boolean; reason?: st
 }
 
 /**
+ * Async version for shared multi-instance store checking.
+ */
+export async function isIpBlacklistedShared(ip: string): Promise<{ blacklisted: boolean; reason?: string; remainingMinutes?: number }> {
+  const cleanIp = ip.trim();
+
+  if (activeSharedBlacklistStore) {
+    return await activeSharedBlacklistStore.isBlacklisted(cleanIp);
+  }
+
+  return isIpBlacklisted(cleanIp);
+}
+
+/**
  * Blacklists an IP address for a specified duration (default: 60 minutes).
  */
 export function blacklistIp(
@@ -61,6 +101,14 @@ export function blacklistIp(
   durationMinutes: number = 60
 ): { bannedUntil: Date; reason: string } {
   const cleanIp = ip.trim();
+
+  if (activeSharedBlacklistStore) {
+    const res = activeSharedBlacklistStore.blacklist(cleanIp, reason, durationMinutes);
+    if (res && !(res as any).then) {
+      return res as { bannedUntil: Date; reason: string };
+    }
+  }
+
   const existing = blacklistedIps.get(cleanIp);
   const violationCount = (existing?.violationCount || 0) + 1;
 
@@ -82,9 +130,29 @@ export function blacklistIp(
 }
 
 /**
+ * Async version for shared multi-instance blacklisting.
+ */
+export async function blacklistIpShared(
+  ip: string,
+  reason: string,
+  durationMinutes: number = 60
+): Promise<{ bannedUntil: Date; reason: string }> {
+  const cleanIp = ip.trim();
+
+  if (activeSharedBlacklistStore) {
+    return await activeSharedBlacklistStore.blacklist(cleanIp, reason, durationMinutes);
+  }
+
+  return blacklistIp(cleanIp, reason, durationMinutes);
+}
+
+/**
  * Manually unbans an IP (Admin action)
  */
 export function unbanIp(ip: string): boolean {
+  if (activeSharedBlacklistStore) {
+    activeSharedBlacklistStore.unban(ip.trim());
+  }
   return blacklistedIps.delete(ip.trim());
 }
 

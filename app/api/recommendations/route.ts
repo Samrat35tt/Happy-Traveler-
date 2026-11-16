@@ -23,6 +23,7 @@ import { cookies } from 'next/headers';
 import { checkUserFamilyAccess } from '@/lib/family/family-service';
 import { buildFamilyContext } from '@/lib/family/context-api';
 import { checkRateLimit } from '@/lib/rate-limiter';
+import { getTrustedClientIp } from '@/lib/security/trusted-ip';
 import { buildTravelerUnderstanding, buildPersonalizationContext } from '@/lib/intelligence';
 
 /**
@@ -70,9 +71,8 @@ function getSupabaseClientForRequest(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    // 1. Rate Limiting Check
-    const forwardedFor = req.headers.get('x-forwarded-for');
-    const clientIp = forwardedFor ? forwardedFor.split(',')[0].trim() : '127.0.0.1';
+    // 1. Rate Limiting Check using trusted proxy boundary
+    const clientIp = getTrustedClientIp(req.headers);
     const authHeader = req.headers.get('authorization') || '';
     const rateLimitIdentifier = authHeader.length > 20 ? authHeader.slice(-20) : clientIp;
 

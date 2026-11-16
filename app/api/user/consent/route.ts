@@ -3,6 +3,7 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedUser } from '@/lib/auth/server-auth';
 import { recordUserConsent } from '@/lib/family/family-service';
+import { getTrustedClientIp } from '@/lib/security/trusted-ip';
 
 /**
  * POST /api/user/consent
@@ -46,10 +47,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const ipAddress =
-      req.headers.get('x-forwarded-for')?.split(',')[0].trim() ||
-      req.headers.get('x-real-ip') ||
-      undefined;
+    const ipAddress = getTrustedClientIp(req.headers);
 
     const consentRecord = await recordUserConsent(
       user.id,

@@ -42,6 +42,10 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+
+// Initialize dedicated high-entropy test secret for test suite execution
+process.env.GUEST_TOKEN_SECRET = process.env.GUEST_TOKEN_SECRET || 'test_suite_guest_token_secret_min_32_chars_long!';
+
 import { generateCanonicalRequestHash } from '../lib/engine/chat-canonical-hash';
 import { generateGuestToken, verifyGuestToken } from '../lib/auth/guest-token';
 import { runHappyTravelerEngine } from '../lib/engine/decision-engine';

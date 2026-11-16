@@ -420,6 +420,8 @@ DECLARE
   v_idem RECORD;
   v_existing_user_msg RECORD;
   v_existing_asst_msg RECORD;
+  v_user_msg_found BOOLEAN := FALSE;
+  v_asst_msg_found BOOLEAN := FALSE;
   v_now TIMESTAMPTZ;
   v_user_msg_id UUID;
   v_asst_msg_id UUID;
@@ -526,9 +528,22 @@ BEGIN
   END IF;
 
   -- 4. Pre-Write Validation: Validate All Existing Message Conflicts BEFORE Any Write
+  -- Canonical lock acquisition order: Enforce deterministic UUID ordering (MIN first, MAX second)
+  -- to prevent AB-BA deadlock cycles (40P01) when concurrent transactions process crossed client-supplied message IDs
+  IF v_user_msg_id < v_asst_msg_id THEN
+    SELECT * INTO v_existing_user_msg FROM public.chat_messages WHERE id = v_user_msg_id FOR UPDATE;
+    v_user_msg_found := FOUND;
+    SELECT * INTO v_existing_asst_msg FROM public.chat_messages WHERE id = v_asst_msg_id FOR UPDATE;
+    v_asst_msg_found := FOUND;
+  ELSE
+    SELECT * INTO v_existing_asst_msg FROM public.chat_messages WHERE id = v_asst_msg_id FOR UPDATE;
+    v_asst_msg_found := FOUND;
+    SELECT * INTO v_existing_user_msg FROM public.chat_messages WHERE id = v_user_msg_id FOR UPDATE;
+    v_user_msg_found := FOUND;
+  END IF;
+
   -- Validate user message if it already exists
-  SELECT * INTO v_existing_user_msg FROM public.chat_messages WHERE id = v_user_msg_id FOR UPDATE;
-  IF FOUND THEN
+  IF v_user_msg_found THEN
     IF v_existing_user_msg.session_id IS DISTINCT FROM p_session_id THEN
       RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_ID_CONFLICT: User message ID already exists in a different session');
     END IF;
@@ -545,8 +560,7 @@ BEGIN
   END IF;
 
   -- Validate assistant message if it already exists BEFORE Any Write
-  SELECT * INTO v_existing_asst_msg FROM public.chat_messages WHERE id = v_asst_msg_id FOR UPDATE;
-  IF FOUND THEN
+  IF v_asst_msg_found THEN
     IF v_existing_asst_msg.session_id IS DISTINCT FROM p_session_id THEN
       RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_ID_CONFLICT: Assistant message ID already exists in a different session');
     END IF;
@@ -563,38 +577,80 @@ BEGIN
   END IF;
 
   -- 5. Atomic Message Writes: Both messages validated with zero conflicts
+  -- Insert in canonical order (matching lock acquisition order) to avoid any lock conversion inversion
   -- DEF-10: Populate BOTH role and sender with identical values to preserve full compatibility with all history readers
-  IF v_existing_user_msg.id IS NULL THEN
-    INSERT INTO public.chat_messages (
-      id, session_id, user_id, guest_id, role, sender, content, hotels_payload, created_at
-    ) VALUES (
-      v_user_msg_id,
-      p_session_id,
-      p_user_id,
-      p_guest_id,
-      'user',
-      'user',
-      v_user_content,
-      COALESCE(p_user_message->'hotels_payload', '{}'::jsonb),
-      COALESCE((p_user_message->>'created_at')::TIMESTAMPTZ, v_now)
-    );
-  END IF;
+  -- Wrap write operations in subtransaction exception block to trap concurrent duplicate key collisions
+  -- and return clean MESSAGE_ID_CONFLICT error with 0 partial writes.
+  BEGIN
+    IF v_user_msg_id < v_asst_msg_id THEN
+      IF NOT v_user_msg_found THEN
+        INSERT INTO public.chat_messages (
+          id, session_id, user_id, guest_id, role, sender, content, hotels_payload, created_at
+        ) VALUES (
+          v_user_msg_id,
+          p_session_id,
+          p_user_id,
+          p_guest_id,
+          'user',
+          'user',
+          v_user_content,
+          COALESCE(p_user_message->'hotels_payload', '{}'::jsonb),
+          COALESCE((p_user_message->>'created_at')::TIMESTAMPTZ, v_now)
+        );
+      END IF;
 
-  IF v_existing_asst_msg.id IS NULL THEN
-    INSERT INTO public.chat_messages (
-      id, session_id, user_id, guest_id, role, sender, content, hotels_payload, created_at
-    ) VALUES (
-      v_asst_msg_id,
-      p_session_id,
-      p_user_id,
-      p_guest_id,
-      'assistant',
-      'assistant',
-      v_asst_content,
-      COALESCE(p_assistant_message->'hotels_payload', '{}'::jsonb),
-      COALESCE((p_assistant_message->>'created_at')::TIMESTAMPTZ, v_now)
-    );
-  END IF;
+      IF NOT v_asst_msg_found THEN
+        INSERT INTO public.chat_messages (
+          id, session_id, user_id, guest_id, role, sender, content, hotels_payload, created_at
+        ) VALUES (
+          v_asst_msg_id,
+          p_session_id,
+          p_user_id,
+          p_guest_id,
+          'assistant',
+          'assistant',
+          v_asst_content,
+          COALESCE(p_assistant_message->'hotels_payload', '{}'::jsonb),
+          COALESCE((p_assistant_message->>'created_at')::TIMESTAMPTZ, v_now)
+        );
+      END IF;
+    ELSE
+      IF NOT v_asst_msg_found THEN
+        INSERT INTO public.chat_messages (
+          id, session_id, user_id, guest_id, role, sender, content, hotels_payload, created_at
+        ) VALUES (
+          v_asst_msg_id,
+          p_session_id,
+          p_user_id,
+          p_guest_id,
+          'assistant',
+          'assistant',
+          v_asst_content,
+          COALESCE(p_assistant_message->'hotels_payload', '{}'::jsonb),
+          COALESCE((p_assistant_message->>'created_at')::TIMESTAMPTZ, v_now)
+        );
+      END IF;
+
+      IF NOT v_user_msg_found THEN
+        INSERT INTO public.chat_messages (
+          id, session_id, user_id, guest_id, role, sender, content, hotels_payload, created_at
+        ) VALUES (
+          v_user_msg_id,
+          p_session_id,
+          p_user_id,
+          p_guest_id,
+          'user',
+          'user',
+          v_user_content,
+          COALESCE(p_user_message->'hotels_payload', '{}'::jsonb),
+          COALESCE((p_user_message->>'created_at')::TIMESTAMPTZ, v_now)
+        );
+      END IF;
+    END IF;
+  EXCEPTION
+    WHEN unique_violation THEN
+      RETURN jsonb_build_object('status', 'ERROR', 'error', 'MESSAGE_ID_CONFLICT: Duplicate message ID inserted concurrently by another transaction');
+  END;
 
   -- 6. Update session title and updated_at
   IF p_session_title IS NOT NULL AND (v_session.title = 'Family Trip Discussion' OR v_session.title = 'New Conversation' OR v_session.title IS NULL) THEN

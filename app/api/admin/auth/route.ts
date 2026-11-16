@@ -2,12 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { checkAuthAttemptAllowed, recordAuthFailure, recordAuthSuccess } from '@/lib/security/auth-limiter';
 import { isIpBlacklisted, blacklistIp } from '@/lib/security/ip-jail';
+import { getTrustedClientIp } from '@/lib/security/trusted-ip';
 
 export async function POST(req: NextRequest) {
   try {
-    // 1. Client IP Resolution
-    const forwardedFor = req.headers.get('x-forwarded-for');
-    const clientIp = forwardedFor ? forwardedFor.split(',')[0].trim() : '127.0.0.1';
+    // 1. Client IP Resolution using trusted proxy boundary
+    const clientIp = getTrustedClientIp(req.headers);
 
     // 2. Check if IP is permanently or temporarily blacklisted
     const jailCheck = isIpBlacklisted(clientIp);

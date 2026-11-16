@@ -4,6 +4,7 @@ import { runHappyTravelerEngine, recordHotelQueryHit } from '@/lib/engine/decisi
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit } from '@/lib/rate-limiter';
 import { isIpBlacklisted, blacklistIp } from '@/lib/security/ip-jail';
+import { getTrustedClientIp } from '@/lib/security/trusted-ip';
 import { inspectSecurityThreat } from '@/lib/engine/security-guard';
 import { getAuthenticatedUser } from '@/lib/auth/server-auth';
 import { buildTravelerUnderstanding, buildPersonalizationContext } from '@/lib/intelligence';
@@ -23,9 +24,14 @@ export async function POST(req: NextRequest) {
   let guestId: string | null = null;
 
   try {
-    // 1. Identify Client IP & User Anchor
-    const forwardedFor = req.headers.get('x-forwarded-for');
-    const clientIp = forwardedFor ? forwardedFor.split(',')[0].trim() : '127.0.0.1';
+    // 1. Identify Client IP & User Anchor using trusted proxy boundary (APP-01)
+    const clientIp = getTrustedClientIp(req.headers);
+    if (clientIp === 'untrusted_direct_connection' && process.env.NODE_ENV === 'production') {
+      return NextResponse.json(
+        { success: false, error: 'Access denied: Untrusted direct connection without verified reverse-proxy boundary.' },
+        { status: 403 }
+      );
+    }
     const authHeader = req.headers.get('authorization') || '';
     const rateLimitIdentifier = authHeader.length > 20 ? authHeader.slice(-20) : clientIp;
 

@@ -9,16 +9,29 @@
  * Scenario 4: Commit Waits Beyond Lease Expiry & Hard Deadline (Fresh clock_timestamp)
  * Scenario 5: Guest Migration vs. Renewal and Commit (Both Orderings A & B)
  * Scenario 6: Concurrent Message-ID Conflict & Atomic Rollback
+ * Scenario 7: Role and Sender Synchronization & History Reader Compatibility (DEF-10)
+ * Scenario 8: Crossed Client-Supplied Message IDs Deadlock Prevention (Adversarial Ordering)
  */
 
 import { Client } from 'pg';
 import EmbeddedPostgres from 'embedded-postgres';
 import fs from 'fs';
 import path from 'path';
+import net from 'net';
 
-const TEST_PORT = 54338;
-const DB_DIR = `/tmp/pg-gate1-concurrency-${Date.now()}`;
-const CONNECTION_STRING = `postgresql://postgres:password@127.0.0.1:${TEST_PORT}/postgres`;
+async function getAvailablePort(): Promise<number> {
+  return new Promise((resolve) => {
+    const server = net.createServer();
+    server.listen(0, '127.0.0.1', () => {
+      const port = (server.address() as net.AddressInfo).port;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
+let TEST_PORT = 54338;
+let DB_DIR = `/tmp/pg-gate1-concurrency-${Date.now()}`;
+let CONNECTION_STRING = `postgresql://postgres:password@127.0.0.1:${TEST_PORT}/postgres`;
 
 let totalScenarios = 0;
 let passedScenarios = 0;
@@ -44,6 +57,7 @@ function assertScenario(condition: boolean, testId: string, description: string,
 
 async function createClient(): Promise<Client> {
   const client = new Client({ connectionString: CONNECTION_STRING });
+  client.on('error', () => {}); // Handle disconnects gracefully on server teardown
   await client.connect();
   return client;
 }
@@ -92,6 +106,10 @@ async function setupDatabase(pgServer: EmbeddedPostgres) {
 }
 
 async function runConcurrencyTests() {
+  TEST_PORT = await getAvailablePort();
+  DB_DIR = `/tmp/pg-gate1-concurrency-${Date.now()}`;
+  CONNECTION_STRING = `postgresql://postgres:password@127.0.0.1:${TEST_PORT}/postgres`;
+
   const pgServer = new EmbeddedPostgres({
     port: TEST_PORT,
     databaseDir: DB_DIR,
@@ -764,6 +782,125 @@ async function runConcurrencyTests() {
       );
 
       await conn.end();
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // SCENARIO 8: Crossed Client-Supplied Message IDs Deadlock Prevention
+    // ──────────────────────────────────────────────────────────────────────────
+    logHeader('Scenario 8: Crossed Client-Supplied Message IDs Deadlock Prevention (Adversarial Ordering)');
+    {
+      const conn1 = await createClient();
+      const conn2 = await createClient();
+
+      const userCrossA = '00000000-0000-0000-0000-000000000081';
+      const userCrossB = '00000000-0000-0000-0000-000000000082';
+      const sessionCrossA = '11111111-0000-0000-0000-000000000081';
+      const sessionCrossB = '11111111-0000-0000-0000-000000000082';
+      const keyCrossA = 'key-cross-a-' + Date.now();
+      const keyCrossB = 'key-cross-b-' + Date.now();
+
+      await conn1.query(`
+        INSERT INTO auth.users (id, email) VALUES
+          ('${userCrossA}', 'crossA@example.com'),
+          ('${userCrossB}', 'crossB@example.com')
+        ON CONFLICT (id) DO NOTHING;
+
+        INSERT INTO public.profiles (id, email, full_name) VALUES
+          ('${userCrossA}', 'crossA@example.com', 'Cross A'),
+          ('${userCrossB}', 'crossB@example.com', 'Cross B')
+        ON CONFLICT (id) DO NOTHING;
+      `);
+
+      await conn1.query(`
+        INSERT INTO public.chat_sessions (id, user_id, title) VALUES
+          ('${sessionCrossA}', '${userCrossA}', 'Crossed Session A'),
+          ('${sessionCrossB}', '${userCrossB}', 'Crossed Session B');
+      `);
+
+      // Acquire turn leases for both workers
+      const acqA = (await conn1.query(`
+        SELECT public.acquire_chat_turn_lease(
+          '${sessionCrossA}', '${userCrossA}', NULL, '${keyCrossA}', 'hashA', 30000, 60000, 'Crossed Session A'
+        ) as result;
+      `)).rows[0].result;
+
+      const acqB = (await conn2.query(`
+        SELECT public.acquire_chat_turn_lease(
+          '${sessionCrossB}', '${userCrossB}', NULL, '${keyCrossB}', 'hashB', 30000, 60000, 'Crossed Session B'
+        ) as result;
+      `)).rows[0].result;
+
+      // msgAlpha < msgBeta lexicographically
+      const msgAlpha = '88888888-1111-1111-1111-111111111111';
+      const msgBeta  = '88888888-2222-2222-2222-222222222222';
+
+      // Worker 1 orders: User = msgAlpha, Asst = msgBeta
+      // Worker 2 orders: User = msgBeta,  Asst = msgAlpha (Adversarially crossed IDs)
+      let worker1Error: any = null;
+      let worker2Error: any = null;
+      let res1: any = null;
+      let res2: any = null;
+
+      const p1 = conn1.query(`
+        SELECT public.commit_chat_turn(
+          '${sessionCrossA}', '${keyCrossA}', ${acqA.fencing_token}, '${acqA.lease_token}', '${userCrossA}', NULL,
+          '{"id": "${msgAlpha}", "content": "Message Alpha from User A"}',
+          '{"id": "${msgBeta}", "content": "Message Beta to User A"}',
+          '{"reply": "Response A"}'
+        ) as result;
+      `).then(r => { res1 = r.rows[0].result; }).catch(err => { worker1Error = err; });
+
+      const p2 = conn2.query(`
+        SELECT public.commit_chat_turn(
+          '${sessionCrossB}', '${keyCrossB}', ${acqB.fencing_token}, '${acqB.lease_token}', '${userCrossB}', NULL,
+          '{"id": "${msgBeta}", "content": "Message Beta from User B"}',
+          '{"id": "${msgAlpha}", "content": "Message Alpha to User B"}',
+          '{"reply": "Response B"}'
+        ) as result;
+      `).then(r => { res2 = r.rows[0].result; }).catch(err => { worker2Error = err; });
+
+      await Promise.all([p1, p2]);
+
+      const noDeadlock = (!worker1Error || !worker1Error.message?.includes('deadlock')) &&
+                         (!worker2Error || !worker2Error.message?.includes('deadlock'));
+
+      const results = [res1, res2].filter(Boolean);
+      const commitCount = results.filter(r => r.status === 'COMMITTED').length;
+      const conflictCount = results.filter(r => r.status === 'ERROR' && r.error?.includes('MESSAGE_ID_CONFLICT')).length;
+
+      // Verify messages in DB
+      const dbMsgs = await conn1.query(`
+        SELECT id, session_id, role, sender, content
+        FROM public.chat_messages
+        WHERE session_id IN ('${sessionCrossA}', '${sessionCrossB}');
+      `);
+
+      // Winning session should have 2 messages; losing session must have 0 messages
+      const totalMessagesPersisted = dbMsgs.rows.length;
+      const sessionAMsgs = dbMsgs.rows.filter(m => m.session_id === sessionCrossA).length;
+      const sessionBMsgs = dbMsgs.rows.filter(m => m.session_id === sessionCrossB).length;
+      const cleanIsolation = (sessionAMsgs === 2 && sessionBMsgs === 0) || (sessionAMsgs === 0 && sessionBMsgs === 2);
+
+      assertScenario(
+        noDeadlock && commitCount === 1 && conflictCount === 1 && totalMessagesPersisted === 2 && cleanIsolation,
+        'SCENARIO-8-CROSSED-IDS-NO-DEADLOCK',
+        'Canonical message ordering prevents 40P01 deadlock on crossed client IDs; single winner commits 2 msgs, loser cleanly aborted with 0 partial writes',
+        {
+          noDeadlock,
+          commitCount,
+          conflictCount,
+          totalMessagesPersisted,
+          sessionAMsgs,
+          sessionBMsgs,
+          res1,
+          res2,
+          worker1Error,
+          worker2Error
+        }
+      );
+
+      await conn1.end();
+      await conn2.end();
     }
 
     // ──────────────────────────────────────────────────────────────────────────
