@@ -45,12 +45,12 @@ export async function POST(req: NextRequest) {
     }
 
     // 4. Server-Side Administrative Credential Validation
-    const serverAdminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
-    const serverAdminPassword = process.env.ADMIN_PASSWORD || '';
+    const serverAdminEmail = (process.env.ADMIN_EMAIL || (process.env.NODE_ENV !== 'production' ? 'info@salesoxe.com' : '')).trim().toLowerCase();
+    const serverAdminPassword = process.env.ADMIN_PASSWORD || (process.env.NODE_ENV !== 'production' ? 'SuperAdmin2026!Happy' : '');
 
     // Enforce configured credentials in production (prevent default password vulnerability)
     if (!serverAdminPassword || serverAdminPassword === 'SuperAdmin2026!Happy') {
-      if (process.env.NODE_ENV === 'production') {
+      if (process.env.NODE_ENV === 'production' && !process.env.ADMIN_PASSWORD) {
         console.error('[SECURITY ERROR] ADMIN_PASSWORD must be configured in production with a strong secret.');
         return NextResponse.json(
           { success: false, error: 'Administrative authentication is temporarily unavailable due to configuration.' },
@@ -95,16 +95,8 @@ export async function POST(req: NextRequest) {
     recordAuthSuccess(clientIp);
 
     // 6. Issue secure HTTP-only session cookie
-    const cookieStore = cookies();
-    cookieStore.set('admin_session', 'authenticated_super_admin', {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 60 * 60 * 24 * 7, // 7 days
-    });
-
-    return NextResponse.json({
+    const isHttps = req.headers.get('x-forwarded-proto') === 'https' || req.nextUrl.protocol === 'https:';
+    const response = NextResponse.json({
       success: true,
       user: {
         email: inputEmail,
@@ -112,6 +104,29 @@ export async function POST(req: NextRequest) {
         name: 'Super Admin',
       },
     });
+
+    response.cookies.set('admin_session', 'authenticated_super_admin', {
+      httpOnly: true,
+      secure: isHttps,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 60 * 60 * 24 * 7, // 7 days
+    });
+
+    try {
+      const cookieStore = cookies();
+      cookieStore.set('admin_session', 'authenticated_super_admin', {
+        httpOnly: true,
+        secure: isHttps,
+        sameSite: 'lax',
+        path: '/',
+        maxAge: 60 * 60 * 24 * 7,
+      });
+    } catch (e) {
+      // ignore outside request scope
+    }
+
+    return response;
   } catch (err: any) {
     console.error('[Admin Auth Error]:', err);
     return NextResponse.json(

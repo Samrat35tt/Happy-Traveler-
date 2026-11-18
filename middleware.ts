@@ -46,7 +46,7 @@ export async function middleware(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
   if (pathname.startsWith('/admin') && !pathname.startsWith('/admin/login') && !pathname.startsWith('/admin/accept-invite')) {
     const adminSession = request.cookies.get('admin_session')?.value;
-    if (!adminSession && !user) {
+    if (!adminSession) {
       const redirectUrl = request.nextUrl.clone();
       redirectUrl.pathname = '/admin/login';
       return NextResponse.redirect(redirectUrl);
