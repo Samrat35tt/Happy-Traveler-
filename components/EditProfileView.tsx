@@ -48,6 +48,7 @@ interface EditProfileViewProps {
     familyMembers?: any[];
     selectedPrefs?: any;
     prefLevels?: any;
+    destinations?: string[];
   }) => void;
 }
 
@@ -174,16 +175,39 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
             setFullName(user.user_metadata.full_name);
           }
 
-          // 1. Restore cached preferences if present
+          // 1. Fetch server-side profile (durable location, destinations, style)
+          fetch("/api/user/profile")
+            .then((r) => r.json())
+            .then((res) => {
+              if (res.success && res.profile) {
+                const p = res.profile;
+                if (p.fullName) setFullName(p.fullName);
+                if (p.location && p.location !== "Not set") setLocation(p.location);
+                if (p.email) setEmail(p.email);
+                if (p.preferredLanguage) setPreferredLanguage(p.preferredLanguage);
+                if (p.travelStyle) {
+                  const style = p.travelStyle.toLowerCase();
+                  if (style.includes("relax")) setSelectedStyle("relaxed");
+                  else if (style.includes("flex")) setSelectedStyle("flexible");
+                  else setSelectedStyle("family");
+                }
+                if (Array.isArray(p.preferredDestinations) && p.preferredDestinations.length > 0) {
+                  setDestinations(p.preferredDestinations);
+                }
+              }
+            })
+            .catch(() => {});
+
+          // 2. Restore cached preferences if present
           const cachedPrefs = readUserScopedCache<any>(CACHE_KEYS.USER_PREFERENCES, user.id);
           if (cachedPrefs) {
             if (cachedPrefs.selectedPrefs) setSelectedPrefs((prev) => ({ ...prev, ...cachedPrefs.selectedPrefs }));
             if (cachedPrefs.prefLevels) setPrefLevels((prev) => ({ ...prev, ...cachedPrefs.prefLevels }));
-            if (Array.isArray(cachedPrefs.destinations)) setDestinations(cachedPrefs.destinations);
+            if (Array.isArray(cachedPrefs.destinations) && cachedPrefs.destinations.length > 0) setDestinations(cachedPrefs.destinations);
             if (cachedPrefs.interests) setInterests((prev) => ({ ...prev, ...cachedPrefs.interests }));
           }
 
-          // 2. Fetch server explicit preferences
+          // 3. Fetch server explicit preferences
           fetch("/api/user/preferences")
             .then((r) => r.json())
             .then((res) => {
@@ -199,13 +223,13 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
             })
             .catch(() => {});
 
-          // 3. Restore cached family members
+          // 4. Restore cached family members
           const cachedMembers = readUserScopedCache<any[]>(CACHE_KEYS.FAMILY_MEMBERS, user.id);
           if (Array.isArray(cachedMembers) && cachedMembers.length > 0) {
             setFamilyMembers(cachedMembers);
           }
 
-          // 4. Fetch persistent family members via backend API
+          // 5. Fetch persistent family members via backend API
           fetch("/api/user/family-members")
             .then((r) => r.json())
             .then((res) => {
