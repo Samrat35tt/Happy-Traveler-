@@ -826,7 +826,14 @@ export async function runHappyTravelerEngine(
   // If destination is missing or search is not authorized: ask clarification!
   if (!classification.isSearchAuthorized || !parsedIntent.destination) {
     let clarificationReply = classification.clarificationPrompt;
-    if (!clarificationReply) {
+    const preferredDestinations = familyContext?.userPreferences?.preferredDestinations || (familyContext as any)?.preferredDestinations;
+    const prefDestStr = Array.isArray(preferredDestinations) && preferredDestinations.length > 0 ? preferredDestinations.join(', ') : null;
+
+    if (prefDestStr && !parsedIntent.destination) {
+      clarificationReply = isBengali
+        ? `আমি আপনার পরিবারের জন্য উপযুক্ত হোটেল খুঁজতে সাহায্য করতে পেরে আনন্দিত হব! আপনার সংরক্ষিত পছন্দের গন্তব্য (${prefDestStr})-এ কি হোটেল দেখতে চান, নাকি অন্য কোথাও ভ্রমণের পরিকল্পনা করছেন?`
+        : `I'd be happy to help you find family-friendly hotels! Would you like to explore hotels in your saved preferred destination (${prefDestStr}), or are you planning a trip somewhere else?`;
+    } else if (!clarificationReply) {
       if (familyContext?.homeLocation && familyContext.homeLocation !== 'Not set' && familyContext.homeLocation !== 'Global') {
         clarificationReply = isBengali
           ? `আমি আপনার পরিবারের জন্য উপযুক্ত হোটেল খুঁজতে সাহায্য করতে পেরে আনন্দিত হব! আপনি কি ${familyContext.homeLocation}-এর আশেপাশে বা কাছে খুঁজছেন, নাকি অরল্যান্ডো বা মায়ামির মতো কোনো নির্দিষ্ট গন্তব্যে ভ্রমণের পরিকল্পনা করছেন?`
@@ -842,7 +849,9 @@ export async function runHappyTravelerEngine(
       ? ['অরল্যান্ডো ফ্লোরিডা', 'মায়ামি সমুদ্রসৈকত', 'সান দিয়েগো ক্যালিফোর্নিয়া']
       : ['Orlando, FL', 'Miami, FL', 'San Diego, CA'];
 
-    if (familyContext?.upcomingTrips && familyContext.upcomingTrips.length > 0 && familyContext.upcomingTrips[0].destination) {
+    if (Array.isArray(preferredDestinations) && preferredDestinations.length > 0) {
+      followUpSuggestions = [...preferredDestinations, ...followUpSuggestions.filter(s => !preferredDestinations.some((pd: string) => s.toLowerCase().includes(pd.toLowerCase())))].slice(0, 3);
+    } else if (familyContext?.upcomingTrips && familyContext.upcomingTrips.length > 0 && familyContext.upcomingTrips[0].destination) {
       const tripDest = familyContext.upcomingTrips[0].destination;
       followUpSuggestions = [tripDest, ...followUpSuggestions.filter(s => !s.toLowerCase().includes(tripDest.toLowerCase()))].slice(0, 3);
     }
@@ -1849,11 +1858,15 @@ function generateFollowUpSuggestions(
 
   if (isBengali) {
     const suggestions: string[] = [];
+    const prefDestList = familyContext?.userPreferences?.preferredDestinations || (familyContext as any)?.preferredDestinations;
     if (hotels.length === 0) {
+      if (Array.isArray(prefDestList) && prefDestList.length > 0) {
+        suggestions.push(`${prefDestList[0]}-এ হোটেল দেখুন`);
+      }
       suggestions.push('তারিখ বা বাজেট পরিবর্তন করুন');
       suggestions.push('সকল উপলব্ধ পারিবারিক গন্তব্য দেখুন');
       suggestions.push('কিডস ক্লাব সহ বিকল্প রিসোর্ট খুঁজুন');
-      return suggestions;
+      return suggestions.slice(0, 3);
     }
 
     if (familyContext?.savedHotels && familyContext.savedHotels.length > 0) {
@@ -1875,11 +1888,15 @@ function generateFollowUpSuggestions(
   }
 
   const suggestions: string[] = [];
+  const prefDestList = familyContext?.userPreferences?.preferredDestinations || (familyContext as any)?.preferredDestinations;
   if (hotels.length === 0) {
+    if (Array.isArray(prefDestList) && prefDestList.length > 0) {
+      suggestions.push(`Explore hotels in ${prefDestList[0]}`);
+    }
     suggestions.push('Adjust budget or travel dates');
     suggestions.push('Explore all available family destinations');
     suggestions.push('Show family resorts with kids clubs');
-    return suggestions;
+    return suggestions.slice(0, 3);
   }
 
   if (familyContext?.savedHotels && familyContext.savedHotels.length > 0) {

@@ -29,6 +29,7 @@ import {
   Clock,
   Trash2,
   AlertTriangle,
+  Compass,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -60,6 +61,7 @@ export function ProfileView({
     travelStyle: string;
     accountStatus: string;
     isGuest: boolean;
+    preferredDestinations?: string[];
   }>(() => {
     const activeUserId = getStoredSessionUserId();
     if (activeUserId && typeof window !== "undefined") {
@@ -76,6 +78,7 @@ export function ProfileView({
             travelStyle: parsed?.travelStyle || sessionUser?.travelStyle || "Family Leisure",
             accountStatus: parsed?.accountStatus || "ACTIVE",
             isGuest: false,
+            preferredDestinations: parsed?.preferredDestinations || sessionUser?.preferredDestinations || [],
           };
         }
       } catch (e) {}
@@ -87,6 +90,7 @@ export function ProfileView({
       travelStyle: "Family Leisure",
       accountStatus: "ACTIVE",
       isGuest: true,
+      preferredDestinations: [],
     };
   });
 
@@ -139,8 +143,9 @@ export function ProfileView({
         if (user && isValidUserUuid(user.id) && isMounted) {
           purgeOtherUserCaches(user.id);
           // Parallel background revalidation without blocking UI
-          const [profileRes, membersRes, tripsRes, savedRes, familiesRes] = await Promise.allSettled([
+          const [profileRes, profileApiRes, membersRes, tripsRes, savedRes, familiesRes] = await Promise.allSettled([
             supabase.from("profiles").select("*").eq("id", user.id).single(),
+            fetch("/api/user/profile").then(res => res.json()).catch(() => null),
             supabase.from("family_members").select("*").eq("user_id", user.id),
             supabase.from("trips").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(1),
             supabase.from("saved_hotels").select("*, hotels(*)").eq("user_id", user.id).order("created_at", { ascending: false }).limit(1),
@@ -149,30 +154,27 @@ export function ProfileView({
 
           if (!isMounted) return;
 
-          if (profileRes.status === "fulfilled" && profileRes.value.data) {
-            const profile = profileRes.value.data;
-            const nextProfile = {
-              id: user.id,
-              fullName: profile.full_name || "Traveler",
-              email: user.email || profile.email || "",
-              location: profile.location || "Not set",
-              travelStyle: profile.travel_style || "Family Leisure",
-              accountStatus: profile.account_status || "ACTIVE",
-              isGuest: false,
-            };
-            setUserProfile(nextProfile);
-            writeUserScopedCache(CACHE_KEYS.USER_PROFILE, user.id, nextProfile);
-          } else {
-            setUserProfile({
-              id: user.id,
-              fullName: user.user_metadata?.full_name || "Traveler",
-              email: user.email || "",
-              location: "Not set",
-              travelStyle: "Family Leisure",
-              accountStatus: "ACTIVE",
-              isGuest: false,
-            });
-          }
+          const dbP = profileRes.status === "fulfilled" ? profileRes.value.data : null;
+          const apiP = (profileApiRes.status === "fulfilled" && profileApiRes.value?.success) ? profileApiRes.value.profile : null;
+
+          const fullName = apiP?.fullName || dbP?.full_name || user.user_metadata?.full_name || "Traveler";
+          const email = user.email || apiP?.email || dbP?.email || "";
+          const location = (apiP?.location && apiP.location !== "Not set") ? apiP.location : (dbP?.location || "Not set");
+          const travelStyle = apiP?.travelStyle || dbP?.travel_style || "Family Leisure";
+          const preferredDestinations = Array.isArray(apiP?.preferredDestinations) ? apiP.preferredDestinations : [];
+
+          const nextProfile = {
+            id: user.id,
+            fullName,
+            email,
+            location,
+            travelStyle,
+            accountStatus: apiP?.accountStatus || dbP?.account_status || "ACTIVE",
+            isGuest: false,
+            preferredDestinations,
+          };
+          setUserProfile(nextProfile);
+          writeUserScopedCache(CACHE_KEYS.USER_PROFILE, user.id, nextProfile);
 
           if (familiesRes.status === "fulfilled" && familiesRes.value?.success && Array.isArray(familiesRes.value.families) && familiesRes.value.families.length > 0) {
             const famList = familiesRes.value.families;
@@ -341,6 +343,22 @@ export function ProfileView({
                 <MapPin className="w-3.5 h-3.5 text-gray-500" />
                 <span>{userProfile.location}</span>
               </div>
+              {userProfile.preferredDestinations && userProfile.preferredDestinations.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="text-[11px] font-semibold text-gray-500 flex items-center gap-1">
+                    <Compass className="w-3 h-3 text-[#4B5F9B]" />
+                    <span>Preferred:</span>
+                  </span>
+                  {userProfile.preferredDestinations.map((dest: string) => (
+                    <span
+                      key={dest}
+                      className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-[#ECF1F9] text-[#4B5F9B] border border-[#d4deec]"
+                    >
+                      {dest}
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>

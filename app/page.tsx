@@ -374,6 +374,7 @@ export default function HappyTravelerApp() {
     fullName?: string;
     location?: string;
     travelStyle?: string;
+    preferredDestinations?: string[];
   } | null>(() => {
     const activeUserId = getStoredSessionUserId();
     if (activeUserId && typeof window !== "undefined") {
@@ -391,6 +392,7 @@ export default function HappyTravelerApp() {
             fullName: parsed?.fullName || sessionUser?.fullName || "Traveler",
             location: parsed?.location || sessionUser?.location || "Not set",
             travelStyle: parsed?.travelStyle || "Family Focused",
+            preferredDestinations: parsed?.preferredDestinations || sessionUser?.preferredDestinations || [],
           };
         }
       } catch (e) {}
@@ -518,7 +520,8 @@ export default function HappyTravelerApp() {
         const user = session?.user;
         if (user && isValidUserUuid(user.id) && isMounted) {
           purgeOtherUserCaches(user.id);
-          const [profileRes, savedRes, tripsRes, prefsRes, famRes] = await Promise.allSettled([
+          const [profileApiRes, profileRes, savedRes, tripsRes, prefsRes, famRes] = await Promise.allSettled([
+            fetch("/api/user/profile").then((r) => r.json()),
             supabase.from("profiles").select("full_name, email, location, travel_style").eq("id", user.id).single(),
             fetch("/api/user/saved-hotels").then((r) => r.json()),
             fetch("/api/user/trips").then((r) => r.json()),
@@ -528,13 +531,15 @@ export default function HappyTravelerApp() {
 
           if (!isMounted) return;
 
+          const pApi = (profileApiRes.status === "fulfilled" && profileApiRes.value?.success) ? profileApiRes.value.profile : null;
           const profile = profileRes.status === "fulfilled" ? profileRes.value.data : null;
           const nextUser = {
             id: user.id,
-            email: user.email || profile?.email || "",
-            fullName: profile?.full_name || user.user_metadata?.full_name || "Traveler",
-            location: profile?.location || "Not set",
-            travelStyle: profile?.travel_style || "Family Focused",
+            email: user.email || pApi?.email || profile?.email || "",
+            fullName: pApi?.fullName || profile?.full_name || user.user_metadata?.full_name || "Traveler",
+            location: (pApi?.location && pApi.location !== "Not set") ? pApi.location : (profile?.location || "Not set"),
+            travelStyle: pApi?.travelStyle || profile?.travel_style || "Family Focused",
+            preferredDestinations: Array.isArray(pApi?.preferredDestinations) ? pApi.preferredDestinations : [],
           };
           setCurrentUser(nextUser);
           writeUserScopedCache(CACHE_KEYS.USER_PROFILE, user.id, nextUser);
@@ -1001,7 +1006,14 @@ export default function HappyTravelerApp() {
           homeLocation: currentUser?.location && currentUser.location !== "Not set" && currentUser.location !== "Global" ? currentUser.location : undefined,
           travelStyle: currentUser?.travelStyle,
           familyMembers: familyMembers.length > 0 ? familyMembers : undefined,
-          userPreferences: userPreferences || undefined,
+          userPreferences: userPreferences
+            ? {
+                ...userPreferences,
+                preferredDestinations: userPreferences.preferredDestinations || currentUser?.preferredDestinations,
+              }
+            : (currentUser?.preferredDestinations && currentUser.preferredDestinations.length > 0
+                ? { preferredDestinations: currentUser.preferredDestinations }
+                : undefined),
           savedHotels: savedHotels.map((h) => ({ id: h.id, name: h.name, location: h.location })),
           upcomingTrips: trips.filter((t: any) => t.status === "Planned" || t.status === "PLANNING").map((t: any) => ({
             destination: t.destination,
@@ -1674,16 +1686,18 @@ export default function HappyTravelerApp() {
                     email: updatedProfile.email || prev?.email,
                     location: updatedProfile.location || prev?.location,
                     travelStyle: updatedProfile.travelStyle || prev?.travelStyle,
+                    preferredDestinations: updatedProfile.destinations || prev?.preferredDestinations,
                   }));
                 }
                 if (Array.isArray(updatedProfile?.familyMembers)) {
                   setFamilyMembers(updatedProfile.familyMembers);
                 }
-                if (updatedProfile?.selectedPrefs || updatedProfile?.prefLevels) {
+                if (updatedProfile?.selectedPrefs || updatedProfile?.prefLevels || updatedProfile?.destinations) {
                   setUserPreferences((prev: any) => ({
                     ...(prev || {}),
                     selectedPrefs: updatedProfile.selectedPrefs || prev?.selectedPrefs,
                     prefLevels: updatedProfile.prefLevels || prev?.prefLevels,
+                    preferredDestinations: updatedProfile.destinations || prev?.preferredDestinations,
                   }));
                 }
                 setProfileVersion((v) => v + 1);

@@ -7,7 +7,7 @@
  * 3. Live chat conversation integration using profile defaults without explicit re-entry.
  */
 
-import { updateExplicitUserPreferences, getExplicitUserPreferences } from '../lib/intelligence';
+import { updateExplicitUserPreferences, getExplicitUserPreferences, saveDiskProfile, loadDiskProfile } from '../lib/intelligence';
 import { runHappyTravelerEngine } from '../lib/engine/decision-engine';
 import fs from 'fs';
 import path from 'path';
@@ -28,11 +28,21 @@ async function main() {
   ];
   const userA_location = 'Chicago, IL';
   const userA_style = 'Relaxed Leisure';
+  const userA_destinations = ['Orlando, FL', 'Miami, FL'];
+
+  // Save User A profile to durable storage
+  saveDiskProfile(userA_id, {
+    fullName: 'Sarah & Alex',
+    location: userA_location,
+    travelStyle: userA_style,
+    preferredDestinations: userA_destinations,
+    email: 'userA@example.com',
+  });
 
   // Save User A explicit preferences
   updateExplicitUserPreferences(userA_id, {
     travelStyle: userA_style,
-    preferredDestinations: ['Orlando, FL', 'Miami, FL'],
+    preferredDestinations: userA_destinations,
     requiresConnectingRooms: true,
     requiresInfantCare: false,
     requiresPool: true,
@@ -72,6 +82,7 @@ async function main() {
 
   console.log('✅ User A created with:');
   console.log(`   - Location: ${userA_location}`);
+  console.log(`   - Preferred Destinations: [${userA_destinations.join(', ')}]`);
   console.log(`   - Travel Style: ${userA_style}`);
   console.log(`   - Family: 2 adults, 2 kids (ages 6, 9)`);
   console.log(`   - Preferences: Connecting Rooms: MANDATORY, Pool: PREFERRED`);
@@ -85,10 +96,20 @@ async function main() {
   ];
   const userB_location = 'New York, NY';
   const userB_style = 'Flexible Exploration';
+  const userB_destinations = ['San Diego, CA'];
+
+  // Save User B profile to durable storage
+  saveDiskProfile(userB_id, {
+    fullName: 'David Traveler',
+    location: userB_location,
+    travelStyle: userB_style,
+    preferredDestinations: userB_destinations,
+    email: 'userB@example.com',
+  });
 
   updateExplicitUserPreferences(userB_id, {
     travelStyle: userB_style,
-    preferredDestinations: ['San Diego, CA'],
+    preferredDestinations: userB_destinations,
     requiresConnectingRooms: false,
     requiresInfantCare: true,
     requiresPool: false,
@@ -114,28 +135,63 @@ async function main() {
 
   console.log('✅ User B created with:');
   console.log(`   - Location: ${userB_location}`);
+  console.log(`   - Preferred Destinations: [${userB_destinations.join(', ')}]`);
   console.log(`   - Travel Style: ${userB_style}`);
   console.log(`   - Family: 2 adults, 1 infant (age 1)`);
   console.log(`   - Preferences: Infant Care: MANDATORY, Connecting Rooms: OPTIONAL`);
   console.log(`   - Saved Hotel: Hotel del Coronado`);
 
-  printHeader('STEP 3: Verifying User Isolation Across Accounts');
+  printHeader('STEP 3: Verifying User Isolation Across Accounts & Profile Persistence');
+  const readA_profile = loadDiskProfile(userA_id);
+  const readB_profile = loadDiskProfile(userB_id);
   const readA_prefs = getExplicitUserPreferences(userA_id);
   const readB_prefs = getExplicitUserPreferences(userB_id);
 
   const readA_saved = savedStore[userA_id];
   const readB_saved = savedStore[userB_id];
 
+  console.log(`• User A Saved Location: ${readA_profile?.location}`);
+  console.log(`• User A Preferred Destinations: ${JSON.stringify(readA_profile?.preferredDestinations)}`);
+  console.log(`• User B Saved Location: ${readB_profile?.location}`);
+  console.log(`• User B Preferred Destinations: ${JSON.stringify(readB_profile?.preferredDestinations)}`);
+
+  if (readA_profile?.location !== userA_location) throw new Error('User A location mismatch!');
+  if (readB_profile?.location !== userB_location) throw new Error('User B location mismatch!');
+  if (readA_profile?.location === readB_profile?.location) throw new Error('User A and B locations leaked into each other!');
+
   console.log(`• User A Saved Hotel: ${readA_saved[0].hotel_data.name}`);
   console.log(`• User B Saved Hotel: ${readB_saved[0].hotel_data.name}`);
   if (readA_saved[0].hotel_data.name === readB_saved[0].hotel_data.name) {
     throw new Error('Isolation failed: User A and User B share saved hotels!');
   }
-  console.log('✅ PASS: Saved hotels are strictly isolated per user.');
+  console.log('✅ PASS: Profile location, destinations, and saved hotels are strictly isolated per user.');
 
-  printHeader('STEP 4: Live Conversation Test for User A');
-  console.log('Simulating User A query: "Show me family resorts in Orlando"');
-  console.log('(Notice: User A did NOT state party size, kids ages, or connecting rooms in prompt)');
+  printHeader('STEP 4: Live Conversation Test for User A (Intelligent Destination Clarification)');
+  console.log('Simulating User A query: "Can you suggest some great hotels for my family?"');
+  console.log('(Notice: User A did NOT name any destination in the message)');
+
+  const chatA_noDest = await runHappyTravelerEngine('Can you suggest some great hotels for my family?', {
+    familyMembers: userA_family as any,
+    homeLocation: userA_location,
+    travelStyle: userA_style,
+    userPreferences: readA_prefs,
+    savedHotels: readA_saved.map((h: any) => h.hotel_data),
+    userId: userA_id,
+  });
+
+  console.log('\n--- Destination Clarification Output for User A ---');
+  console.log(`• Classification: ${chatA_noDest.classification}`);
+  console.log(`• AI Clarification Reply: "${chatA_noDest.reply}"`);
+  console.log(`• Follow-Up Suggestions Offered (Matches User A's preferred destinations):`);
+  chatA_noDest.followUpSuggestions.forEach((s: string) => console.log(`  👉 "${s}"`));
+
+  if (!chatA_noDest.reply.includes('Orlando, FL') && !chatA_noDest.reply.includes('Miami, FL')) {
+    throw new Error('Expected AI clarification to mention User A\'s saved preferred destination!');
+  }
+  console.log('✅ PASS: AI seamlessly leveraged User A\'s saved preferred destinations during conversation!');
+
+  printHeader('STEP 5: Live Conversation Search for User A in Stated Destination');
+  console.log('Simulating User A selecting suggestion: "Show me family resorts in Orlando"');
 
   const chatA = await runHappyTravelerEngine('Show me family resorts in Orlando', {
     familyMembers: userA_family as any,
@@ -156,10 +212,10 @@ async function main() {
   console.log(`• Follow-Up Suggestions Tailored to User A:`);
   chatA.followUpSuggestions.forEach((s: string) => console.log(`  👉 "${s}"`));
 
-  printHeader('STEP 5: Live Conversation Test for User B (Bengali Language)');
-  console.log('Simulating User B query in Bengali: "সান দিয়েগোতে থাকার ভালো হোটেল আছে?"');
+  printHeader('STEP 6: Live Conversation Test for User B (Bengali Language with Saved Destination)');
+  console.log('Simulating User B query in Bengali without explicit destination: "আমার পরিবারের জন্য ভালো হোটেল কোথায় পাব?"');
 
-  const chatB = await runHappyTravelerEngine('সান দিয়েগোতে থাকার ভালো হোটেল আছে?', {
+  const chatB_noDest = await runHappyTravelerEngine('আমার পরিবারের জন্য ভালো হোটেল কোথায় পাব?', {
     familyMembers: userB_family as any,
     homeLocation: userB_location,
     travelStyle: userB_style,
@@ -168,18 +224,21 @@ async function main() {
     userId: userB_id,
   });
 
-  console.log('\n--- Decision Engine Output for User B ---');
-  console.log(`• Inferred Destination: ${chatB.parsedIntent?.destination}`);
-  console.log(`• Auto-Inherited Infant Care Need: ${chatB.parsedIntent?.requiresInfantCare} (from User B's 1-yr-old infant & preference)`);
-  console.log(`• Bengali Reply Excerpt:`);
-  console.log(`  "${chatB.reply?.slice(0, 160)}..."`);
-  console.log(`• Follow-Up Suggestions Tailored to User B:`);
-  chatB.followUpSuggestions.forEach((s: string) => console.log(`  👉 "${s}"`));
+  console.log('\n--- Bengali Destination Clarification Output for User B ---');
+  console.log(`• Bengali Reply: "${chatB_noDest.reply}"`);
+  console.log(`• Follow-Up Suggestions Offered:`);
+  chatB_noDest.followUpSuggestions.forEach((s: string) => console.log(`  👉 "${s}"`));
+
+  if (!chatB_noDest.reply.includes('San Diego, CA') && !chatB_noDest.followUpSuggestions.some(s => s.includes('San Diego'))) {
+    throw new Error('Expected AI clarification in Bengali to feature User B\'s saved San Diego destination!');
+  }
+  console.log('✅ PASS: Bengali agent seamlessly used User B\'s saved destination preferences!');
 
   printHeader('FINAL VERIFICATION RESULT');
   console.log('🎉 ALL REAL-WORLD TEST CASES COMPLETED WITH 100% SUCCESS!');
-  console.log('• User A and User B retain their own independent data.');
-  console.log('• Profile travelers, location, travel style & preferences are actively driving chat decisions and personalized suggestions.');
+  console.log('• User A and User B retain their own independent profiles, home locations, and preferred destinations.');
+  console.log('• Destinations and home locations persist across accounts and reloads without leakage.');
+  console.log('• The AI agent proactively refers to preferred destinations as suggestions and follow-ups during conversations.');
 }
 
 main().catch((err) => {
