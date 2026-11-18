@@ -205,6 +205,38 @@ export async function GET(req: NextRequest) {
 
       hotels = hotelsRes.status === "fulfilled" && !hotelsRes.value.error ? hotelsRes.value.data || [] : [];
       users = profilesRes.status === "fulfilled" && !profilesRes.value.error ? profilesRes.value.data || [] : [];
+
+      // Merge and reconcile durable disk user profiles
+      try {
+        const diskProfilesPath = path.join(process.cwd(), "data", "user-profiles.json");
+        if (fs.existsSync(diskProfilesPath)) {
+          const diskProfiles = JSON.parse(fs.readFileSync(diskProfilesPath, "utf-8"));
+          const existingIds = new Set(users.map((u: any) => u.id));
+          for (const [uid, p] of Object.entries<any>(diskProfiles)) {
+            const isSusp = Boolean(p.is_suspended ?? p.isSuspended ?? (p.status === "Suspended"));
+            if (!existingIds.has(uid)) {
+              users.push({
+                id: uid,
+                full_name: p.fullName || p.full_name || "Traveler",
+                email: p.email || "",
+                role: p.role || "traveler",
+                created_at: p.updatedAt || new Date().toISOString(),
+                is_suspended: isSusp,
+                location: p.location || "Not set",
+                travel_style: p.travelStyle || "Family Focused",
+              });
+            } else {
+              const existing = users.find((u: any) => u.id === uid);
+              if (existing && (p.is_suspended !== undefined || p.isSuspended !== undefined || p.status)) {
+                existing.is_suspended = isSusp;
+              }
+            }
+          }
+        }
+      } catch (diskErr) {
+        console.warn("[Admin data GET disk users error]:", diskErr);
+      }
+
       totalUsers = users.length;
 
       // Combine granular hotel_import_batches and legacy upload_batches
@@ -728,23 +760,53 @@ export async function POST(req: NextRequest) {
 
     // ── ACTION: Toggle User Status (Suspend / Activate) ──
     if (action === "toggle_user_status") {
-      const { id, currentStatus } = body;
+      const { id, currentStatus, targetStatus } = body;
       if (!id) {
         return NextResponse.json({ success: false, error: "User ID is required" }, { status: 400 });
       }
-      const isSuspended = currentStatus === "Active";
+
+      let isSuspended: boolean;
+      if (typeof body.suspend === "boolean") {
+        isSuspended = body.suspend;
+      } else if (targetStatus) {
+        isSuspended = String(targetStatus).toLowerCase() === "suspended";
+      } else {
+        isSuspended = currentStatus === "Active";
+      }
       const newStatus = isSuspended ? "Suspended" : "Active";
 
+      // 1. Update in Supabase profiles table
       if (!isPlaceholder) {
         try {
           await supabase.from("profiles").update({ is_suspended: isSuspended }).eq("id", id);
         } catch (dbErr: any) {
-          console.warn("[Supabase toggle user status error]:", dbErr);
+          console.warn("[Supabase toggle user status error]:", dbErr?.message || dbErr);
         }
       }
 
+      // 2. Update in durable disk store data/user-profiles.json
+      try {
+        const diskPath = path.join(process.cwd(), "data", "user-profiles.json");
+        if (fs.existsSync(diskPath)) {
+          const content = JSON.parse(fs.readFileSync(diskPath, "utf-8"));
+          if (content && typeof content === "object") {
+            content[id] = {
+              ...(content[id] || {}),
+              id,
+              is_suspended: isSuspended,
+              isSuspended: isSuspended,
+              status: newStatus,
+              updatedAt: new Date().toISOString(),
+            };
+            fs.writeFileSync(diskPath, JSON.stringify(content, null, 2), "utf-8");
+          }
+        }
+      } catch (diskErr) {
+        console.warn("[Disk toggle user status error]:", diskErr);
+      }
+
       invalidateAdminCache();
-      return NextResponse.json({ success: true, newStatus });
+      return NextResponse.json({ success: true, newStatus, isSuspended });
     }
 
     return NextResponse.json({ success: false, error: "Invalid action" }, { status: 400 });

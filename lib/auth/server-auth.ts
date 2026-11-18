@@ -1,10 +1,54 @@
 import { createClient as createSupabaseClient, type User } from "@supabase/supabase-js";
 import type { NextRequest } from "next/server";
+import fs from "fs";
+import path from "path";
 import { createClient as createCookieClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export interface AuthenticatedContext {
   user: User | null;
   supabase: ReturnType<typeof createCookieClient>;
+}
+
+/**
+ * Checks whether an authenticated user is suspended by platform administration.
+ * Validates both durable disk profile store and Supabase database.
+ */
+export async function isUserSuspended(userId: string): Promise<boolean> {
+  if (!userId) return false;
+
+  // 1. Check durable disk profile
+  try {
+    const diskPath = path.join(process.cwd(), "data", "user-profiles.json");
+    if (fs.existsSync(diskPath)) {
+      const content = JSON.parse(fs.readFileSync(diskPath, "utf-8"));
+      if (content && content[userId]) {
+        const p = content[userId];
+        if (p.is_suspended === true || p.isSuspended === true || p.status === "Suspended") {
+          return true;
+        }
+      }
+    }
+  } catch (err) {
+    // ignore disk read errors
+  }
+
+  // 2. Check Supabase profiles table
+  try {
+    const adminClient = createAdminClient();
+    const { data } = await adminClient
+      .from("profiles")
+      .select("is_suspended")
+      .eq("id", userId)
+      .maybeSingle();
+    if (data && data.is_suspended === true) {
+      return true;
+    }
+  } catch (err) {
+    // ignore DB read errors
+  }
+
+  return false;
 }
 
 /**

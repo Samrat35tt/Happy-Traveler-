@@ -129,23 +129,37 @@ export function AdminUsersManagement() {
     const target = usersList.find((u) => u.id === id);
     if (!target) return;
     const nextStatus = target.status === "Active" ? "Suspended" : "Active";
+    const isSuspending = nextStatus === "Suspended";
     setUsersList((prev) =>
       prev.map((u) => (u.id === id ? { ...u, status: nextStatus } : u))
     );
-    showToast(`User ${target.name} status updated to ${nextStatus}`);
+    showToast(`User ${target.name} has been ${isSuspending ? "suspended" : "reactivated"}`);
 
     try {
-      await fetch("/api/admin/data", {
+      const res = await fetch("/api/admin/data", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "toggle_user_status",
           id,
           currentStatus: target.status,
+          targetStatus: nextStatus,
+          suspend: isSuspending,
         }),
       });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setUsersList((prev) =>
+          prev.map((u) => (u.id === id ? { ...u, status: target.status } : u))
+        );
+        showToast(`Failed to update status: ${data.error || "Server error"}`);
+      }
     } catch (err) {
       console.warn("Failed to persist toggle user status:", err);
+      setUsersList((prev) =>
+        prev.map((u) => (u.id === id ? { ...u, status: target.status } : u))
+      );
+      showToast("Network error while updating user status");
     }
   };
 

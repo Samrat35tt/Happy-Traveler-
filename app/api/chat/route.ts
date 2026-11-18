@@ -5,7 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit } from '@/lib/rate-limiter';
 import { isIpBlacklisted, blacklistIp } from '@/lib/security/ip-jail';
 import { inspectSecurityThreat } from '@/lib/engine/security-guard';
-import { getAuthenticatedUser } from '@/lib/auth/server-auth';
+import { getAuthenticatedUser, isUserSuspended } from '@/lib/auth/server-auth';
 import { buildTravelerUnderstanding, buildPersonalizationContext } from '@/lib/intelligence';
 import { resolveServerTrustedGuest, attachGuestCookie } from '@/lib/auth/guest-token';
 import { generateCanonicalRequestHash } from '@/lib/engine/chat-canonical-hash';
@@ -148,6 +148,18 @@ export async function POST(req: NextRequest) {
 
     if (authenticatedUser?.id) {
       userId = authenticatedUser.id;
+      if (await isUserSuspended(authenticatedUser.id)) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: isBengali
+              ? 'আপনার অ্যাকাউন্ট স্থগিত করা হয়েছে। অনুগ্রহ করে সাপোর্টে যোগাযোগ করুন।'
+              : 'This account is suspended. Please connect to support.',
+            isSuspended: true,
+          },
+          { status: 403 }
+        );
+      }
     } else {
       const verifiedGuest = resolveServerTrustedGuest(req);
       guestId = verifiedGuest.guestId;
