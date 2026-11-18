@@ -348,7 +348,7 @@ export async function POST(req: NextRequest) {
             potentialMatches: result.potentialMatches || [],
             phase6Output: result.phase6Output || result.parsedIntent || null,
             phase7Response: result.classification || null,
-            responseType: result.decision || 'GENERAL_MESSAGE',
+            responseType: result.responseType || result.decision || 'GENERAL_MESSAGE',
             comparison: result.comparison || null,
             noMatchDetails: result.noMatchDetails || null,
             canonicalState: result.canonicalState || null,
