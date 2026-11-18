@@ -755,34 +755,44 @@ export function classifyContextChange(
   }
 
   // Laundry addition/re-addition
-  const laundryMentioned = /\b(?:laundry|washer|dryer|washing\s*machine)\b/i.test(lower);
+  const laundryMentioned = /\b(?:laundry|washer|dryer|washing\s*machine|valet\s*laundry)\b/i.test(lower);
   const isLaundryRetracted = signals.some((s) => s.field === 'laundry' && s.isRemoval);
   if (laundryMentioned && !isLaundryRetracted) {
+    let laundryType: 'IN_SUITE_WASHER_DRYER' | 'SHARED_GUEST_LAUNDRY' | 'LAUNDRY_SERVICE' | 'UNKNOWN_LAUNDRY_TYPE' = 'UNKNOWN_LAUNDRY_TYPE';
+    if (/\b(?:in[- ]suite|in[- ]room|inside\s+the\s+(?:room|suite|unit)|private\s*(?:washer|dryer|laundry))\b/i.test(lower)) {
+      laundryType = 'IN_SUITE_WASHER_DRYER';
+    } else if (/\b(?:shared\s*(?:guest\s*)?laundry|communal\s*laundry|guest\s*laundry(?:\s*facilities)?|coin[- ](?:op|operated)\s*laundry|on[- ]site\s*laundry(?:\s*room|\s*facilities)?)\b/i.test(lower)) {
+      laundryType = 'SHARED_GUEST_LAUNDRY';
+    } else if (/\b(?:laundry\s*service|valet\s*laundry|dry\s*cleaning|wash\s*(?:and|&)\s*fold)\b/i.test(lower)) {
+      laundryType = 'LAUNDRY_SERVICE';
+    }
+
     const existingLaundry = getActiveRequirementForField(state, 'laundry');
     const removedLaundry = getRemovedRequirementForField(state, 'laundry');
     if (existingLaundry) {
+      const isDiffType = existingLaundry.value !== laundryType && laundryType !== 'UNKNOWN_LAUNDRY_TYPE';
       signals.push({
-        changeType: 'EXISTING_INFORMATION',
+        changeType: isDiffType ? 'CORRECTION' : 'EXISTING_INFORMATION',
         field: 'laundry',
-        value: true,
+        value: isDiffType ? laundryType : existingLaundry.value,
         priority: 'MUST_HAVE',
         provenance: 'EXPLICIT',
         confidence: 1.0,
-        reason: 'Laundry already active',
-        isCorrection: false,
+        reason: isDiffType ? `Customer updated laundry requirement to ${laundryType}` : 'Laundry already active',
+        isCorrection: isDiffType,
         isRemoval: false,
-        isConfirmation: true,
+        isConfirmation: !isDiffType,
         isReaddition: false,
       });
     } else {
       signals.push({
         changeType: 'ADDITION',
         field: 'laundry',
-        value: true,
+        value: laundryType,
         priority: 'MUST_HAVE',
         provenance: 'EXPLICIT',
         confidence: 1.0,
-        reason: removedLaundry ? 'Re-added laundry requirement after prior retraction' : 'Customer requested laundry facilities',
+        reason: removedLaundry ? 'Re-added laundry requirement after prior retraction' : `Customer requested ${laundryType}`,
         isCorrection: false,
         isRemoval: false,
         isConfirmation: false,

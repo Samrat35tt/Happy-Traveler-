@@ -76,15 +76,28 @@ export function extractRequirementsFromMessage(
   }
 
   // 3. Laundry Facilities
-  if (/\b(?:in[- ]suite\s*(?:washer|laundry)|washer\s*(?:and|&)\s*dryer|laundry|guest\s*laundry)\b/i.test(lower)) {
-    const isInSuite = /\bin[- ]suite|in[- ]room|inside\s+the\s+room\b/i.test(lower);
+  if (/\b(?:in[- ]suite\s*(?:washer|laundry|washer\s*(?:and|&)\s*dryer)|washer\s*(?:and|&)\s*dryer|laundry|guest\s*laundry|dry\s*cleaning|valet\s*laundry)\b/i.test(lower)) {
+    let laundryType: 'IN_SUITE_WASHER_DRYER' | 'SHARED_GUEST_LAUNDRY' | 'LAUNDRY_SERVICE' | 'UNKNOWN_LAUNDRY_TYPE' = 'UNKNOWN_LAUNDRY_TYPE';
+    let reqName = 'laundry_facility';
+
+    if (/\b(?:in[- ]suite|in[- ]room|inside\s+the\s+(?:room|suite|unit)|private\s*(?:washer|dryer|laundry))\b/i.test(lower)) {
+      laundryType = 'IN_SUITE_WASHER_DRYER';
+      reqName = 'in_suite_laundry';
+    } else if (/\b(?:shared\s*(?:guest\s*)?laundry|communal\s*laundry|guest\s*laundry(?:\s*facilities)?|coin[- ](?:op|operated)\s*laundry|on[- ]site\s*laundry(?:\s*room|\s*facilities)?)\b/i.test(lower)) {
+      laundryType = 'SHARED_GUEST_LAUNDRY';
+      reqName = 'shared_guest_laundry';
+    } else if (/\b(?:laundry\s*service|valet\s*laundry|dry\s*cleaning|wash\s*(?:and|&)\s*fold)\b/i.test(lower)) {
+      laundryType = 'LAUNDRY_SERVICE';
+      reqName = 'laundry_service';
+    }
+
     const laundryClauseMatch = lower.match(/([^.,;!?]*(?:laundry|washer|dryer)[^.,;!?]*)/i);
     const priority = determinePriority(laundryClauseMatch ? laundryClauseMatch[1] : lower);
 
     requirements.push({
-      name: isInSuite ? 'in_suite_laundry' : 'guest_laundry',
+      name: reqName,
       field: 'laundry',
-      value: isInSuite ? 'IN_SUITE_WASHER_DRYER' : 'GUEST_LAUNDRY',
+      value: laundryType,
       classification: priority,
       source_type: 'explicit',
       status: 'CONFIRMED',

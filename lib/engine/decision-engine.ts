@@ -364,6 +364,22 @@ export async function executeComparisonAttributeFollowUp(
   return null;
 }
 
+function formatLaundryRequirementText(laundryReq: any): string {
+  const priorityText = laundryReq?.priority === 'MUST_HAVE' ? 'Mandatory' : 'Preferred';
+  const val = laundryReq?.value;
+
+  if (val === 'IN_SUITE_WASHER_DRYER') {
+    return `• Laundry: In-suite washer and dryer required (${priorityText})\n`;
+  }
+  if (val === 'SHARED_GUEST_LAUNDRY') {
+    return `• Laundry: Shared guest laundry facilities required (${priorityText})\n`;
+  }
+  if (val === 'LAUNDRY_SERVICE') {
+    return `• Laundry: Laundry / valet service required (${priorityText})\n`;
+  }
+  return `• Laundry: Laundry facilities required (${priorityText})\n`;
+}
+
 /**
  * Generates an auditable, human-readable summary of active travel requirements
  * strictly from canonical state without database or hotel catalog contamination.
@@ -423,7 +439,7 @@ function generateRequirementSummaryText(
         : (datesReq.value.formatted || `${datesReq.value.checkIn} to ${datesReq.value.checkOut}`))
     : null;
 
-  let text = introMessage || `Here is a summary of your confirmed trip requirements so far:\n\n`;
+  let text = introMessage || `Here is a summary of your recorded trip requirements so far:\n\n`;
   text += `• Destination: ${dest}\n`;
   text += `• Party Size: ${adults} ${adults === 1 ? 'adult' : 'adults'}` +
     (children > 0 ? `, ${children} ${children === 1 ? 'child' : 'children'}` : '') +
@@ -433,7 +449,7 @@ function generateRequirementSummaryText(
   if (connecting) text += `• Room Accommodation: ${isConnectingGuaranteed ? 'Two separate connecting rooms (Guaranteed connecting doors)' : 'Two separate connecting rooms'}\n`;
   if (kitchen) text += `• Kitchen: Full kitchen / cooking facilities required (${kitchenReq?.priority === 'MUST_HAVE' ? 'Mandatory' : 'Preferred'})\n`;
   if (parking) text += `• Parking: Free parking required (${parkingReq?.priority === 'MUST_HAVE' ? 'Mandatory' : 'Preferred'})\n`;
-  if (laundry) text += `• Laundry: Guest laundry facilities required (${laundryReq?.priority === 'MUST_HAVE' ? 'Mandatory' : 'Preferred'})\n`;
+  if (laundry) text += formatLaundryRequirementText(laundryReq);
   if (pool) text += `• Pool: Swimming pool (${poolReq?.priority === 'PREFERRED' ? 'Preferred / Optional' : 'Required'})\n`;
 
   text += isBengali
@@ -915,7 +931,7 @@ export async function runHappyTravelerEngine(
       isBengali,
       isBengali
         ? `আমি আপনার পরিবারের ভ্রমণের বিবরণ ও শর্তাবলী সংরক্ষণ করেছি:\n\n`
-        : `Got it! I have recorded your family vacation details and verified requirements:\n\n`
+        : `Got it! I've recorded your travel details and requirements:\n\n`
     );
     const followUpSuggestions = parsedIntent.isClarificationNeeded
       ? generateFollowUpSuggestions(parsedIntent, [], isBengali, familyContext)
