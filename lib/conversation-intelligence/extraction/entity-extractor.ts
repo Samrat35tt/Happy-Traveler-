@@ -1,0 +1,255 @@
+/**
+ * HappyTraveler — Phase 2: Understanding & Context Layer
+ * Module 05: Entity Extractor
+ *
+ * Extracts core trip entities: Destination, Travel Dates, Travelers, and Budget.
+ * Attaches explicit metadata (source, confidence, confirmation status, timestamp).
+ */
+
+import {
+  EntityMetadata,
+  StructuredDates,
+  StructuredTravelers,
+  StructuredBudget,
+  ChildTravelerSpec,
+  AgeBand,
+} from '../types';
+
+export interface ExtractedTripEntities {
+  destination?: EntityMetadata<string>;
+  travel_dates?: EntityMetadata<StructuredDates>;
+  travelers?: EntityMetadata<StructuredTravelers>;
+  budget?: EntityMetadata<StructuredBudget>;
+  trip_type?: EntityMetadata<string>;
+}
+
+export function classifyChildAgeBand(age?: number): AgeBand {
+  if (age === undefined || age === null || isNaN(age)) return 'unknown';
+  if (age < 2) return 'infant_0_2';
+  if (age < 4) return 'toddler_2_4';
+  if (age < 13) return 'child_4_12';
+  if (age < 18) return 'teen_13_17';
+  if (age < 65) return 'adult_18_64';
+  return 'senior_65_plus';
+}
+
+const KNOWN_DESTINATIONS: Record<string, string> = {
+  orlando: 'Orlando',
+  miami: 'Miami',
+  'san diego': 'San Diego',
+  sandiego: 'San Diego',
+  honolulu: 'Honolulu',
+  tampa: 'Tampa',
+  cancun: 'Cancun',
+  'new york': 'New York',
+  'cox bazar': "Cox's Bazar",
+  'cox\'s bazar': "Cox's Bazar",
+  'কক্সবাজার': "Cox's Bazar",
+  'অরল্যান্ডো': 'Orlando',
+  'মায়ামি': 'Miami',
+  'স্যান ডিয়েগো': 'San Diego',
+};
+
+export function extractTripEntities(
+  userMessage: string,
+  sourceMessageId: string | null = null
+): ExtractedTripEntities {
+  const raw = (userMessage || '').trim();
+  const lower = raw.toLowerCase();
+  const now = new Date().toISOString();
+  const result: ExtractedTripEntities = {};
+
+  // 1. Destination Extraction
+  for (const [key, canonicalName] of Object.entries(KNOWN_DESTINATIONS)) {
+    const regex = new RegExp(`\\b${key}\\b`, 'i');
+    if (regex.test(lower)) {
+      result.destination = {
+        value: canonicalName,
+        source_message_id: sourceMessageId,
+        source_type: 'explicit',
+        confidence: 0.98,
+        confirmation_status: 'confirmed',
+        updated_at: now,
+      };
+      break;
+    }
+  }
+
+  // 2. Travel Dates & Duration
+  // Matches "December 15 to December 22", "Dec 15 - 22", etc.
+  const dateRegex = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:\s*(?:to|-|–|through)\s*(?:(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+)?(\d{1,2}))?\b/i;
+  const dateMatch = raw.match(dateRegex);
+  if (dateMatch) {
+    const startMonth = dateMatch[1];
+    const startDay = dateMatch[2];
+    const endMonth = dateMatch[3] || startMonth;
+    const endDay = dateMatch[4];
+
+    if (endDay) {
+      const checkInStr = `${startMonth} ${startDay}`;
+      const checkOutStr = `${endMonth} ${endDay}`;
+      
+      // Calculate duration if same month
+      let duration: number | undefined;
+      const sDay = parseInt(startDay, 10);
+      const eDay = parseInt(endDay, 10);
+      if (sDay && eDay && eDay > sDay) {
+        duration = eDay - sDay;
+      }
+
+      result.travel_dates = {
+        value: {
+          check_in: checkInStr,
+          check_out: checkOutStr,
+          duration_nights: duration,
+          is_flexible: /flexible|anytime/i.test(lower),
+        },
+        source_message_id: sourceMessageId,
+        source_type: 'explicit',
+        confidence: 0.96,
+        confirmation_status: 'confirmed',
+        updated_at: now,
+      };
+    }
+  }
+
+  // Fallback: standalone duration
+  if (!result.travel_dates) {
+    const durMatch = lower.match(/\b([0-9]+)\s*nights?\b/);
+    if (durMatch) {
+      const nights = parseInt(durMatch[1], 10);
+      result.travel_dates = {
+        value: {
+          check_in: 'Unspecified',
+          check_out: 'Unspecified',
+          duration_nights: nights,
+        },
+        source_message_id: sourceMessageId,
+        source_type: 'explicit',
+        confidence: 0.90,
+        confirmation_status: 'detected',
+        updated_at: now,
+      };
+    }
+  }
+
+  // 3. Travelers (Adults & Children)
+  let adults = 2; // sensible family default if unspecified
+  let adultsFound = false;
+  let children: ChildTravelerSpec[] = [];
+  let childrenFound = false;
+
+  const adultMatch = lower.match(/\b([0-9]+)\s*adults?\b|\b(?:two|three|four|five)\s*adults?\b/);
+  if (adultMatch) {
+    adultsFound = true;
+    if (/\b(?:two)\b/.test(adultMatch[0])) adults = 2;
+    else if (/\b(?:three)\b/.test(adultMatch[0])) adults = 3;
+    else if (/\b(?:four)\b/.test(adultMatch[0])) adults = 4;
+    else if (/\b(?:five)\b/.test(adultMatch[0])) adults = 5;
+    else if (adultMatch[1]) adults = parseInt(adultMatch[1], 10);
+  } else if (/\bjust\s+(?:my\s+partner\s+and\s+me|me\s+and\s+my\s+wife|my\s+husband\s+and\s+me|the\s+two\s+of\s+us)\b/i.test(lower)) {
+    adults = 2;
+    adultsFound = true;
+  } else if (/\bsolo|just\s+me\b/i.test(lower)) {
+    adults = 1;
+    adultsFound = true;
+  }
+
+  // Children count & ages
+  const childrenMatch = lower.match(/\b([0-9]+)\s*(?:kids?|children)\b|\b(?:two|three|four)\s*(?:kids?|children)\b/);
+  let childCount = 0;
+  if (childrenMatch) {
+    childrenFound = true;
+    if (/\btwo\b/.test(childrenMatch[0])) childCount = 2;
+    else if (/\bthree\b/.test(childrenMatch[0])) childCount = 3;
+    else if (/\bfour\b/.test(childrenMatch[0])) childCount = 4;
+    else if (childrenMatch[1]) childCount = parseInt(childrenMatch[1], 10);
+  }
+
+  // Ages e.g. "ages 4 and 9", "age 5, 8", "4 and 9 years old"
+  const agesMatch = lower.match(/(?:ages?|aged?)\s*([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)/i);
+  if (agesMatch && agesMatch[1]) {
+    const rawAges = agesMatch[1].match(/[0-9]+/g);
+    if (rawAges) {
+      children = rawAges.map(a => {
+        const parsed = parseInt(a, 10);
+        return {
+          age: parsed,
+          age_band: classifyChildAgeBand(parsed),
+        };
+      });
+      childCount = Math.max(childCount, children.length);
+      childrenFound = true;
+    }
+  }
+
+  // If child count specified but no ages given
+  if (childrenFound && children.length === 0 && childCount > 0) {
+    for (let i = 0; i < childCount; i++) {
+      children.push({ age_band: 'unknown' });
+    }
+  }
+
+  // Family of N shorthand
+  const familyMatch = lower.match(/\bfamily\s+of\s*([0-9]+)\b/);
+  if (familyMatch && !adultsFound && !childrenFound) {
+    const total = parseInt(familyMatch[1], 10);
+    adults = Math.min(2, total);
+    childCount = Math.max(0, total - adults);
+    children = Array.from({ length: childCount }, () => ({ age_band: 'unknown' as AgeBand }));
+    adultsFound = true;
+    childrenFound = true;
+  }
+
+  if (adultsFound || childrenFound) {
+    result.travelers = {
+      value: {
+        adults,
+        children_count: childCount,
+        children,
+      },
+      source_message_id: sourceMessageId,
+      source_type: 'explicit',
+      confidence: 0.98,
+      confirmation_status: 'confirmed',
+      updated_at: now,
+    };
+  }
+
+  // 4. Budget Extraction
+  // Matches "$1,500 total", "$250/night", "budget is $1500"
+  const budgetRegex = /\$([0-9,]+)(?:\s*(?:\/|per)\s*night|\s*(?:a\s*night|nightly))?|\b(?:budget\s*(?:is|of)?\s*\$?([0-9,]+))\b/i;
+  const budgetMatch = raw.match(budgetRegex);
+  if (budgetMatch) {
+    const rawVal = budgetMatch[1] || budgetMatch[2];
+    const amount = parseInt(rawVal.replace(/,/g, ''), 10);
+    
+    // Determine scope
+    const isPerNight = /\b(?:per\s*night|\/night|a\s*night|nightly)\b/i.test(lower);
+    const isTotal = /\b(?:total|entire\s*stay|total\s*budget|all\s*together)\b/i.test(lower);
+    const scope: 'total_stay' | 'per_night' = isPerNight ? 'per_night' : isTotal ? 'total_stay' : (amount > 600 ? 'total_stay' : 'per_night');
+
+    let calculatedPerNight: number | undefined;
+    if (scope === 'per_night') {
+      calculatedPerNight = amount;
+    } else if (result.travel_dates?.value.duration_nights && result.travel_dates.value.duration_nights > 0) {
+      calculatedPerNight = Math.round(amount / result.travel_dates.value.duration_nights);
+    }
+
+    result.budget = {
+      value: {
+        amount,
+        currency: 'USD',
+        scope,
+        calculated_per_night: calculatedPerNight,
+      },
+      source_message_id: sourceMessageId,
+      source_type: 'explicit',
+      confidence: 0.96,
+      confirmation_status: 'confirmed',
+      updated_at: now,
+    };
+  }
+
+  return result;
+}

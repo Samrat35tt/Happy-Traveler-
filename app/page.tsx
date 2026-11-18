@@ -1511,7 +1511,17 @@ export default function HappyTravelerApp() {
                               : "bg-white border border-[#d4deec] text-[#4B5F9B] font-normal rounded-tl-xs shadow-2xs"
                           }`}
                         >
-                          {typeof msg.text === "string" ? msg.text.replace(/\*\*/g, "") : msg.text}
+                          {(() => {
+                            if (typeof msg.text !== "string") return msg.text;
+                            let text = msg.text.replace(/\*\*/g, "");
+                            const hasCards = (msg.horizontalHotels && msg.horizontalHotels.length > 0) || (msg.potentialMatches && msg.potentialMatches.length > 0);
+                            if (hasCards && text.includes("Potential candidates in our catalog with incomplete records or failed requirements:")) {
+                              const marker = "Potential candidates in our catalog with incomplete records or failed requirements:";
+                              const prefix = text.split(marker)[0].trim();
+                              return `${prefix}\n\nHere are candidate properties in our catalog for your family to review as cards below:`;
+                            }
+                            return text;
+                          })()}
                         </div>
 
                         <span
@@ -1536,6 +1546,8 @@ export default function HappyTravelerApp() {
                         (msg.potentialMatches && msg.potentialMatches.length > 0) ||
                         msg.phase7Response?.status === "NO_ELIGIBLE_MATCHES" ||
                         msg.responseType === "NO_MATCH" ||
+                        msg.responseType === "SEARCH" ||
+                        msg.responseType === "HOTEL_SEARCH" ||
                         msg.responseType === "NEEDS_VERIFICATION") && (
                       <div className="sm:pl-12 w-full pt-1">
                         <RecommendationResultsView

@@ -1,0 +1,189 @@
+/**
+ * HappyTraveler — Phase 2: Understanding & Context Layer
+ * Module 05B: Requirement & Amenity Extractor
+ *
+ * Extracts specific facility requirements and classifies their priority
+ * based on customer language modality.
+ */
+
+import { ExtractedRequirementItem, RequirementClassification } from '../types';
+
+export function extractRequirementsFromMessage(
+  userMessage: string,
+  sourceMessageId: string | null = null
+): ExtractedRequirementItem[] {
+  const raw = (userMessage || '').trim();
+  const lower = raw.toLowerCase();
+  const now = new Date().toISOString();
+  const requirements: ExtractedRequirementItem[] = [];
+
+  function determinePriority(clause: string): RequirementClassification {
+    if (/\b(?:must\s+have|absolutely|need|required|mandatory|essential|only|have\s+to|definitely|strictly)\b/i.test(clause)) {
+      return 'MUST_HAVE';
+    }
+    if (/\b(?:would\s+be\s+nice|preferred|prefer|if\s+possible|bonus|ideally|optional|like\s+to\s+have)\b/i.test(clause)) {
+      return 'PREFERRED';
+    }
+    if (/\b(?:does\s+it\s+have|is\s+there|do\s+they\s+offer)\b/i.test(clause)) {
+      return 'INFORMATIONAL';
+    }
+    if (/\b(?:might\s+be|thinking\s+about|maybe|could\s+use)\b/i.test(clause)) {
+      return 'UNDECIDED';
+    }
+    // Default to MUST_HAVE if stated declaratively ("We need ...")
+    return 'MUST_HAVE';
+  }
+
+  // 1. Kitchen Facilities
+  if (/\b(?:full\s*kitchen|cooking\s*facilities|kitchenette|kitchen|stove|oven)\b/i.test(lower)) {
+    const isFull = /\bfull\s*kitchen\b/i.test(lower);
+    const isKitchenette = /\bkitchenette\b/i.test(lower);
+    const priority = determinePriority(lower);
+
+    requirements.push({
+      name: isFull ? 'full_kitchen' : isKitchenette ? 'kitchenette' : 'cooking_facilities',
+      field: 'kitchen',
+      value: isFull ? 'FULL_KITCHEN' : isKitchenette ? 'KITCHENETTE' : 'COOKING_FACILITIES',
+      classification: priority,
+      source_type: 'explicit',
+      status: priority === 'UNDECIDED' ? 'NEEDS_CLARIFICATION' : 'CONFIRMED',
+      confidence: 0.95,
+      source_message_id: sourceMessageId,
+      created_at: now,
+      updated_at: now,
+    });
+  }
+
+  // 2. Free Parking
+  if (/\b(?:free\s*parking|parking|garage|valet)\b/i.test(lower)) {
+    const isFree = /\bfree\s*parking\b/i.test(lower);
+    const priority = determinePriority(lower);
+
+    requirements.push({
+      name: isFree ? 'free_parking' : 'parking',
+      field: 'parking',
+      value: isFree ? 'FREE_PARKING' : 'PARKING',
+      classification: priority,
+      source_type: 'explicit',
+      status: 'CONFIRMED',
+      confidence: 0.95,
+      source_message_id: sourceMessageId,
+      created_at: now,
+      updated_at: now,
+    });
+  }
+
+  // 3. Laundry Facilities
+  if (/\b(?:in[- ]suite\s*(?:washer|laundry)|washer\s*(?:and|&)\s*dryer|laundry|guest\s*laundry)\b/i.test(lower)) {
+    const isInSuite = /\bin[- ]suite|in[- ]room|inside\s+the\s+room\b/i.test(lower);
+    const priority = determinePriority(lower);
+
+    requirements.push({
+      name: isInSuite ? 'in_suite_laundry' : 'guest_laundry',
+      field: 'laundry',
+      value: isInSuite ? 'IN_SUITE_WASHER_DRYER' : 'GUEST_LAUNDRY',
+      classification: priority,
+      source_type: 'explicit',
+      status: 'CONFIRMED',
+      confidence: 0.95,
+      source_message_id: sourceMessageId,
+      created_at: now,
+      updated_at: now,
+    });
+  }
+
+  // 4. Swimming Pool
+  if (/\b(?:swimming\s*pool|pool|heated\s*pool|water\s*park)\b/i.test(lower)) {
+    // If user says "pool would be nice, but it's optional", it is explicitly PREFERRED
+    const isOptional = /\boptional|would\s+be\s+nice|bonus|if\s+possible\b/i.test(lower);
+    const priority: RequirementClassification = isOptional ? 'PREFERRED' : determinePriority(lower);
+
+    requirements.push({
+      name: 'swimming_pool',
+      field: 'pool',
+      value: true,
+      classification: priority,
+      source_type: 'explicit',
+      status: 'CONFIRMED',
+      confidence: 0.95,
+      source_message_id: sourceMessageId,
+      created_at: now,
+      updated_at: now,
+    });
+  }
+
+  // 5. Connecting Rooms
+  if (/\b(?:connecting\s*rooms?|adjoining\s*rooms?)\b/i.test(lower)) {
+    const isGuaranteed = /\bguaranteed|confirmed\s+at\s+booking\b/i.test(lower);
+    const priority = determinePriority(lower);
+
+    requirements.push({
+      name: isGuaranteed ? 'guaranteed_connecting_rooms' : 'connecting_rooms',
+      field: 'connecting_rooms',
+      value: isGuaranteed ? 'GUARANTEED' : 'REQUESTED',
+      classification: priority,
+      source_type: 'explicit',
+      status: 'CONFIRMED',
+      confidence: 0.95,
+      source_message_id: sourceMessageId,
+      created_at: now,
+      updated_at: now,
+    });
+  }
+
+  // 6. Kids Club / Supervised Childcare
+  if (/\b(?:kids?\s*club|children'?s\s*club|supervised\s*(?:childcare|activities))\b/i.test(lower)) {
+    const priority = determinePriority(lower);
+    requirements.push({
+      name: 'kids_club',
+      field: 'kids_club',
+      value: true,
+      classification: priority,
+      source_type: 'explicit',
+      status: 'CONFIRMED',
+      confidence: 0.92,
+      source_message_id: sourceMessageId,
+      created_at: now,
+      updated_at: now,
+    });
+  }
+
+  // 7. Crib / Pack 'n Play
+  if (/\b(?:crib|pack\s*['n-]\s*play|baby\s*bed)\b/i.test(lower)) {
+    const priority = determinePriority(lower);
+    requirements.push({
+      name: 'crib',
+      field: 'crib',
+      value: true,
+      classification: priority,
+      source_type: 'explicit',
+      status: 'CONFIRMED',
+      confidence: 0.95,
+      source_message_id: sourceMessageId,
+      created_at: now,
+      updated_at: now,
+    });
+  }
+
+  // 8. Accessibility Features
+  if (/\b(?:wheelchair|accessible|step[- ]free|roll[- ]in\s*shower|elevator)\b/i.test(lower)) {
+    const isRollIn = /\broll[- ]in\s*shower\b/i.test(lower);
+    const isStepFree = /\bstep[- ]free\b/i.test(lower);
+    const priority = determinePriority(lower);
+
+    requirements.push({
+      name: isRollIn ? 'roll_in_shower' : isStepFree ? 'step_free_access' : 'accessible_room',
+      field: 'accessibility',
+      value: isRollIn ? 'ROLL_IN_SHOWER' : isStepFree ? 'STEP_FREE' : 'ACCESSIBLE_ROOM',
+      classification: priority,
+      source_type: 'explicit',
+      status: 'CONFIRMED',
+      confidence: 0.94,
+      source_message_id: sourceMessageId,
+      created_at: now,
+      updated_at: now,
+    });
+  }
+
+  return requirements;
+}

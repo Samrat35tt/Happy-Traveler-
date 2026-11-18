@@ -1,0 +1,211 @@
+/**
+ * HappyTraveler — Phase 2: Understanding & Context Layer
+ * Module 04A: Context Merger
+ *
+ * Implements strict, deterministic merge rules for combining newly extracted entities
+ * with historical conversation context.
+ */
+
+import {
+  EntityMetadata,
+  StructuredDates,
+  StructuredTravelers,
+  StructuredBudget,
+  ContextChangeType,
+  RequirementHistoryEntry,
+} from '../types';
+import { ExtractedTripEntities } from '../extraction/entity-extractor';
+
+export interface MergedContextResult {
+  destination?: EntityMetadata<string>;
+  travel_dates?: EntityMetadata<StructuredDates>;
+  travelers?: EntityMetadata<StructuredTravelers>;
+  budget?: EntityMetadata<StructuredBudget>;
+  trip_type?: EntityMetadata<string>;
+  changes: ContextChangeType[];
+  historyEntries: RequirementHistoryEntry[];
+}
+
+export function mergeContextEntities(
+  existing: {
+    destination?: EntityMetadata<string>;
+    travel_dates?: EntityMetadata<StructuredDates>;
+    travelers?: EntityMetadata<StructuredTravelers>;
+    budget?: EntityMetadata<StructuredBudget>;
+    trip_type?: EntityMetadata<string>;
+  },
+  fresh: ExtractedTripEntities,
+  turnMessageId: string | null = null
+): MergedContextResult {
+  const now = new Date().toISOString();
+  const changes: ContextChangeType[] = [];
+  const historyEntries: RequirementHistoryEntry[] = [];
+
+  // Helper for generating event ID
+  const genId = () => `evt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+  // 1. Destination Merge
+  let destination = existing.destination;
+  if (fresh.destination) {
+    if (!existing.destination) {
+      destination = fresh.destination;
+      changes.push('DESTINATION_ADDED');
+      historyEntries.push({
+        event_id: genId(),
+        field: 'destination',
+        event: 'DETECTED',
+        new_value: fresh.destination.value,
+        occurred_at: now,
+        source_message_id: turnMessageId,
+      });
+    } else if (existing.destination.value.toLowerCase() !== fresh.destination.value.toLowerCase()) {
+      // Destination Correction / Update
+      const prevVal = existing.destination.value;
+      destination = fresh.destination;
+      changes.push('DESTINATION_UPDATED');
+      historyEntries.push({
+        event_id: genId(),
+        field: 'destination',
+        event: 'VALUE_CHANGED',
+        previous_value: prevVal,
+        new_value: fresh.destination.value,
+        occurred_at: now,
+        source_message_id: turnMessageId,
+      });
+    }
+  }
+
+  // 2. Travel Dates Merge
+  let travel_dates = existing.travel_dates;
+  if (fresh.travel_dates) {
+    if (!existing.travel_dates) {
+      travel_dates = fresh.travel_dates;
+      changes.push('DATES_ADDED');
+      historyEntries.push({
+        event_id: genId(),
+        field: 'dates',
+        event: 'DETECTED',
+        new_value: fresh.travel_dates.value,
+        occurred_at: now,
+        source_message_id: turnMessageId,
+      });
+    } else {
+      const eVal = existing.travel_dates.value;
+      const fVal = fresh.travel_dates.value;
+      const isChanged = eVal.check_in !== fVal.check_in || eVal.check_out !== fVal.check_out;
+
+      if (isChanged) {
+        travel_dates = fresh.travel_dates;
+        changes.push('DATES_UPDATED');
+        historyEntries.push({
+          event_id: genId(),
+          field: 'dates',
+          event: 'VALUE_CHANGED',
+          previous_value: eVal,
+          new_value: fVal,
+          occurred_at: now,
+          source_message_id: turnMessageId,
+        });
+      }
+    }
+  }
+
+  // 3. Travelers Merge
+  let travelers = existing.travelers;
+  if (fresh.travelers) {
+    if (!existing.travelers) {
+      travelers = fresh.travelers;
+      changes.push('TRAVELERS_ADDED');
+      historyEntries.push({
+        event_id: genId(),
+        field: 'travelers',
+        event: 'DETECTED',
+        new_value: fresh.travelers.value,
+        occurred_at: now,
+        source_message_id: turnMessageId,
+      });
+    } else {
+      const eT = existing.travelers.value;
+      const fT = fresh.travelers.value;
+      const isChanged = eT.adults !== fT.adults || eT.children_count !== fT.children_count || JSON.stringify(eT.children) !== JSON.stringify(fT.children);
+
+      if (isChanged) {
+        // If fresh only has children or only adults, merge sensibly
+        const mergedAdults = fT.adults > 0 ? fT.adults : eT.adults;
+        const mergedChildren = fT.children.length > 0 ? fT.children : eT.children;
+        const mergedCount = fT.children_count > 0 ? fT.children_count : eT.children_count;
+
+        travelers = {
+          value: {
+            adults: mergedAdults,
+            children_count: mergedCount,
+            children: mergedChildren,
+          },
+          source_message_id: turnMessageId,
+          source_type: 'explicit',
+          confidence: 0.98,
+          confirmation_status: 'confirmed',
+          updated_at: now,
+        };
+
+        changes.push('TRAVELERS_UPDATED');
+        historyEntries.push({
+          event_id: genId(),
+          field: 'travelers',
+          event: 'VALUE_CHANGED',
+          previous_value: eT,
+          new_value: travelers.value,
+          occurred_at: now,
+          source_message_id: turnMessageId,
+        });
+      }
+    }
+  }
+
+  // 4. Budget Merge
+  let budget = existing.budget;
+  if (fresh.budget) {
+    if (!existing.budget) {
+      budget = fresh.budget;
+      changes.push('BUDGET_ADDED');
+      historyEntries.push({
+        event_id: genId(),
+        field: 'budget',
+        event: 'DETECTED',
+        new_value: fresh.budget.value,
+        occurred_at: now,
+        source_message_id: turnMessageId,
+      });
+    } else {
+      const eB = existing.budget.value;
+      const fB = fresh.budget.value;
+      if (eB.amount !== fB.amount || eB.scope !== fB.scope) {
+        budget = fresh.budget;
+        changes.push('BUDGET_UPDATED');
+        historyEntries.push({
+          event_id: genId(),
+          field: 'budget',
+          event: 'VALUE_CHANGED',
+          previous_value: eB,
+          new_value: fB,
+          occurred_at: now,
+          source_message_id: turnMessageId,
+        });
+      }
+    }
+  }
+
+  if (changes.length === 0) {
+    changes.push('NO_CHANGE');
+  }
+
+  return {
+    destination,
+    travel_dates,
+    travelers,
+    budget,
+    trip_type: existing.trip_type,
+    changes,
+    historyEntries,
+  };
+}
