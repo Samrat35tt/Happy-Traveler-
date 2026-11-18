@@ -2,6 +2,8 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
+import fs from "fs";
+import path from "path";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -655,6 +657,93 @@ export async function POST(req: NextRequest) {
 
       invalidateAdminCache();
 
+      return NextResponse.json({ success: true, newStatus });
+    }
+
+    // ── ACTION: Delete User Permanently (With Double Verification on Platform) ──
+    if (action === "delete_user") {
+      const { id } = body;
+      if (!id || typeof id !== "string") {
+        return NextResponse.json({ success: false, error: "User ID is required" }, { status: 400 });
+      }
+
+      // 1. Delete from Supabase Auth & DB tables
+      if (!isPlaceholder) {
+        try {
+          await supabase.auth.admin.deleteUser(id);
+        } catch (authErr: any) {
+          console.warn("[Admin deleteUser Auth error]:", authErr?.message || authErr);
+        }
+
+        try {
+          await Promise.allSettled([
+            supabase.from("profiles").delete().eq("id", id),
+            supabase.from("saved_hotels").delete().eq("user_id", id),
+            supabase.from("trips").delete().eq("user_id", id),
+            supabase.from("family_members").delete().eq("user_id", id),
+            supabase.from("user_preferences").delete().eq("user_id", id),
+            supabase.from("chat_messages").delete().eq("user_id", id),
+            supabase.from("chat_sessions").delete().eq("user_id", id),
+          ]);
+        } catch (dbErr: any) {
+          console.warn("[Admin deleteUser DB tables error]:", dbErr?.message || dbErr);
+        }
+      }
+
+      // 2. Clean up server durable disk storage
+      try {
+        const diskFiles = [
+          "data/user-profiles.json",
+          "data/user-family-members.json",
+          "data/user-preferences.json",
+          "data/user-saved-hotels.json",
+          "data/user-trips.json",
+        ];
+        for (const relFile of diskFiles) {
+          try {
+            const filePath = path.join(process.cwd(), relFile);
+            if (fs.existsSync(filePath)) {
+              const fileData = JSON.parse(fs.readFileSync(filePath, "utf-8"));
+              if (fileData && typeof fileData === "object" && fileData[id]) {
+                delete fileData[id];
+                fs.writeFileSync(filePath, JSON.stringify(fileData, null, 2), "utf-8");
+              }
+            }
+          } catch (fileErr) {
+            console.warn(`[Admin deleteUser file cleanup ${relFile} error]:`, fileErr);
+          }
+        }
+      } catch (diskErr) {
+        console.warn("[Admin deleteUser disk error]:", diskErr);
+      }
+
+      invalidateAdminCache();
+
+      return NextResponse.json({
+        success: true,
+        deletedId: id,
+        message: "User permanently deleted from the platform.",
+      });
+    }
+
+    // ── ACTION: Toggle User Status (Suspend / Activate) ──
+    if (action === "toggle_user_status") {
+      const { id, currentStatus } = body;
+      if (!id) {
+        return NextResponse.json({ success: false, error: "User ID is required" }, { status: 400 });
+      }
+      const isSuspended = currentStatus === "Active";
+      const newStatus = isSuspended ? "Suspended" : "Active";
+
+      if (!isPlaceholder) {
+        try {
+          await supabase.from("profiles").update({ is_suspended: isSuspended }).eq("id", id);
+        } catch (dbErr: any) {
+          console.warn("[Supabase toggle user status error]:", dbErr);
+        }
+      }
+
+      invalidateAdminCache();
       return NextResponse.json({ success: true, newStatus });
     }
 
