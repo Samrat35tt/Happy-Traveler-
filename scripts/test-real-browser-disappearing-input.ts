@@ -400,17 +400,28 @@ async function runBrowserTest() {
     console.log('🎉 ALL REAL BROWSER AUTOMATION TESTS PASSED SUCCESSFULLY (100%)');
     console.log('========================================================================\n');
   } finally {
-    if (client) client.close();
+    if (client) {
+      try { client.close(); } catch {}
+    }
     if (chromeProcess) {
-      chromeProcess.kill();
+      try { chromeProcess.kill('SIGKILL'); } catch {}
     }
     if (serverProcess) {
-      serverProcess.kill();
+      try { serverProcess.kill('SIGKILL'); } catch {}
     }
+    try {
+      const { execSync } = await import('child_process');
+      execSync(`lsof -ti:${APP_PORT} | xargs kill -9 2>/dev/null || true`);
+      execSync(`fuser -k ${APP_PORT}/tcp 2>/dev/null || true`);
+    } catch {}
   }
 }
 
-runBrowserTest().catch(err => {
-  console.error('\n❌ Browser Automation Test Failed:', err);
-  process.exit(1);
-});
+runBrowserTest()
+  .then(() => {
+    process.exit(0);
+  })
+  .catch(err => {
+    console.error('\n❌ Browser Automation Test Failed:', err);
+    process.exit(1);
+  });
