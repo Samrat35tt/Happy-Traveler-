@@ -37,6 +37,10 @@ import {
   writeUserScopedCache,
   readUserScopedCache,
 } from "@/lib/auth/client-cache";
+import {
+  FamilyTravelerAvatar,
+  resolveTravelerMetadata,
+} from "./FamilyTravelerAvatar";
 
 interface EditProfileViewProps {
   onBack: () => void;
@@ -55,8 +59,8 @@ interface EditProfileViewProps {
 interface FamilyMemberItem {
   id: string;
   name: string;
-  relationship: "partner" | "child" | "infant" | "other";
-  category?: "ADULT" | "CHILD" | "INFANT" | "SENIOR";
+  relationship: string;
+  category?: string;
   age: number;
   ageBand?: string;
   birthYearMonth?: string;
@@ -79,13 +83,65 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
   const [familyMembers, setFamilyMembers] = useState<FamilyMemberItem[]>([]);
   const [isAddMemberOpen, setIsAddMemberOpen] = useState(false);
   const [newMemberName, setNewMemberName] = useState("");
-  const [newMemberRole, setNewMemberRole] = useState<"partner" | "child" | "infant" | "other">("child");
-  const [newMemberCategory, setNewMemberCategory] = useState<"ADULT" | "CHILD" | "INFANT" | "SENIOR">("CHILD");
+  const [newMemberRole, setNewMemberRole] = useState<string>("child");
+  const [newMemberCategory, setNewMemberCategory] = useState<string>("CHILD");
   const [newMemberAgeBand, setNewMemberAgeBand] = useState<string>("child_4_12");
   const [newMemberBirthYM, setNewMemberBirthYM] = useState<string>("");
   const [newMemberAge, setNewMemberAge] = useState<number>(6);
   const [newMemberAccommodations, setNewMemberAccommodations] = useState<string[]>([]);
   const [newMemberAccessibility, setNewMemberAccessibility] = useState<string[]>([]);
+
+  const handleAgeChange = (ageVal: number) => {
+    setNewMemberAge(ageVal);
+    if (ageVal < 2) {
+      setNewMemberCategory("INFANT");
+      setNewMemberAgeBand("infant_0_2");
+      if (newMemberRole === "child") setNewMemberRole("infant");
+    } else if (ageVal < 4) {
+      setNewMemberCategory("CHILD");
+      setNewMemberAgeBand("toddler_2_4");
+      if (newMemberRole === "infant") setNewMemberRole("child");
+    } else if (ageVal <= 12) {
+      setNewMemberCategory("CHILD");
+      setNewMemberAgeBand("child_4_12");
+      if (newMemberRole === "infant") setNewMemberRole("child");
+    } else if (ageVal <= 17) {
+      setNewMemberCategory("CHILD");
+      setNewMemberAgeBand("teen_13_17");
+      if (newMemberRole === "infant") setNewMemberRole("child");
+    } else if (ageVal < 65) {
+      setNewMemberCategory("ADULT");
+      setNewMemberAgeBand("adult_18_64");
+      if (newMemberRole === "child" || newMemberRole === "infant") setNewMemberRole("partner");
+    } else {
+      setNewMemberCategory("SENIOR");
+      setNewMemberAgeBand("senior_65_plus");
+      if (newMemberRole === "child" || newMemberRole === "infant" || newMemberRole === "partner") {
+        setNewMemberRole("grandmother");
+      }
+    }
+  };
+
+  const handleRoleChange = (role: string) => {
+    setNewMemberRole(role);
+    if (role === "grandmother" || role === "grandfather") {
+      setNewMemberCategory("SENIOR");
+      setNewMemberAgeBand("senior_65_plus");
+      if (newMemberAge < 65) setNewMemberAge(70);
+    } else if (role === "infant") {
+      setNewMemberCategory("INFANT");
+      setNewMemberAgeBand("infant_0_2");
+      if (newMemberAge >= 2) setNewMemberAge(1);
+    } else if (role === "partner" || role === "parent") {
+      setNewMemberCategory("ADULT");
+      setNewMemberAgeBand("adult_18_64");
+      if (newMemberAge < 18 || newMemberAge >= 65) setNewMemberAge(35);
+    } else if (role === "child") {
+      setNewMemberCategory("CHILD");
+      setNewMemberAgeBand("child_4_12");
+      if (newMemberAge < 2 || newMemberAge >= 18) setNewMemberAge(7);
+    }
+  };
 
   // Travel Preferences Toggle State with Priority Levels (§7)
   const [selectedPrefs, setSelectedPrefs] = useState<{ [key: string]: boolean }>({
@@ -253,12 +309,21 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
     e.preventDefault();
     if (!newMemberName.trim()) return;
 
-    const newMember: FamilyMemberItem = {
-      id: `member-${Date.now()}`,
-      name: newMemberName.trim(),
+    const trimmedName = newMemberName.trim();
+    const meta = resolveTravelerMetadata({
+      name: trimmedName,
       relationship: newMemberRole,
       category: newMemberCategory,
+      age: Number(newMemberAge) || 5,
       ageBand: newMemberAgeBand,
+    });
+
+    const newMember: FamilyMemberItem = {
+      id: `member-${Date.now()}`,
+      name: trimmedName,
+      relationship: (newMemberRole && newMemberRole !== "child") ? newMemberRole : meta.displayRelationship.toLowerCase(),
+      category: newMemberCategory || (meta.roleType === "grandmother" || meta.roleType === "grandfather" ? "SENIOR" : meta.roleType === "baby" ? "INFANT" : meta.roleType.startsWith("child") ? "CHILD" : "ADULT"),
+      ageBand: newMemberAgeBand || (meta.roleType === "grandmother" || meta.roleType === "grandfather" ? "senior_65_plus" : "child_4_12"),
       birthYearMonth: newMemberBirthYM || undefined,
       accommodationRequirements: newMemberAccommodations,
       accessibilityRequirements: newMemberAccessibility,
@@ -280,7 +345,10 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
     }
 
     setNewMemberName("");
+    setNewMemberRole("child");
     setNewMemberAge(6);
+    setNewMemberCategory("CHILD");
+    setNewMemberAgeBand("child_4_12");
     setNewMemberBirthYM("");
     setNewMemberAccommodations([]);
     setNewMemberAccessibility([]);
@@ -603,32 +671,38 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                 No travelers added yet. Click "+ Add Traveler" to configure child age bands.
               </div>
             ) : (
-              <div className="pt-4 flex items-center gap-4 overflow-x-auto pb-1">
-                {familyMembers.map((member) => (
-                  <div key={member.id} className="flex flex-col items-center text-center relative group shrink-0 w-28">
-                    <div className="relative">
-                      <div className="w-13 h-13 rounded-full bg-[#ECF1F9] text-[#4B5F9B] font-bold text-lg flex items-center justify-center shadow-xs">
-                        {member.name.charAt(0).toUpperCase()}
+              <div className="pt-4 flex items-center gap-4 overflow-x-auto pb-2">
+                {familyMembers.map((member) => {
+                  const meta = resolveTravelerMetadata(member);
+                  return (
+                    <div
+                      key={member.id}
+                      className="flex flex-col items-center text-center relative group shrink-0 w-28 p-2 rounded-2xl hover:bg-gray-50/80 transition-colors"
+                    >
+                      <div className="relative">
+                        <FamilyTravelerAvatar member={member} size={56} />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveMember(member.id, member.name)}
+                          className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-white border border-red-300 text-red-500 shadow-xs flex items-center justify-center hover:bg-red-600 hover:text-white transition-all z-10"
+                          title={`Remove ${member.name}`}
+                          aria-label={`Remove ${member.name}`}
+                        >
+                          <X className="w-3 h-3 stroke-[2.5]" />
+                        </button>
                       </div>
-                      <button
-                        onClick={() => handleRemoveMember(member.id)}
-                        className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-red-50 border border-red-200 text-red-600 flex items-center justify-center hover:bg-red-600 hover:text-white transition-colors"
-                        title="Remove member"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </div>
-                    <div className="text-xs font-bold text-gray-800 mt-2 truncate w-full">{member.name}</div>
-                    <div className="text-[11px] text-gray-500 capitalize">
-                      {member.relationship} ({member.age}y)
-                    </div>
-                    {member.ageBand && (
-                      <span className="text-[10px] text-[#4B5F9B] bg-blue-50 px-1.5 py-0.2 rounded mt-0.5">
-                        {member.ageBand.replace(/_/g, ' ')}
+                      <div className="text-xs font-bold text-gray-900 mt-2 truncate w-full px-1">
+                        {member.name}
+                      </div>
+                      <div className="text-[11px] text-gray-500 capitalize">
+                        {meta.displayRelationship} ({meta.displayAge})
+                      </div>
+                      <span className="text-[10px] text-[#4B5F9B] bg-blue-50 px-2 py-0.5 rounded-md mt-1 font-medium border border-blue-100">
+                        {meta.displayAgeBand}
                       </span>
-                    )}
-                  </div>
-                ))}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -836,6 +910,43 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
             </div>
 
             <form onSubmit={handleAddMember} className="space-y-3.5">
+              {/* Real-Time Avatar & Role Preview */}
+              <div className="flex items-center gap-3.5 p-3 rounded-2xl bg-gray-50 border border-gray-200/80">
+                <FamilyTravelerAvatar
+                  member={{
+                    name: newMemberName || "Traveler",
+                    relationship: newMemberRole,
+                    category: newMemberCategory,
+                    age: newMemberAge,
+                    ageBand: newMemberAgeBand,
+                  }}
+                  size={52}
+                />
+                <div>
+                  <div className="text-xs font-bold text-gray-900">
+                    {newMemberName.trim() || "Traveler Name"}
+                  </div>
+                  <div className="text-[11px] text-gray-500 capitalize">
+                    {resolveTravelerMetadata({
+                      name: newMemberName,
+                      relationship: newMemberRole,
+                      category: newMemberCategory,
+                      age: newMemberAge,
+                      ageBand: newMemberAgeBand,
+                    }).displayRelationship} ({newMemberAge}y)
+                  </div>
+                  <div className="text-[10px] text-[#4B5F9B] font-semibold mt-0.5">
+                    {resolveTravelerMetadata({
+                      name: newMemberName,
+                      relationship: newMemberRole,
+                      category: newMemberCategory,
+                      age: newMemberAge,
+                      ageBand: newMemberAgeBand,
+                    }).displayAgeBand}
+                  </div>
+                </div>
+              </div>
+
               <div>
                 <label className="block text-xs font-semibold text-gray-700 mb-1">
                   Nickname or Identifier
@@ -843,11 +954,56 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                 <input
                   type="text"
                   required
-                  placeholder="e.g. Maya or Child 1"
+                  placeholder="e.g. Emma, Levi, or Grandmother"
                   value={newMemberName}
-                  onChange={(e) => setNewMemberName(e.target.value)}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setNewMemberName(val);
+                    const low = val.toLowerCase();
+                    if ((low.includes("grandmother") || low.includes("grandma") || low.includes("nana") || low.includes("granny")) && newMemberRole !== "grandmother") {
+                      handleRoleChange("grandmother");
+                    } else if ((low.includes("grandfather") || low.includes("grandpa") || low.includes("papa") || low.includes("granddad")) && newMemberRole !== "grandfather") {
+                      handleRoleChange("grandfather");
+                    }
+                  }}
                   className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
                 />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Relationship / Role
+                  </label>
+                  <select
+                    value={newMemberRole}
+                    onChange={(e) => handleRoleChange(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
+                  >
+                    <option value="child">Child</option>
+                    <option value="partner">Partner / Spouse</option>
+                    <option value="grandmother">Grandmother</option>
+                    <option value="grandfather">Grandfather</option>
+                    <option value="parent">Parent</option>
+                    <option value="infant">Infant / Baby</option>
+                    <option value="other">Other Relative</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Current Age (years)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="120"
+                    required
+                    value={newMemberAge}
+                    onChange={(e) => handleAgeChange(Number(e.target.value))}
+                    className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -894,35 +1050,18 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">
-                    Current Age (years)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    max="120"
-                    required
-                    value={newMemberAge}
-                    onChange={(e) => setNewMemberAge(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-gray-700 mb-1">
-                    Birth Month & Year (opt.)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="YYYY-MM"
-                    pattern="\d{4}-\d{2}"
-                    value={newMemberBirthYM}
-                    onChange={(e) => setNewMemberBirthYM(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
-                  />
-                </div>
+              <div>
+                <label className="block text-xs font-semibold text-gray-700 mb-1">
+                  Birth Month & Year (opt.)
+                </label>
+                <input
+                  type="text"
+                  placeholder="YYYY-MM"
+                  pattern="\d{4}-\d{2}"
+                  value={newMemberBirthYM}
+                  onChange={(e) => setNewMemberBirthYM(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-gray-300 text-sm outline-none focus:border-[#4B5F9B]"
+                />
               </div>
 
               <div>

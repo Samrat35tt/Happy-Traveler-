@@ -40,6 +40,10 @@ import {
   readUserScopedCache,
   writeUserScopedCache,
 } from "@/lib/auth/client-cache";
+import {
+  FamilyTravelerAvatar,
+  resolveTravelerMetadata,
+} from "./FamilyTravelerAvatar";
 
 interface ProfileViewProps {
   onSelectTrip: () => void;
@@ -469,37 +473,38 @@ export function ProfileView({
           </div>
         ) : (
           <div className="pt-2 flex items-stretch gap-4 overflow-x-auto pb-2">
-            {familyMembers.map((member) => (
-              <div
-                key={member.id}
-                className="flex flex-col items-center text-center shrink-0 w-36 p-3 rounded-2xl bg-gray-50/70 border border-gray-100 hover:border-[#4B5F9B]/30 transition-all shadow-2xs"
-              >
-                <div className="w-12 h-12 rounded-full bg-[#ECF1F9] text-[#4B5F9B] font-bold text-base flex items-center justify-center shadow-xs">
-                  {member.name.charAt(0).toUpperCase()}
-                </div>
-                <div className="text-xs font-bold text-gray-800 mt-2 truncate w-full">
-                  {member.name}
-                </div>
-                <div className="text-[11px] text-gray-500 capitalize">
-                  {member.relationship}
-                </div>
-                {/* Age band badge (§5) */}
-                <div className="mt-1 text-[10px] font-semibold px-2 py-0.5 bg-white border border-gray-200 rounded-full text-[#4B5F9B]">
-                  {member.ageBand ? member.ageBand.replace(/_/g, ' ') : member.age !== undefined ? `Age ${member.age}` : 'Age UNKNOWN'}
-                </div>
-
-                {/* Accommodations & Accessibility badges */}
-                {member.accommodationRequirements && member.accommodationRequirements.length > 0 && (
-                  <div className="mt-1 flex flex-wrap gap-0.5 justify-center">
-                    {member.accommodationRequirements.slice(0, 2).map((req, i) => (
-                      <span key={i} className="text-[9px] bg-amber-50 text-amber-700 px-1.5 py-0.2 rounded">
-                        {req}
-                      </span>
-                    ))}
+            {familyMembers.map((member) => {
+              const meta = resolveTravelerMetadata(member);
+              return (
+                <div
+                  key={member.id}
+                  className="flex flex-col items-center text-center shrink-0 w-36 p-3 rounded-2xl bg-gray-50/70 border border-gray-100 hover:border-[#4B5F9B]/30 transition-all shadow-2xs"
+                >
+                  <FamilyTravelerAvatar member={member} size={50} />
+                  <div className="text-xs font-bold text-gray-900 mt-2 truncate w-full px-1">
+                    {member.name}
                   </div>
-                )}
-              </div>
-            ))}
+                  <div className="text-[11px] text-gray-500 capitalize">
+                    {meta.displayRelationship} ({meta.displayAge})
+                  </div>
+                  {/* Age band badge (§5) */}
+                  <div className="mt-1 text-[10px] font-semibold px-2 py-0.5 bg-white border border-gray-200 rounded-full text-[#4B5F9B]">
+                    {meta.displayAgeBand}
+                  </div>
+
+                  {/* Accommodations & Accessibility badges */}
+                  {member.accommodationRequirements && member.accommodationRequirements.length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-0.5 justify-center">
+                      {member.accommodationRequirements.slice(0, 2).map((req, i) => (
+                        <span key={i} className="text-[9px] bg-amber-50 text-amber-700 px-1.5 py-0.2 rounded">
+                          {req}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
