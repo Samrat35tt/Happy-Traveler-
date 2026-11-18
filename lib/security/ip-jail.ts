@@ -26,7 +26,7 @@ export interface SharedBlacklistStore {
     ip: string,
     reason: string,
     durationMinutes: number
-  ): Promise<{ bannedUntil: Date; reason: string }> | { bannedUntil: Date; reason: string };
+  ): Promise<{ bannedUntil: Date; reason: string; distributed?: boolean }> | { bannedUntil: Date; reason: string; distributed?: boolean };
   unban(ip: string): Promise<boolean> | boolean;
 }
 
@@ -81,6 +81,13 @@ export class RedisBlacklistStore implements SharedBlacklistStore {
       };
     } catch (err: any) {
       console.error('[REDIS BLACKLIST GET ERROR]', err.message);
+      if (process.env.NODE_ENV === 'production' || process.env.RENDER === 'true') {
+        return {
+          blacklisted: true,
+          reason: 'Security Store Unavailable: Fail-closed due to distributed security store connection error.',
+          remainingMinutes: 60,
+        };
+      }
       return isIpBlacklisted(cleanIp);
     }
   }
@@ -89,7 +96,7 @@ export class RedisBlacklistStore implements SharedBlacklistStore {
     ip: string,
     reason: string,
     durationMinutes: number = 60
-  ): Promise<{ bannedUntil: Date; reason: string }> {
+  ): Promise<{ bannedUntil: Date; reason: string; distributed?: boolean }> {
     const cleanIp = ip.trim();
     try {
       const key = `jail:${cleanIp}`;
@@ -117,10 +124,18 @@ export class RedisBlacklistStore implements SharedBlacklistStore {
       return {
         bannedUntil: new Date(bannedUntilMs),
         reason,
+        distributed: true,
       };
     } catch (err: any) {
       console.error('[REDIS BLACKLIST SET ERROR]', err.message);
-      return blacklistIp(cleanIp, reason, durationMinutes);
+      const localResult = blacklistIp(cleanIp, reason, durationMinutes);
+      if (process.env.NODE_ENV === 'production' || process.env.RENDER === 'true') {
+        throw new Error(`REDIS_BLACKLIST_SET_ERROR: Failed to persist blacklist entry to shared Redis: ${err.message}`);
+      }
+      return {
+        ...localResult,
+        distributed: false,
+      };
     }
   }
 
@@ -132,6 +147,9 @@ export class RedisBlacklistStore implements SharedBlacklistStore {
       return res > 0;
     } catch (err: any) {
       console.error('[REDIS BLACKLIST DEL ERROR]', err.message);
+      if (process.env.NODE_ENV === 'production' || process.env.RENDER === 'true') {
+        throw new Error(`REDIS_BLACKLIST_DEL_ERROR: Failed to remove blacklist entry from shared Redis: ${err.message}`);
+      }
       return unbanIp(cleanIp);
     }
   }
@@ -255,7 +273,7 @@ export async function blacklistIpShared(
   ip: string,
   reason: string,
   durationMinutes: number = 60
-): Promise<{ bannedUntil: Date; reason: string }> {
+): Promise<{ bannedUntil: Date; reason: string; distributed?: boolean }> {
   const cleanIp = ip.trim();
 
   const store = getSharedBlacklistStore();
@@ -263,7 +281,15 @@ export async function blacklistIpShared(
     return await store.blacklist(cleanIp, reason, durationMinutes);
   }
 
-  return blacklistIp(cleanIp, reason, durationMinutes);
+  const local = blacklistIp(cleanIp, reason, durationMinutes);
+  if ((process.env.NODE_ENV === 'production' || process.env.RENDER === 'true') && process.env.ALLOW_LOCAL_RATE_LIMIT_IN_PROD !== 'true') {
+    throw new Error('REDIS_BLACKLIST_STORE_UNCONFIGURED: Shared Redis store is required in production.');
+  }
+
+  return {
+    ...local,
+    distributed: false,
+  };
 }
 
 /**

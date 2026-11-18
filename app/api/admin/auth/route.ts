@@ -8,6 +8,12 @@ export async function POST(req: NextRequest) {
   try {
     // 1. Client IP Resolution using trusted proxy boundary
     const clientIp = getTrustedClientIp(req.headers);
+    if (clientIp === 'untrusted_direct_connection' && (process.env.NODE_ENV === 'production' || process.env.RENDER === 'true')) {
+      return NextResponse.json(
+        { success: false, error: 'Access denied: Untrusted direct connection without verified reverse-proxy boundary.' },
+        { status: 403 }
+      );
+    }
 
     // 2. Check if IP is permanently or temporarily blacklisted (Shared across instances)
     const jailCheck = await isIpBlacklistedShared(clientIp);

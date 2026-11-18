@@ -125,7 +125,12 @@ export async function POST(req: NextRequest) {
     // 5. Adversarial Threat & Prompt Injection Inspection
     const threatCheck = inspectSecurityThreat(trimmedMessage);
     if (!threatCheck.isSafe) {
-      blacklistIp(clientIp, `Malicious security exploit attempt: ${threatCheck.threatType}`, 60);
+      try {
+        await blacklistIpShared(clientIp, `Malicious security exploit attempt: ${threatCheck.threatType}`, 60);
+      } catch (err: any) {
+        console.error('[PROMPT_THREAT_BLACKLIST_ERROR]', err.message);
+        blacklistIp(clientIp, `Malicious security exploit attempt: ${threatCheck.threatType}`, 60);
+      }
 
       return NextResponse.json(
         {

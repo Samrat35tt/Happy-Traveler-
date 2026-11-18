@@ -11,6 +11,14 @@ import { getTrustedClientIp } from '@/lib/security/trusted-ip';
  */
 export async function POST(req: NextRequest) {
   try {
+    const ipAddress = getTrustedClientIp(req.headers);
+    if (ipAddress === 'untrusted_direct_connection' && (process.env.NODE_ENV === 'production' || process.env.RENDER === 'true')) {
+      return NextResponse.json(
+        { success: false, error: 'Access denied: Untrusted direct connection without verified reverse-proxy boundary.' },
+        { status: 403 }
+      );
+    }
+
     const { user, supabase } = await getAuthenticatedUser(req);
     if (!user) {
       return NextResponse.json(
@@ -46,8 +54,6 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
-
-    const ipAddress = getTrustedClientIp(req.headers);
 
     const consentRecord = await recordUserConsent(
       user.id,

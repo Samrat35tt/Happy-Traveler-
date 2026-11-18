@@ -73,6 +73,13 @@ export async function POST(req: NextRequest) {
   try {
     // 1. Rate Limiting Check using trusted proxy boundary
     const clientIp = getTrustedClientIp(req.headers);
+    if (clientIp === 'untrusted_direct_connection' && (process.env.NODE_ENV === 'production' || process.env.RENDER === 'true')) {
+      return NextResponse.json(
+        { success: false, error: 'Access denied: Untrusted direct connection without verified reverse-proxy boundary.' },
+        { status: 403 }
+      );
+    }
+
     const authHeader = req.headers.get('authorization') || '';
     const rateLimitIdentifier = authHeader.length > 20 ? authHeader.slice(-20) : clientIp;
 
