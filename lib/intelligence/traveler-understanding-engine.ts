@@ -267,6 +267,40 @@ function loadDiskSavedHotels(userId: string): any[] {
   return [];
 }
 
+export function loadDiskProfile(userId: string): any | null {
+  try {
+    const filePath = path.join(process.cwd(), 'data', 'user-profiles.json');
+    if (fs.existsSync(filePath)) {
+      const all = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      return all[userId] || null;
+    }
+  } catch (e) {}
+  return null;
+}
+
+export function saveDiskProfile(userId: string, profile: any): void {
+  try {
+    const dataDir = path.join(process.cwd(), 'data');
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
+    const filePath = path.join(dataDir, 'user-profiles.json');
+    let all: Record<string, any> = {};
+    if (fs.existsSync(filePath)) {
+      try {
+        all = JSON.parse(fs.readFileSync(filePath, 'utf8')) || {};
+      } catch (e) {}
+    }
+    all[userId] = {
+      ...(all[userId] || {}),
+      ...profile,
+      id: userId,
+      updatedAt: new Date().toISOString(),
+    };
+    fs.writeFileSync(filePath, JSON.stringify(all, null, 2), 'utf8');
+  } catch (e) {}
+}
+
 /**
  * Builds a structured, complete traveler context for an authenticated user.
  * Strictly queries records where user_id = userId.
@@ -318,6 +352,17 @@ export async function buildTravelerUnderstanding(
         preferred_language: memoryProfile.preferredLanguage,
       };
     }
+  }
+
+  const diskProfile = loadDiskProfile(userId);
+  if (diskProfile) {
+    dbProfile = {
+      full_name: dbProfile?.full_name || diskProfile.fullName || diskProfile.full_name,
+      email: dbProfile?.email || diskProfile.email,
+      location: (dbProfile?.location && dbProfile.location !== 'Not set' && dbProfile.location !== 'Global') ? dbProfile.location : (diskProfile.location || dbProfile?.location),
+      travel_style: (dbProfile?.travel_style && dbProfile.travel_style !== 'Family Leisure' && dbProfile.travel_style !== 'Family Focused') ? dbProfile.travel_style : (diskProfile.travelStyle || diskProfile.travel_style || dbProfile?.travel_style),
+      preferred_language: dbProfile?.preferred_language || diskProfile.preferredLanguage,
+    };
   }
 
   // 2. Fetch family members
@@ -488,7 +533,14 @@ export async function buildTravelerUnderstanding(
   const poolVal = explicitPrefs.requiresPool ?? (childrenCount > 0);
 
   // 9. Destinations from trips and preferences (no clicks)
-  const preferredDestinationsList = explicitPrefs.preferredDestinations || [];
+  const preferredDestinationsList = explicitPrefs.preferredDestinations ? [...explicitPrefs.preferredDestinations] : [];
+  if (diskProfile?.preferredDestinations && Array.isArray(diskProfile.preferredDestinations)) {
+    for (const d of diskProfile.preferredDestinations) {
+      if (d && !preferredDestinationsList.includes(d)) {
+        preferredDestinationsList.push(d);
+      }
+    }
+  }
   if (preferredDestinationsList.length === 0 && dbTrips.length > 0) {
     for (const t of dbTrips) {
       if (t.destination && !preferredDestinationsList.includes(t.destination)) {
