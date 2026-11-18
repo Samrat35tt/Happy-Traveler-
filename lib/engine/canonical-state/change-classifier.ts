@@ -1,0 +1,868 @@
+/**
+ * HappyTraveler — Canonical Conversation State & Requirement Lifecycle Engine
+ * Module: Context Change Classifier
+ *
+ * Implements Section 5, Section 6, and Context Change Classification.
+ */
+
+import {
+  CanonicalConversationState,
+  ContextChangeType,
+  RequirementField,
+  RequirementPriority,
+  RequirementProvenance,
+  TravelRequirement,
+} from './types';
+import { getActiveRequirementForField, getRemovedRequirementForField } from './lifecycle-engine';
+
+export interface ClassifiedSignal {
+  changeType: ContextChangeType;
+  field: RequirementField;
+  value: any;
+  priority: RequirementPriority;
+  provenance: RequirementProvenance;
+  confidence: number;
+  reason: string;
+  isCorrection: boolean;
+  isRemoval: boolean;
+  isConfirmation: boolean;
+  isReaddition: boolean;
+}
+
+export interface ClassificationResult {
+  signals: ClassifiedSignal[];
+  isVagueOrUnspecified: boolean;
+  rawIntentSummary: string;
+  isGeographicallyAmbiguous?: boolean;
+  geographicAmbiguityReason?: string;
+  suggestedClarificationQuestion?: string;
+}
+
+const KNOWN_DESTINATIONS: Record<string, string> = {
+  'orlando': 'Orlando, FL',
+  'অরল্যান্ডো': 'Orlando, FL',
+  'miami': 'Miami, FL',
+  'মায়ামি': 'Miami, FL',
+  'মায়ামি': 'Miami, FL',
+  'tampa': 'Tampa, FL',
+  'ট্যাম্পা': 'Tampa, FL',
+  'san diego': 'San Diego, CA',
+  'সান দিয়েগো': 'San Diego, CA',
+  'san francisco': 'San Francisco, CA',
+  'new york': 'New York, NY',
+  'নিউ ইয়র্ক': 'New York, NY',
+  'honolulu': 'Honolulu, HI',
+  'হনুলুলু': 'Honolulu, HI',
+  'hawaii': 'Hawaii',
+  'হাওয়াই': 'Hawaii',
+  'cancun': 'Cancun, Mexico',
+  'কানকুন': 'Cancun, Mexico',
+  'paris': 'Paris, France',
+  'london': 'London, UK',
+  'dubai': 'Dubai, UAE',
+  'দুবাই': 'Dubai, UAE',
+};
+
+/**
+ * Classifies an incoming customer message against the current canonical conversation state.
+ */
+export function classifyContextChange(
+  message: string,
+  state: CanonicalConversationState
+): ClassificationResult {
+  const text = (message || '').trim();
+  const lower = text.toLowerCase();
+  const signals: ClassifiedSignal[] = [];
+
+  // Guard against meaningless or vague inputs ("something nice", "anything good")
+  const isVagueGreetingOrVaguePhrase =
+    /^(?:something\s+nice|anything\s+good|a\s+nice\s+place|somewhere\s+fun|good\s+hotel|nice\s+hotel|hello|hi|hey|help|find\s+something|whatever)\b/i.test(lower) &&
+    !/\b(?:orlando|miami|san diego|tampa|adults?|kids?|budget|pool|kitchen|rooms?)\b/i.test(lower);
+
+  if (isVagueGreetingOrVaguePhrase) {
+    return {
+      signals: [],
+      isVagueOrUnspecified: true,
+      rawIntentSummary: text,
+    };
+  }
+
+  // ─── 1. REMOVAL / RETRACTION DETECTION ────────────────────────────────────────
+  // Kitchen removal
+  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget)\s+(?:the\s+|a\s+)?(?:proper\s+|full\s+)?(?:kitchen|cooking)\b/i.test(lower) ||
+      /\b(?:without|no)\s+kitchen\b/i.test(lower)) {
+    signals.push({
+      changeType: 'REMOVAL',
+      field: 'kitchen',
+      value: false,
+      priority: 'INFORMATIONAL',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: 'Customer explicitly retracted kitchen requirement',
+      isCorrection: false,
+      isRemoval: true,
+      isConfirmation: false,
+      isReaddition: false,
+    });
+  }
+
+  // Pool removal
+  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget)\s+(?:the\s+|a\s+)?(?:pool|swimming\s*pool)\b/i.test(lower) ||
+      /\b(?:without|no)\s+pool\b/i.test(lower)) {
+    signals.push({
+      changeType: 'REMOVAL',
+      field: 'pool',
+      value: false,
+      priority: 'INFORMATIONAL',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: 'Customer explicitly retracted pool requirement',
+      isCorrection: false,
+      isRemoval: true,
+      isConfirmation: false,
+      isReaddition: false,
+    });
+  }
+
+  // Laundry removal
+  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|without)\s+(?:the\s+|a\s+)?(?:laundry|washer|dryer)\b/i.test(lower)) {
+    signals.push({
+      changeType: 'REMOVAL',
+      field: 'laundry',
+      value: false,
+      priority: 'INFORMATIONAL',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: 'Customer explicitly retracted laundry requirement',
+      isCorrection: false,
+      isRemoval: true,
+      isConfirmation: false,
+      isReaddition: false,
+    });
+  }
+
+  // Connecting rooms removal
+  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|without)\s+(?:the\s+|a\s+)?connecting\s*rooms?\b/i.test(lower)) {
+    signals.push({
+      changeType: 'REMOVAL',
+      field: 'connecting_rooms',
+      value: false,
+      priority: 'INFORMATIONAL',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: 'Customer explicitly retracted connecting rooms requirement',
+      isCorrection: false,
+      isRemoval: true,
+      isConfirmation: false,
+      isReaddition: false,
+    });
+  }
+
+  // Destination removal / cancellation
+  if (/\b(?:cancel|remove|drop|forget)\s+(?:the\s+destination|orlando|miami|san diego)\b/i.test(lower) ||
+      /\bnot\s+going\s+to\s+[a-z\s,]+\s+anymore\b/i.test(lower)) {
+    const existingDest = getActiveRequirementForField(state, 'destination');
+    if (existingDest) {
+      signals.push({
+        changeType: 'REMOVAL',
+        field: 'destination',
+        value: existingDest.value,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Customer explicitly cancelled or removed destination',
+        isCorrection: false,
+        isRemoval: true,
+        isConfirmation: false,
+        isReaddition: false,
+      });
+    }
+  }
+
+  // Budget removal
+  if (/\b(?:remove|cancel|drop|skip|forget)\s+(?:the\s+)?budget(?:\s+limit|\s+cap)?\b/i.test(lower) ||
+      /\bprice\s+is\s+no\s+object\b/i.test(lower)) {
+    const existingBudget = getActiveRequirementForField(state, 'budget');
+    if (existingBudget) {
+      signals.push({
+        changeType: 'REMOVAL',
+        field: 'budget',
+        value: null,
+        priority: 'INFORMATIONAL',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Customer explicitly removed budget limit',
+        isCorrection: false,
+        isRemoval: true,
+        isConfirmation: false,
+        isReaddition: false,
+      });
+    }
+  }
+
+  // Pet-friendly removal
+  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|not\s+required)\s+(?:the\s+|a\s+)?(?:pet-?friendly|pets?|dog)\b/i.test(lower) ||
+      /\bpet-?friendly\s+is\s+not\s+required\b/i.test(lower)) {
+    signals.push({
+      changeType: 'REMOVAL',
+      field: 'pet_friendly',
+      value: false,
+      priority: 'INFORMATIONAL',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: 'Customer explicitly retracted pet-friendly requirement',
+      isCorrection: false,
+      isRemoval: true,
+      isConfirmation: false,
+      isReaddition: false,
+    });
+  }
+
+  // ─── 2. DESTINATION DETECTION, CORRECTION & RE-ADDITION ───────────────────────
+  let detectedDestination: string | null = null;
+
+  // Check explicit destination correction phrase first (e.g. "change destination to Miami instead of Orlando", "to Miami, FL instead of Orlando")
+  const correctionMatch = lower.match(/(?:change\s+(?:the\s+)?destination\s+to|let'?s\s+go\s+to|going\s+to|head\s+to|to)\s+([a-z\s,]+?)(?:\s+instead\s+of|\s+not\s+[a-z\s]+|\.|$)/i);
+  if (correctionMatch && correctionMatch[1]) {
+    const cand = correctionMatch[1].trim().toLowerCase();
+    for (const [key, dest] of Object.entries(KNOWN_DESTINATIONS)) {
+      if (cand.includes(key)) {
+        detectedDestination = dest;
+        break;
+      }
+    }
+  }
+
+  // Fallback: check other destination mentions, ignoring anything after "instead of" or "not"
+  if (!detectedDestination) {
+    const cleanLower = lower.replace(/\b(?:instead\s+of|rather\s+than|not)\s+[a-z\s,]+/i, '');
+    for (const [key, dest] of Object.entries(KNOWN_DESTINATIONS)) {
+      if (cleanLower.includes(key)) {
+        detectedDestination = dest;
+        break;
+      }
+    }
+  }
+
+  // Final fallback to raw mention if still not found
+  if (!detectedDestination) {
+    for (const [key, dest] of Object.entries(KNOWN_DESTINATIONS)) {
+      if (lower.includes(key)) {
+        detectedDestination = dest;
+        break;
+      }
+    }
+  }
+
+  const isDestRetracted = signals.some((s) => s.field === 'destination' && s.isRemoval);
+  if (detectedDestination && !isDestRetracted) {
+    const existingDest = getActiveRequirementForField(state, 'destination');
+    const isExplicitCorrection =
+      /\b(?:actually|instead|rather|make\s+it|change\s+(?:the\s+)?destination\s+to|let'?s\s+go\s+to)\b/i.test(lower) ||
+      (existingDest && existingDest.value !== detectedDestination);
+
+    if (existingDest && existingDest.value === detectedDestination) {
+      signals.push({
+        changeType: 'EXISTING_INFORMATION',
+        field: 'destination',
+        value: detectedDestination,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Destination matches existing active canonical state',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    } else if (existingDest && isExplicitCorrection) {
+      signals.push({
+        changeType: 'CORRECTION',
+        field: 'destination',
+        value: detectedDestination,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: `Destination corrected from ${existingDest.value} to ${detectedDestination}`,
+        isCorrection: true,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: false,
+      });
+    } else {
+      // Check if it was previously removed
+      const removedDest = getRemovedRequirementForField(state, 'destination');
+      const isReadded = Boolean(removedDest);
+
+      signals.push({
+        changeType: isReadded ? 'ADDITION' : (state.turn_count === 0 ? 'NEW_INFORMATION' : 'ADDITION'),
+        field: 'destination',
+        value: detectedDestination,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: isReadded ? 'Re-added destination after prior removal' : 'Explicitly stated destination',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: isReadded,
+      });
+    }
+  }
+
+  // ─── 3. FAMILY COMPOSITION (Adults & Children) ──────────────────────────────
+  const adultsMatch = lower.match(/\b([1-9]|one|two|three|four|five|six)\s+adults?\b/i);
+  if (adultsMatch && adultsMatch[1]) {
+    const wordMap: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+    const num = wordMap[adultsMatch[1].toLowerCase()] || parseInt(adultsMatch[1], 10);
+    const existingAdults = getActiveRequirementForField(state, 'adults_count');
+
+    if (existingAdults && existingAdults.value === num) {
+      signals.push({
+        changeType: 'EXISTING_INFORMATION',
+        field: 'adults_count',
+        value: num,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Adults count matches existing active state',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    } else if (existingAdults && existingAdults.value !== num) {
+      signals.push({
+        changeType: 'CORRECTION',
+        field: 'adults_count',
+        value: num,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: `Adults count corrected from ${existingAdults.value} to ${num}`,
+        isCorrection: true,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: false,
+      });
+    } else {
+      signals.push({
+        changeType: state.turn_count === 0 ? 'NEW_INFORMATION' : 'FOLLOW_UP_ANSWER',
+        field: 'adults_count',
+        value: num,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Customer provided adults count',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: false,
+      });
+    }
+  }
+
+  // Children count detection
+  const kidsMatch = lower.match(/\b([1-9]|one|two|three|four|five)\s+(?:kids?|children|child)\b/i);
+  if (kidsMatch && kidsMatch[1]) {
+    const wordMap: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5 };
+    const num = wordMap[kidsMatch[1].toLowerCase()] || parseInt(kidsMatch[1], 10);
+    const existingKids = getActiveRequirementForField(state, 'children_count');
+
+    if (existingKids && existingKids.value === num) {
+      signals.push({
+        changeType: 'EXISTING_INFORMATION',
+        field: 'children_count',
+        value: num,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Children count matches existing active state',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    } else if (existingKids && existingKids.value !== num) {
+      signals.push({
+        changeType: 'CORRECTION',
+        field: 'children_count',
+        value: num,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: `Children count corrected from ${existingKids.value} to ${num}`,
+        isCorrection: true,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: false,
+      });
+    } else {
+      signals.push({
+        changeType: state.turn_count === 0 ? 'NEW_INFORMATION' : 'FOLLOW_UP_ANSWER',
+        field: 'children_count',
+        value: num,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Customer provided children count',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: false,
+      });
+    }
+  }
+
+  // ─── 4. AMENITY ADDITIONS & RE-ADDITIONS ──────────────────────────────────────
+  // Pool addition/re-addition
+  const poolMentioned = /\b(?:pool|swimming\s*pool|heated\s*pool)\b/i.test(lower);
+  const isPoolRetracted = signals.some((s) => s.field === 'pool' && s.isRemoval);
+
+  if (poolMentioned && !isPoolRetracted) {
+    const existingPool = getActiveRequirementForField(state, 'pool');
+    const removedPool = getRemovedRequirementForField(state, 'pool');
+    const isMandatory = /\b(?:must\s*have|mandatory|required|strictly|need)\s+.*pool\b/i.test(lower) || /\bpool\s+is\s+(?:mandatory|must)\b/i.test(lower);
+    const priority: RequirementPriority = isMandatory ? 'MUST_HAVE' : 'PREFERRED';
+
+    if (existingPool) {
+      if (existingPool.priority !== priority) {
+        signals.push({
+          changeType: 'CORRECTION',
+          field: 'pool',
+          value: true,
+          priority,
+          provenance: 'EXPLICIT',
+          confidence: 1.0,
+          reason: `Pool priority changed from ${existingPool.priority} to ${priority}`,
+          isCorrection: true,
+          isRemoval: false,
+          isConfirmation: true,
+          isReaddition: false,
+        });
+      } else {
+        signals.push({
+          changeType: 'EXISTING_INFORMATION',
+          field: 'pool',
+          value: true,
+          priority,
+          provenance: 'EXPLICIT',
+          confidence: 1.0,
+          reason: 'Pool already active in canonical state',
+          isCorrection: false,
+          isRemoval: false,
+          isConfirmation: true,
+          isReaddition: false,
+        });
+      }
+    } else if (removedPool) {
+      signals.push({
+        changeType: 'ADDITION',
+        field: 'pool',
+        value: true,
+        priority,
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Re-added pool requirement after prior retraction',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: true,
+      });
+    } else {
+      signals.push({
+        changeType: 'ADDITION',
+        field: 'pool',
+        value: true,
+        priority,
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Customer explicitly requested pool',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: false,
+      });
+    }
+  }
+
+  // Connecting rooms addition
+  const connectingMentioned = /\bconnecting\s*rooms?\b/i.test(lower);
+  const isConnectingRetracted = signals.some((s) => s.field === 'connecting_rooms' && s.isRemoval);
+
+  if (connectingMentioned && !isConnectingRetracted) {
+    const existingConn = getActiveRequirementForField(state, 'connecting_rooms');
+    const removedConn = getRemovedRequirementForField(state, 'connecting_rooms');
+
+    if (existingConn) {
+      signals.push({
+        changeType: 'EXISTING_INFORMATION',
+        field: 'connecting_rooms',
+        value: true,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Connecting rooms already active',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    } else {
+      signals.push({
+        changeType: 'ADDITION',
+        field: 'connecting_rooms',
+        value: true,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: removedConn ? 'Re-added connecting rooms after prior retraction' : 'Customer requested connecting rooms',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: Boolean(removedConn),
+      });
+    }
+  }
+
+  // Kitchen addition/re-addition
+  const kitchenMentioned = /\b(?:kitchen|full\s*kitchen|cooking\s*facilities)\b/i.test(lower);
+  const isKitchenRetracted = signals.some((s) => s.field === 'kitchen' && s.isRemoval);
+
+  if (kitchenMentioned && !isKitchenRetracted) {
+    const existingKitchen = getActiveRequirementForField(state, 'kitchen');
+    const removedKitchen = getRemovedRequirementForField(state, 'kitchen');
+
+    if (existingKitchen) {
+      signals.push({
+        changeType: 'EXISTING_INFORMATION',
+        field: 'kitchen',
+        value: true,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Kitchen already active',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    } else {
+      signals.push({
+        changeType: 'ADDITION',
+        field: 'kitchen',
+        value: true,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: removedKitchen ? 'Re-added kitchen requirement after prior retraction' : 'Customer requested kitchen',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: Boolean(removedKitchen),
+      });
+    }
+  }
+
+  // Laundry addition/re-addition
+  const laundryMentioned = /\b(?:laundry|washer|dryer|washing\s*machine)\b/i.test(lower);
+  const isLaundryRetracted = signals.some((s) => s.field === 'laundry' && s.isRemoval);
+  if (laundryMentioned && !isLaundryRetracted) {
+    const existingLaundry = getActiveRequirementForField(state, 'laundry');
+    const removedLaundry = getRemovedRequirementForField(state, 'laundry');
+    if (existingLaundry) {
+      signals.push({
+        changeType: 'EXISTING_INFORMATION',
+        field: 'laundry',
+        value: true,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Laundry already active',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    } else {
+      signals.push({
+        changeType: 'ADDITION',
+        field: 'laundry',
+        value: true,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: removedLaundry ? 'Re-added laundry requirement after prior retraction' : 'Customer requested laundry facilities',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: Boolean(removedLaundry),
+      });
+    }
+  }
+
+  // Pet-friendly addition/re-addition
+  const petMentioned = /\b(?:pet-?friendly|bringing\s+(?:our\s+)?(?:dog|pet|cat)|dog\s+is\s+coming|must\s+be\s+pet-?friendly)\b/i.test(lower);
+  const isPetRetracted = signals.some((s) => s.field === 'pet_friendly' && s.isRemoval);
+  if (petMentioned && !isPetRetracted) {
+    const existingPet = getActiveRequirementForField(state, 'pet_friendly');
+    const removedPet = getRemovedRequirementForField(state, 'pet_friendly');
+    if (existingPet) {
+      signals.push({
+        changeType: 'EXISTING_INFORMATION',
+        field: 'pet_friendly',
+        value: true,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Pet-friendly already active',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    } else {
+      signals.push({
+        changeType: 'ADDITION',
+        field: 'pet_friendly',
+        value: true,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: removedPet ? 'Re-added pet-friendly requirement after prior retraction' : 'Customer requested pet-friendly hotel',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: Boolean(removedPet),
+      });
+    }
+  }
+
+  // Budget addition / re-addition / correction
+  const budgetMatch = lower.match(/(?:budget|cap|limit|under|max|around|up\s+to|nightly)\s*(?:is|of|at|back\s+to)?\s*\$?([0-9]{2,5})\s*(?:per\s*night|\/night|dollars)?/i) ||
+                      lower.match(/\$([0-9]{2,5})\s*(?:per\s*night|\/night|budget)/i);
+  const isBudgetRetracted = signals.some((s) => s.field === 'budget' && s.isRemoval);
+  if (budgetMatch && budgetMatch[1] && !isBudgetRetracted) {
+    const budgetVal = parseInt(budgetMatch[1], 10);
+    const existingBudget = getActiveRequirementForField(state, 'budget');
+    const removedBudget = getRemovedRequirementForField(state, 'budget');
+    if (existingBudget && existingBudget.value === budgetVal) {
+      signals.push({
+        changeType: 'EXISTING_INFORMATION',
+        field: 'budget',
+        value: budgetVal,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Budget matches existing active state',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    } else if (existingBudget && existingBudget.value !== budgetVal) {
+      signals.push({
+        changeType: 'CORRECTION',
+        field: 'budget',
+        value: budgetVal,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: `Budget updated from ${existingBudget.value} to ${budgetVal}`,
+        isCorrection: true,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: false,
+      });
+    } else {
+      signals.push({
+        changeType: 'ADDITION',
+        field: 'budget',
+        value: budgetVal,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: removedBudget ? 'Re-added budget limit after prior removal' : 'Customer specified budget limit',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: Boolean(removedBudget),
+      });
+    }
+  }
+
+  // ─── 5. CONFLICT RESOLUTION DETECTION ────────────────────────────────────────
+  // If an active requirement is in CONFLICTED status and the customer provides an explicit resolution
+  const conflictedParty = Object.values(state?.active_requirements || {}).find(
+    (r) => r.field === 'party_composition' && r.status === 'CONFLICTED'
+  );
+  if (conflictedParty) {
+    if (/\b(?:just\s+(?:the\s+)?two\s+adults|no\s+children|adults\s+only|child-free|two\s+adults\s+only|strictly\s+for\s+(?:the\s+)?(?:two\s+)?adults|grandparents)\b/i.test(lower)) {
+      signals.push({
+        changeType: 'CORRECTION',
+        field: 'party_composition',
+        value: '2 Adults (Adults Only)',
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Customer clarified and resolved party composition conflict: adults only',
+        isCorrection: true,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    } else if (/\b(?:with\s+(?:our\s+)?[0-9a-z]+\s+(?:kids|children|toddlers)|bringing\s+(?:our\s+)?[0-9a-z]+\s+(?:kids|children)|not\s+child-free|traveling\s+with\s+kids)\b/i.test(lower)) {
+      signals.push({
+        changeType: 'CORRECTION',
+        field: 'party_composition',
+        value: 'Family with Children',
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Customer clarified and resolved party composition conflict: traveling with children',
+        isCorrection: true,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    }
+  }
+
+  // ─── 6. GENUINE INCOMPATIBLE REQUIREMENT DETECTION (CONTRADICTION) ────────────
+  // A. Party Composition Contradiction: Adults-only / child-free assertion combined with traveling children
+  const isNegatedAdultsOnly = /\b(?:not|never|no\s+longer)\s+(?:an?\s+)?(?:adults?[\s-]*only|child-free)\b/i.test(lower);
+  const hasAdultsOnlyClaim = !isNegatedAdultsOnly &&
+    /\b(?:adults?[\s-]*only|child-free|strictly\s*(?:with\s*)?no\s*(?:kids|children)|no\s*(?:kids|children)\s*allowed)\b/i.test(lower);
+
+  const activeChildrenReq = getActiveRequirementForField(state, 'children_count');
+  const activeKidsAgesReq = getActiveRequirementForField(state, 'kids_ages');
+  const hasChildrenInCanonicalState = Boolean(
+    (activeChildrenReq && typeof activeChildrenReq.value === 'number' && activeChildrenReq.value > 0) ||
+    (activeKidsAgesReq && Array.isArray(activeKidsAgesReq.value) && activeKidsAgesReq.value.length > 0)
+  );
+
+  const hasChildrenClaim =
+    /\b(?:with\s+(?:our\s+)?[0-9a-z]+\s*(?:kids?|children|toddlers?)|bringing\s+(?:our\s+)?[0-9a-z]+\s*(?:kids?|children|toddlers?)|kids?\s+ages?\s+[0-9]+)\b/i.test(lower) ||
+    signals.some((s) => s.field === 'children_count' && (typeof s.value === 'number' ? s.value > 0 : true)) ||
+    hasChildrenInCanonicalState;
+
+  // Only emit contradiction if not already resolved in this turn
+  const partyResolvedInTurn = signals.some((s) => s.field === 'party_composition' && (s.isConfirmation || s.isCorrection));
+  if (!partyResolvedInTurn && hasAdultsOnlyClaim && hasChildrenClaim) {
+    signals.push({
+      changeType: 'CONTRADICTION',
+      field: 'party_composition',
+      value: 'CONFLICTED_ADULTS_ONLY_WITH_CHILDREN',
+      priority: 'MUST_HAVE',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: 'Incompatible requirements: Trip requested as adults-only/child-free while also specifying traveling children.',
+      isCorrection: false,
+      isRemoval: false,
+      isConfirmation: false,
+      isReaddition: false,
+    });
+  }
+
+  // B. Date Inversion Contradiction: Checkout earlier than Checkin
+  const checkinMatch = lower.match(/(?:check-?in|arriving?|arrival)\s+(?:on\s+)?(?:dec(?:ember)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?)\s+([0-9]{1,2})/i);
+  const checkoutMatch = lower.match(/(?:check-?out|departing?|departure)\s+(?:on\s+)?(?:dec(?:ember)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?)\s+([0-9]{1,2})/i);
+  if (checkinMatch && checkoutMatch) {
+    const inDay = parseInt(checkinMatch[1], 10);
+    const outDay = parseInt(checkoutMatch[1], 10);
+    if (!isNaN(inDay) && !isNaN(outDay) && outDay < inDay) {
+      signals.push({
+        changeType: 'CONTRADICTION',
+        field: 'dates',
+        value: 'CONFLICTED_INVERTED_DATES',
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Incompatible requirements: Departure date is earlier than arrival date.',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: false,
+      });
+    }
+  }
+
+  // ─── 7. BEACHFRONT AMENITY & GEOGRAPHIC AMBIGUITY DETECTION ─────────────────
+  // E.g. "beachfront in Orlando": Orlando is an inland city without ocean beaches.
+  // We preserve the customer's exact requirement (beachfront: true) with EXPLICIT provenance,
+  // do NOT invent substitute requirements or change destinations, and flag geographic ambiguity
+  // so the system can ask whether they mean a waterfront/lagoon accommodation or coastal beach.
+  let isGeographicallyAmbiguous = false;
+  let geographicAmbiguityReason: string | undefined;
+  let suggestedClarificationQuestion: string | undefined;
+
+  if (/\b(?:beachfront|on\s+the\s+beach|oceanfront|beach\s*resort|coastal)\b/i.test(lower)) {
+    const destSignal = signals.find((s) => s.field === 'destination')?.value || getActiveRequirementForField(state, 'destination')?.value;
+    const isOrlando = destSignal && typeof destSignal === 'string' && destSignal.toLowerCase().includes('orlando');
+
+    signals.push({
+      changeType: 'ADDITION',
+      field: 'beachfront',
+      value: true,
+      priority: 'PREFERRED',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: isOrlando
+        ? 'Customer requested beachfront accommodation for an inland destination (Orlando).'
+        : 'Customer requested beachfront / oceanfront property preference.',
+      isCorrection: false,
+      isRemoval: false,
+      isConfirmation: false,
+      isReaddition: false,
+    });
+
+    if (isOrlando) {
+      isGeographicallyAmbiguous = true;
+      geographicAmbiguityReason = 'Orlando is an inland destination without an ocean coastline.';
+      suggestedClarificationQuestion = 'Orlando is an inland city without ocean beaches. Did you mean a waterfront accommodation in Orlando (such as a lakeside resort or pool lagoon), or are you looking for a genuine beach destination on the coast?';
+    }
+  }
+
+  // ─── 8. WATERFRONT / LAKE CLARIFICATION (Resolves Beachfront in Inland Destinations) ───
+  if (/\b(?:waterfront|lake|lakefront|pool\s*lagoon|lakeside)\b/i.test(lower)) {
+    const existingBeachfront = getActiveRequirementForField(state, 'beachfront');
+    if (existingBeachfront) {
+      signals.push({
+        changeType: 'CORRECTION',
+        field: 'beachfront',
+        value: 'waterfront',
+        priority: 'PREFERRED',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Customer clarified beachfront preference to inland waterfront/lake accommodation.',
+        isCorrection: true,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: false,
+      });
+    } else {
+      signals.push({
+        changeType: 'ADDITION',
+        field: 'beachfront',
+        value: 'waterfront',
+        priority: 'PREFERRED',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Customer requested waterfront / lake accommodation preference.',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: false,
+      });
+    }
+  }
+
+  return {
+    signals,
+    isVagueOrUnspecified: signals.length === 0,
+    rawIntentSummary: text,
+    isGeographicallyAmbiguous,
+    geographicAmbiguityReason,
+    suggestedClarificationQuestion,
+  };
+}

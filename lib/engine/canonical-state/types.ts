@@ -1,0 +1,172 @@
+/**
+ * HappyTraveler — Canonical Conversation State & Requirement Lifecycle Engine
+ * Module: Types & Data Models
+ *
+ * Implements Section 3, Section 4, Section 5, Section 7, and Section 8.
+ */
+
+export type RequirementPriority =
+  | 'MUST_HAVE'
+  | 'PREFERRED'
+  | 'INFORMATIONAL'
+  | 'UNDECIDED';
+
+export type RequirementProvenance =
+  | 'EXPLICIT'
+  | 'INFERRED'
+  | 'UNKNOWN';
+
+export type RequirementStatus =
+  | 'DETECTED'
+  | 'PENDING_CONFIRMATION'
+  | 'ACTIVE'
+  | 'REMOVED'
+  | 'CONFLICTED';
+
+export type RequirementTransitionEvent =
+  | 'DETECTED'
+  | 'CONFIRMED'
+  | 'VALUE_CHANGED'
+  | 'PRIORITY_CHANGED'
+  | 'REMOVED'
+  | 'RE_ADDED'
+  | 'CONFLICT_DETECTED'
+  | 'CONFLICT_RESOLVED';
+
+export type ContextChangeType =
+  | 'NEW_INFORMATION'
+  | 'EXISTING_INFORMATION'
+  | 'FOLLOW_UP_ANSWER'
+  | 'CORRECTION'
+  | 'ADDITION'
+  | 'REMOVAL'
+  | 'CONTRADICTION';
+
+export type TravelOperation =
+  | 'GENERAL_TRAVEL_QUESTION'
+  | 'DESTINATION_DISCOVERY'
+  | 'HOTEL_DISCOVERY'
+  | 'LIVE_AVAILABILITY'
+  | 'HOTEL_COMPARISON';
+
+export type ReadinessStatus =
+  | 'READY'
+  | 'NEEDS_CLARIFICATION'
+  | 'INSUFFICIENT_INPUT'
+  | 'CONFLICTED';
+
+export type ClarificationStatus =
+  | 'PENDING'
+  | 'ANSWERED'
+  | 'ABANDONED';
+
+/**
+ * Standard requirement fields recognized by the travel domain.
+ */
+export type RequirementField =
+  | 'destination'
+  | 'dates'
+  | 'adults_count'
+  | 'children_count'
+  | 'kids_ages'
+  | 'budget'
+  | 'room_type'
+  | 'connecting_rooms'
+  | 'kitchen'
+  | 'laundry'
+  | 'pool'
+  | 'kids_club'
+  | 'infant_care'
+  | 'accessibility'
+  | 'pet_friendly'
+  | 'beachfront'
+  | 'comparison_targets'
+  | string;
+
+/**
+ * Individual requirement entity following the Section 3 data model.
+ */
+export interface TravelRequirement {
+  requirement_id: string;
+  field: RequirementField;
+  value: any;
+  priority: RequirementPriority;
+  status: RequirementStatus;
+  provenance: RequirementProvenance;
+  confidence: number; // 0.0 to 1.0
+  source_message_id: string | null;
+  created_at: string; // ISO 8601
+  updated_at: string; // ISO 8601
+  confirmed_at: string | null; // ISO 8601
+  removed_at: string | null; // ISO 8601 (tombstone marker)
+  supersedes_requirement_id: string | null;
+  conflict_with_id?: string | null;
+  notes?: string;
+}
+
+/**
+ * Durable log entry for a lifecycle transition event.
+ */
+export interface RequirementLifecycleEvent {
+  event_id: string;
+  requirement_id: string;
+  field: RequirementField;
+  event: RequirementTransitionEvent;
+  previous_status?: RequirementStatus;
+  new_status: RequirementStatus;
+  previous_value?: any;
+  new_value?: any;
+  previous_priority?: RequirementPriority;
+  new_priority?: RequirementPriority;
+  reason: string;
+  source_message_id: string | null;
+  occurred_at: string; // ISO 8601
+}
+
+/**
+ * Per-field clarification tracker following Section 8.
+ */
+export interface FieldClarificationRecord {
+  field: RequirementField;
+  reason: string;
+  ask_count: number;
+  previous_question: string | null;
+  previous_customer_response: string | null;
+  status: ClarificationStatus;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * Result of evaluating operational readiness following Section 7.
+ */
+export interface OperationReadinessResult {
+  operation: TravelOperation;
+  status: ReadinessStatus;
+  missing_mandatory_fields: RequirementField[];
+  missing_recommended_fields: RequirementField[];
+  conflicted_fields: RequirementField[];
+  clarification_needed?: {
+    field: RequirementField;
+    suggested_question: string;
+    reason: string;
+  };
+  can_proceed: boolean;
+}
+
+/**
+ * Root canonical conversation state object persisted with versioning.
+ */
+export interface CanonicalConversationState {
+  version: number;
+  session_id: string;
+  active_requirements: Record<string, TravelRequirement>; // keyed by requirement_id
+  removed_requirements: Record<string, TravelRequirement>; // tombstones keyed by requirement_id
+  lifecycle_events: RequirementLifecycleEvent[];
+  clarifications: Record<string, FieldClarificationRecord>; // keyed by field
+  last_operation?: TravelOperation;
+  last_readiness?: Record<TravelOperation, OperationReadinessResult>;
+  readiness?: OperationReadinessResult;
+  last_updated_at: string;
+  turn_count: number;
+}

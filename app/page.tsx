@@ -840,6 +840,9 @@ export default function HappyTravelerApp() {
     }
 
     const userMsgId = generateUUID();
+    const assistantMsgId = generateUUID();
+    const idempotencyKey = generateUUID();
+
     const userMsg: ChatMessage = {
       id: userMsgId,
       sender: "user",
@@ -871,6 +874,11 @@ export default function HappyTravelerApp() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: text,
+          sessionId: currentSessionId,
+          sessionTitle: currentSessionTitle,
+          idempotencyKey,
+          userMessageId: userMsgId,
+          assistantMessageId: assistantMsgId,
           conversationHistory: messages.map((m) => ({
             role: m.sender === "user" ? "user" : "assistant",
             content: m.text,
@@ -901,9 +909,9 @@ export default function HappyTravelerApp() {
         }
       }
 
-      const assistantMsgId = generateUUID();
+      const effectiveAssistantMsgId = data.assistantMessageId || assistantMsgId;
       const assistantMsg: ChatMessage = {
-        id: assistantMsgId,
+        id: effectiveAssistantMsgId,
         sender: "assistant",
         text: replyText.replace(/\*\*/g, ""),
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
@@ -919,7 +927,7 @@ export default function HappyTravelerApp() {
       const finalMessages = [...newMessages, assistantMsg];
       setMessages(finalMessages);
 
-      // Persist session
+      // Persist session locally
       const existingIndex = chatSessions.findIndex((s) => s.id === currentSessionId);
       let updatedSessions: ChatSession[];
       if (existingIndex >= 0) {
@@ -941,54 +949,7 @@ export default function HappyTravelerApp() {
       }
       updatedSessions.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
       persistSessions(updatedSessions, currentUser?.id);
-
-      // Asynchronously persist to Supabase if authenticated
-      if (currentUser?.id && UUID_REGEX.test(currentUser.id)) {
-        const uid = currentUser.id;
-        const sid = currentSessionId;
-        const stitle = currentSessionTitle;
-        (async () => {
-          try {
-            await supabase.from("chat_sessions").upsert({
-              id: sid,
-              user_id: uid,
-              title: stitle || "Family Trip Discussion",
-              updated_at: new Date().toISOString(),
-            });
-
-            await supabase.from("chat_messages").upsert([
-              {
-                id: userMsgId,
-                session_id: sid,
-                user_id: uid,
-                sender: "user",
-                content: userMsg.text,
-                hotels_payload: {},
-                created_at: new Date().toISOString(),
-              },
-              {
-                id: assistantMsgId,
-                session_id: sid,
-                user_id: uid,
-                sender: "assistant",
-                content: assistantMsg.text,
-                hotels_payload: {
-                  horizontalHotels: assistantMsg.horizontalHotels || [],
-                  potentialMatches: assistantMsg.potentialMatches || [],
-                  phase6Output: assistantMsg.phase6Output || null,
-                  phase7Response: assistantMsg.phase7Response || null,
-                  responseType: assistantMsg.responseType || 'GENERAL_MESSAGE',
-                  comparison: assistantMsg.comparison || null,
-                  noMatchDetails: assistantMsg.noMatchDetails || null,
-                },
-                created_at: new Date().toISOString(),
-              },
-            ]);
-          } catch (dbErr) {
-            console.warn("Failed to persist chat to Supabase database:", dbErr);
-          }
-        })();
-      }
+      // Note: Server-side API (/api/chat) atomically persists turn, messages, and idempotency record.
     } catch (err) {
       console.error("Chat error:", err);
       const errorMsg: ChatMessage = {

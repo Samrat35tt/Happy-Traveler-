@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'crypto';
 import { runHappyTravelerEngine, recordHotelQueryHit } from '@/lib/engine/decision-engine';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit } from '@/lib/rate-limiter';
@@ -6,9 +7,24 @@ import { isIpBlacklisted, blacklistIp } from '@/lib/security/ip-jail';
 import { inspectSecurityThreat } from '@/lib/engine/security-guard';
 import { getAuthenticatedUser } from '@/lib/auth/server-auth';
 import { buildTravelerUnderstanding, buildPersonalizationContext } from '@/lib/intelligence';
+import { resolveServerTrustedGuest, attachGuestCookie } from '@/lib/auth/guest-token';
+import { generateCanonicalRequestHash } from '@/lib/engine/chat-canonical-hash';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function POST(req: NextRequest) {
   let isBengali = false;
+  let idempotencyKey = '';
+  let fencingToken = 1;
+  let leaseToken = '';
+  let isLeaseAcquired = false;
+  let supabaseAdmin: ReturnType<typeof createAdminClient> | null = null;
+  let userId: string | null = null;
+  let guestId: string | null = null;
+  let currentStateVersion: number | null = null;
+  let currentCanonicalState: any = null;
+  let finalStateVersion: number | null = null;
+
   try {
     // 1. Identify Client IP & User Anchor
     const forwardedFor = req.headers.get('x-forwarded-for');
@@ -68,7 +84,7 @@ export async function POST(req: NextRequest) {
     const trimmedMessage = typeof message === 'string' ? message.trim() : '';
     isBengali = /[\u0980-\u09FF]/.test(trimmedMessage);
 
-    // Handle empty or whitespace message gracefully (Section 7: Empty and Meaningless Input)
+    // Handle empty or whitespace message gracefully
     if (!trimmedMessage) {
       return NextResponse.json({
         success: true,
@@ -96,7 +112,6 @@ export async function POST(req: NextRequest) {
     // 5. Adversarial Threat & Prompt Injection Inspection
     const threatCheck = inspectSecurityThreat(trimmedMessage);
     if (!threatCheck.isSafe) {
-      // Auto-blacklist IP for 60 minutes on malicious exploit attempt
       blacklistIp(clientIp, `Malicious security exploit attempt: ${threatCheck.threatType}`, 60);
 
       return NextResponse.json(
@@ -111,8 +126,38 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 6. Identity Resolution & Traveler Understanding
+    // 6. Identity Resolution: Authenticated User vs Server-Trusted Guest
     const { user: authenticatedUser, supabase: userSupabase } = await getAuthenticatedUser(req);
+    let userId: string | null = null;
+    let guestId: string | null = null;
+    let guestTokenToAttach: string | null = null;
+
+    if (authenticatedUser?.id) {
+      userId = authenticatedUser.id;
+    } else {
+      const verifiedGuest = resolveServerTrustedGuest(req);
+      guestId = verifiedGuest.guestId;
+      guestTokenToAttach = verifiedGuest.token;
+    }
+
+    // 7. Parse & Validate Session & Message UUIDs
+    const sessionId = (typeof body.sessionId === 'string' && UUID_REGEX.test(body.sessionId))
+      ? body.sessionId
+      : crypto.randomUUID();
+
+    idempotencyKey = (typeof body.idempotencyKey === 'string' && body.idempotencyKey.trim())
+      ? body.idempotencyKey.trim()
+      : crypto.randomUUID();
+
+    const userMessageId = (typeof body.userMessageId === 'string' && UUID_REGEX.test(body.userMessageId))
+      ? body.userMessageId
+      : crypto.randomUUID();
+
+    const assistantMessageId = (typeof body.assistantMessageId === 'string' && UUID_REGEX.test(body.assistantMessageId))
+      ? body.assistantMessageId
+      : crypto.randomUUID();
+
+    // 8. Traveler Understanding & Personalization Context
     let resolvedFamilyMembers = Array.isArray(familyMembers) ? familyMembers : [];
     let resolvedTravelStyle = travelStyle;
     let resolvedHomeLocation = homeLocation;
@@ -123,7 +168,7 @@ export async function POST(req: NextRequest) {
         const travelerUnderstanding = await buildTravelerUnderstanding(authenticatedUser.id, userSupabase);
         if (travelerUnderstanding) {
           if (resolvedFamilyMembers.length === 0 && travelerUnderstanding.familyContext.travelers.length > 0) {
-            resolvedFamilyMembers = travelerUnderstanding.familyContext.travelers.map(m => ({
+            resolvedFamilyMembers = travelerUnderstanding.familyContext.travelers.map((m: any) => ({
               id: m.id,
               name: m.name,
               relationship: m.relationship,
@@ -150,7 +195,102 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 7. Execute Decision Engine with Full Conversational Context
+    // 9. Server-Generated Canonical Request Hash
+    const canonicalRequestHash = generateCanonicalRequestHash({
+      message: threatCheck.sanitizedMessage || trimmedMessage,
+      destination: typeof destination === 'string' ? destination : undefined,
+      travelStyle: resolvedTravelStyle,
+      familyMembers: resolvedFamilyMembers,
+    });
+
+    // 10. Database Lease Acquisition & Turn Idempotency
+    supabaseAdmin = createAdminClient();
+    const isPlaceholder = !process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL.includes('placeholder-project');
+
+    if (!isPlaceholder && supabaseAdmin) {
+      const defaultTitle = typeof body.sessionTitle === 'string' && body.sessionTitle.trim()
+        ? body.sessionTitle.trim()
+        : (typeof destination === 'string' && destination.trim() ? `${destination.trim()} Trip Discussion` : 'Family Trip Discussion');
+
+      const { data: leaseData, error: leaseErr } = await supabaseAdmin.rpc('acquire_chat_turn_lease', {
+        p_session_id: sessionId,
+        p_user_id: userId,
+        p_guest_id: guestId,
+        p_idempotency_key: idempotencyKey,
+        p_request_hash: canonicalRequestHash,
+        p_lease_duration_ms: 30000,
+        p_hard_deadline_ms: 120000,
+        p_default_title: defaultTitle,
+      });
+
+      if (leaseErr) {
+        console.error('[Chat Lease RPC Error]:', leaseErr);
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Database persistence failed during lease acquisition: ${leaseErr.message}`,
+            code: leaseErr.code || 'LEASE_ACQUISITION_FAILED',
+          },
+          { status: 500 }
+        );
+      } else if (leaseData) {
+        // Idempotency: Replay completed turn without re-running engine
+        if (leaseData.status === 'COMPLETED_REPLAY') {
+          const replayResponse = NextResponse.json({
+            success: true,
+            data: leaseData.response_payload,
+            sessionId,
+            idempotencyKey,
+            stateVersion: leaseData.state_version ?? 0,
+            replayed: true,
+            rateLimit: {
+              remaining: Math.max(0, 30 - rateStatus.count),
+              limit: 30,
+              windowSeconds: 10,
+            },
+          });
+          if (guestTokenToAttach) attachGuestCookie(replayResponse, guestTokenToAttach);
+          return replayResponse;
+        }
+
+        if (leaseData.status === 'IN_FLIGHT') {
+          return NextResponse.json(
+            { success: false, error: 'Turn is currently being processed by another active worker. Please wait.' },
+            { status: 409 }
+          );
+        }
+
+        if (leaseData.status === 'ERROR') {
+          const errMsg = leaseData.error || 'Failed to acquire lease';
+          const status = errMsg.includes('MISMATCHED_REQUEST_HASH') ? 400
+            : errMsg.includes('UNAUTHORIZED') ? 403
+            : errMsg.includes('MIGRATING') ? 409
+            : 400;
+          return NextResponse.json({ success: false, error: errMsg }, { status });
+        }
+
+        if (leaseData.status === 'LEASE_ACQUIRED') {
+          fencingToken = leaseData.fencing_token;
+          leaseToken = leaseData.lease_token;
+          isLeaseAcquired = true;
+          currentStateVersion = typeof leaseData.state_version === 'number' ? leaseData.state_version : 0;
+          currentCanonicalState = leaseData.canonical_state || null;
+        }
+      }
+
+      if (!isLeaseAcquired) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Failed to establish database turn lease for persistent session',
+            code: 'LEASE_NOT_ACQUIRED',
+          },
+          { status: 500 }
+        );
+      }
+    }
+
+    // 11. Execute Decision Engine
     const messageToProcess = threatCheck.sanitizedMessage || trimmedMessage;
     const result = await runHappyTravelerEngine(messageToProcess, {
       familyMembers: resolvedFamilyMembers,
@@ -160,40 +300,110 @@ export async function POST(req: NextRequest) {
       destination: typeof destination === 'string' ? destination : undefined,
       personalizationContext,
       userId: authenticatedUser?.id,
+      canonicalState: currentCanonicalState,
+      sessionId,
     });
 
-    // 8. Real-Time Analytics & Search Query Logging to Supabase
-    try {
-      const supabase = createAdminClient();
-      const isPlaceholder = !process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL.includes('placeholder-project');
+    // Clean markdown asterisks
+    if (result && typeof result.reply === 'string') {
+      result.reply = result.reply.replace(/\*\*/g, '');
+    }
 
-      // Update in-memory hit counters immediately
+    // 12. Atomic Server-Side Persistence: Commit Turn
+    if (isLeaseAcquired && supabaseAdmin) {
+      const commitTitle = typeof body.sessionTitle === 'string' && body.sessionTitle.trim()
+        ? body.sessionTitle.trim()
+        : (result.parsedIntent?.destination ? `${result.parsedIntent.destination} Trip Discussion` : 'Family Trip Discussion');
+
+      const { data: commitResult, error: commitErr } = await supabaseAdmin.rpc('commit_chat_turn', {
+        p_session_id: sessionId,
+        p_idempotency_key: idempotencyKey,
+        p_fencing_token: fencingToken,
+        p_lease_token: leaseToken,
+        p_user_id: userId,
+        p_guest_id: guestId,
+        p_user_message: {
+          id: userMessageId,
+          content: trimmedMessage,
+          created_at: new Date().toISOString(),
+        },
+        p_assistant_message: {
+          id: assistantMessageId,
+          content: result.reply,
+          hotels_payload: {
+            horizontalHotels: result.recommendedHotels || [],
+            potentialMatches: result.potentialMatches || [],
+            phase6Output: result.parsedIntent || null,
+            phase7Response: result.classification || null,
+            responseType: result.decision || 'GENERAL_MESSAGE',
+            comparison: result.comparison || null,
+            noMatchDetails: result.noMatchDetails || null,
+          },
+          created_at: new Date().toISOString(),
+        },
+        p_response_data: result,
+        p_session_title: commitTitle,
+        p_canonical_state: result.canonicalState || null,
+        p_expected_state_version: currentStateVersion,
+      });
+
+      if (commitErr || commitResult?.status === 'ERROR') {
+        const errorDetail = commitErr?.message || commitResult?.error || 'COMMIT_FAILED';
+        console.error('[Chat Turn Commit Error]:', errorDetail);
+        const isConflict = errorDetail.includes('CONFLICT') || errorDetail.includes('FENCING') || errorDetail.includes('LEASE') || errorDetail.includes('STATE_VERSION');
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Failed to commit conversation turn: ${errorDetail}`,
+            code: errorDetail,
+          },
+          { status: isConflict ? 409 : 500 }
+        );
+      }
+
+      if (typeof commitResult?.state_version === 'number') {
+        finalStateVersion = commitResult.state_version;
+      } else {
+        const errDetail = commitResult?.error || 'PERSISTENCE_STATE_VERSION_MISSING';
+        console.error('[Chat Turn Commit Error]: Missing state_version after commit:', errDetail);
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Failed to confirm state version after turn commit: ${errDetail}`,
+            code: 'PERSISTENCE_STATE_VERSION_MISSING',
+          },
+          { status: 500 }
+        );
+      }
+    }
+
+    // 13. Query Hit Analytics
+    try {
       if (Array.isArray(result.recommendedHotels)) {
         for (const rh of result.recommendedHotels) {
           if (rh.id) recordHotelQueryHit(rh.id);
         }
       }
 
-      if (!isPlaceholder && supabase) {
+      if (!isPlaceholder && supabaseAdmin) {
         const destinationTerm = result.parsedIntent?.destination || (typeof destination === 'string' ? destination : 'Orlando, FL');
         const resultsCount = Array.isArray(result.recommendedHotels) ? result.recommendedHotels.length : 0;
         const verifiedUserId = authenticatedUser?.id || null;
 
-        // Async non-blocking write to Supabase
         Promise.resolve(
-          supabase.from('search_queries').insert({
+          supabaseAdmin.from('search_queries').insert({
             query_text: trimmedMessage,
             destination: destinationTerm,
             results_count: resultsCount,
             user_id: verifiedUserId,
-            session_id: body.sessionId || null,
+            session_id: sessionId,
           })
         )
           .then(async () => {
             if (Array.isArray(result.recommendedHotels)) {
               for (const rh of result.recommendedHotels) {
                 if (!rh.id) continue;
-                await supabase.rpc('increment_hotel_queries_count', { hotel_id: rh.id });
+                await supabaseAdmin!.rpc('increment_hotel_queries_count', { hotel_id: rh.id });
               }
             }
           })
@@ -203,23 +413,44 @@ export async function POST(req: NextRequest) {
       console.warn('[Analytics execution note]:', logErr);
     }
 
-    // Ensure zero markdown asterisks/stars (**) in AI output
-    if (result && typeof result.reply === 'string') {
-      result.reply = result.reply.replace(/\*\*/g, '');
-    }
-
-    return NextResponse.json({
+    // 14. Structured Response
+    const response = NextResponse.json({
       success: true,
       data: result,
+      sessionId,
+      userMessageId,
+      assistantMessageId,
+      idempotencyKey,
+      stateVersion: finalStateVersion ?? (currentStateVersion !== null ? currentStateVersion + 1 : undefined),
       rateLimit: {
         remaining: Math.max(0, 30 - rateStatus.count),
         limit: 30,
         windowSeconds: 10,
       },
     });
+
+    if (guestTokenToAttach) {
+      attachGuestCookie(response, guestTokenToAttach);
+    }
+
+    return response;
   } catch (error: any) {
-    // Zero technical leakage: Never reveal database or internal errors to client!
     console.error('[Secure Chat API Error]:', error);
+
+    // Record failure in database if lease was acquired
+    if (isLeaseAcquired && supabaseAdmin && idempotencyKey && leaseToken) {
+      try {
+        await supabaseAdmin.rpc('record_chat_turn_failure', {
+          p_idempotency_key: idempotencyKey,
+          p_fencing_token: fencingToken,
+          p_lease_token: leaseToken,
+          p_error_message: error.message || 'Server execution error',
+        });
+      } catch (recErr) {
+        console.warn('[Failure Record Note]:', recErr);
+      }
+    }
+
     return NextResponse.json(
       {
         success: false,

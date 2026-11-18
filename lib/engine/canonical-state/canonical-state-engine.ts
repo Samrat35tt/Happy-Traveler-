@@ -1,0 +1,241 @@
+/**
+ * HappyTraveler — Canonical Conversation State & Requirement Lifecycle Engine
+ * Module: Main Engine Facade
+ *
+ * Implements Section 2, Section 5, Section 7, Section 8, Section 9, and Section 10.
+ */
+
+import {
+  CanonicalConversationState,
+  ContextChangeType,
+  OperationReadinessResult,
+  RequirementField,
+  TravelOperation,
+  TravelRequirement,
+} from './types';
+import {
+  createEmptyCanonicalState,
+  applyRequirementTransition,
+  markRequirementConflict,
+  getActiveRequirementForField,
+} from './lifecycle-engine';
+import { classifyContextChange, ClassificationResult } from './change-classifier';
+import { evaluateOperationReadiness } from './readiness-evaluator';
+import { recordClarificationQuestion, recordClarificationResponse } from './clarification-manager';
+import { ParsedTripIntent } from '../types';
+
+export interface ProcessTurnInput {
+  userMessage: string;
+  sourceMessageId?: string | null;
+  targetOperation?: TravelOperation;
+  comparisonTargets?: string[];
+}
+
+export interface ProcessTurnResult {
+  updatedState: CanonicalConversationState;
+  readiness: OperationReadinessResult;
+  classification: ClassificationResult;
+  parsedIntent: ParsedTripIntent;
+  clarificationPrompt?: string;
+  shouldProceedWithSearch: boolean;
+}
+
+/**
+ * Maps the authoritative canonical conversation state into ParsedTripIntent
+ * so downstream modules (retrievers, evaluators, cards) receive requirements
+ * from the canonical state rather than raw historical message scraping.
+ */
+export function mapCanonicalStateToParsedIntent(
+  state: CanonicalConversationState,
+  summaryOfIntent: string = ''
+): ParsedTripIntent {
+  const active = Object.values(state?.active_requirements || {}).filter(
+    (r) => r.status === 'ACTIVE' || r.status === 'DETECTED'
+  );
+
+  const destinationReq = active.find((r) => r.field === 'destination');
+  const adultsReq = active.find((r) => r.field === 'adults_count');
+  const childrenReq = active.find((r) => r.field === 'children_count');
+  const kidsAgesReq = active.find((r) => r.field === 'kids_ages');
+  const budgetReq = active.find((r) => r.field === 'budget');
+  const poolReq = active.find((r) => r.field === 'pool');
+  const kitchenReq = active.find((r) => r.field === 'kitchen');
+  const laundryReq = active.find((r) => r.field === 'laundry');
+  const connectingReq = active.find((r) => r.field === 'connecting_rooms');
+  const infantCareReq = active.find((r) => r.field === 'infant_care');
+
+  const mandatory: string[] = [];
+  const preferences: string[] = [];
+  const keyAmenities: string[] = [];
+
+  for (const r of active) {
+    if (r.priority === 'MUST_HAVE') {
+      mandatory.push(r.field);
+    } else if (r.priority === 'PREFERRED') {
+      preferences.push(r.field);
+    }
+    if (['pool', 'kitchen', 'laundry', 'connecting_rooms', 'beachfront'].includes(r.field) && r.value) {
+      const label = r.field.charAt(0).toUpperCase() + r.field.slice(1).replace('_', ' ');
+      if (!keyAmenities.includes(label)) keyAmenities.push(label);
+    }
+  }
+
+  return {
+    destination: destinationReq?.value || null,
+    maxBudgetPerNight: typeof budgetReq?.value === 'number' ? budgetReq.value : null,
+    minRating: null,
+    adultsCount: typeof adultsReq?.value === 'number' ? adultsReq.value : 2,
+    childrenCount: typeof childrenReq?.value === 'number' ? childrenReq.value : 0,
+    kidsAges: Array.isArray(kidsAgesReq?.value) ? kidsAgesReq.value : [],
+    requiresInfantCare: Boolean(infantCareReq?.value),
+    requiresConnectingRooms: Boolean(connectingReq?.value),
+    requiresKitchen: Boolean(kitchenReq?.value),
+    requiresFullKitchen: Boolean(kitchenReq?.value),
+    requiresLaundry: Boolean(laundryReq?.value),
+    requiresPool: Boolean(poolReq?.value),
+    preferredCategory: null,
+    keyAmenities,
+    mandatoryRequirements: mandatory,
+    preferenceRequirements: preferences,
+    summaryOfIntent,
+  };
+}
+
+/**
+ * Main turn processing entrypoint.
+ * Evaluates context changes, applies transitions to canonical state,
+ * records clarifications, and determines operational readiness.
+ */
+export function processCanonicalConversationTurn(
+  currentState: CanonicalConversationState,
+  input: ProcessTurnInput
+): ProcessTurnResult {
+  const sessionId = currentState?.session_id || 'default_session';
+  let state: CanonicalConversationState = {
+    ...createEmptyCanonicalState(sessionId),
+    ...(currentState || {}),
+    active_requirements: currentState?.active_requirements || {},
+    removed_requirements: currentState?.removed_requirements || {},
+    lifecycle_events: currentState?.lifecycle_events || [],
+    clarifications: currentState?.clarifications || {},
+    turn_count: (currentState?.turn_count ?? 0) + 1,
+  };
+
+  // 1. Classify Context Change
+  const classification = classifyContextChange(input.userMessage, state);
+
+  // If vague or empty ("something nice", "hello"), return no fabricated search
+  if (classification.isVagueOrUnspecified) {
+    const operation = input.targetOperation || 'GENERAL_TRAVEL_QUESTION';
+    const readiness = evaluateOperationReadiness(state, operation);
+    return {
+      updatedState: state,
+      readiness,
+      classification,
+      parsedIntent: mapCanonicalStateToParsedIntent(state, input.userMessage),
+      clarificationPrompt: 'I would love to help you plan! Which city or destination are you and your family considering?',
+      shouldProceedWithSearch: false,
+    };
+  }
+
+  // 2. Check pending clarifications against incoming customer response
+  for (const [field, clarif] of Object.entries(state.clarifications)) {
+    if (clarif.status === 'PENDING') {
+      const matchingSignal = classification.signals.find((s) => s.field === field);
+      if (matchingSignal) {
+        state = recordClarificationResponse(state, {
+          field,
+          response: input.userMessage,
+          isResolved: true,
+        });
+      }
+    }
+  }
+
+  // 3. Apply Lifecycle Transitions for each classified signal
+  for (const signal of classification.signals) {
+    if (signal.changeType === 'CONTRADICTION') {
+      const conflictRes = markRequirementConflict(
+        state,
+        signal.field,
+        signal.value,
+        signal.reason,
+        input.sourceMessageId
+      );
+      state = conflictRes.updatedState;
+    } else {
+      const transitionRes = applyRequirementTransition(state, {
+        field: signal.field,
+        value: signal.value,
+        priority: signal.priority,
+        provenance: signal.provenance,
+        confidence: signal.confidence,
+        source_message_id: input.sourceMessageId,
+        reason: signal.reason,
+        isCorrection: signal.isCorrection,
+        isRemoval: signal.isRemoval,
+        isConfirmation: signal.isConfirmation,
+      });
+      state = transitionRes.updatedState;
+    }
+  }
+
+  // 4. Determine Target Operation
+  const targetOp: TravelOperation = input.targetOperation || (
+    getActiveRequirementForField(state, 'destination') ? 'HOTEL_DISCOVERY' : 'DESTINATION_DISCOVERY'
+  );
+
+  // 5. Evaluate Readiness for Target Operation
+  let readiness = evaluateOperationReadiness(state, targetOp, {
+    comparisonTargets: input.comparisonTargets,
+  });
+
+  // If geographic ambiguity was detected (e.g., Orlando + beachfront), pause search and ask focused clarification
+  if (classification.isGeographicallyAmbiguous && readiness.status === 'READY') {
+    readiness = {
+      operation: targetOp,
+      status: 'NEEDS_CLARIFICATION',
+      missing_mandatory_fields: [],
+      missing_recommended_fields: [],
+      conflicted_fields: [],
+      clarification_needed: {
+        field: 'destination',
+        suggested_question:
+          classification.suggestedClarificationQuestion ||
+          'Orlando is an inland city without ocean beaches. Did you mean a waterfront accommodation in Orlando, or are you looking for a genuine beach destination on the coast?',
+        reason:
+          classification.geographicAmbiguityReason ||
+          'Geographic ambiguity between inland destination and beach requirement',
+      },
+      can_proceed: false,
+    };
+  }
+
+  // 6. Manage Clarifications if needed
+  let clarificationPrompt: string | undefined;
+  if (readiness.status === 'INSUFFICIENT_INPUT' || readiness.status === 'CONFLICTED' || readiness.status === 'NEEDS_CLARIFICATION') {
+    if (readiness.clarification_needed) {
+      const clarifRes = recordClarificationQuestion(state, {
+        field: readiness.clarification_needed.field,
+        question: readiness.clarification_needed.suggested_question,
+        reason: readiness.clarification_needed.reason,
+      });
+      state = clarifRes.updatedState;
+      clarificationPrompt = clarifRes.shouldAsk
+        ? readiness.clarification_needed.suggested_question
+        : clarifRes.alternativeNextStep;
+    }
+  }
+
+  const parsedIntent = mapCanonicalStateToParsedIntent(state, input.userMessage);
+  const shouldProceedWithSearch = readiness.status === 'READY' && readiness.can_proceed;
+
+  return {
+    updatedState: state,
+    readiness,
+    classification,
+    parsedIntent,
+    clarificationPrompt,
+    shouldProceedWithSearch,
+  };
+}
