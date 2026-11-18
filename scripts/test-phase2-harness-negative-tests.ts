@@ -296,8 +296,8 @@ async function runNegativeTestSuite() {
     `Received: ${errWaiters?.code} - ${errWaiters?.message}`
   );
 
-  // Test 9: Production commit_chat_turn retains server-side functionality
-  console.log('  Testing production commit_chat_turn retention...');
+  // Test 9: Production commit_chat_turn rejects unprivileged anon role
+  console.log('  Testing production commit_chat_turn privilege revocation for anon role...');
   const { error: errProdCommit } = await clientAnon.rpc('commit_chat_turn', {
     p_session_id: '00000000-0000-0000-0000-000000000000',
     p_idempotency_key: 'prod_check_probe',
@@ -313,12 +313,12 @@ async function runNegativeTestSuite() {
     p_expected_state_version: null,
   });
 
-  // Should NOT be 42501 permission denied (it may return business logic error like SESSION_NOT_FOUND)
+  // Must be 42501 permission denied because execute privilege was revoked from PUBLIC, anon, authenticated
   assert(
-    errProdCommit === null || errProdCommit.code !== '42501',
+    errProdCommit !== null && errProdCommit.code === '42501',
     'RPC-SEC-03',
-    'Production commit_chat_turn is NOT blocked by 42501 permission denied',
-    `Received error code: ${errProdCommit?.code} message: ${errProdCommit?.message}`
+    'anon/authenticated role is strictly rejected from executing commit_chat_turn (42501)',
+    `Received: ${errProdCommit?.code} - ${errProdCommit?.message}`
   );
 
   console.log('\n================================================================');

@@ -225,6 +225,14 @@ export async function POST(req: NextRequest) {
 
       if (leaseErr) {
         console.error('[Chat Lease RPC Error]:', leaseErr);
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Database persistence failed during lease acquisition: ${leaseErr.message}`,
+            code: leaseErr.code || 'LEASE_ACQUISITION_FAILED',
+          },
+          { status: 500 }
+        );
       } else if (leaseData) {
         // Idempotency: Replay completed turn without re-running engine
         if (leaseData.status === 'COMPLETED_REPLAY') {
@@ -268,6 +276,17 @@ export async function POST(req: NextRequest) {
           currentStateVersion = typeof leaseData.state_version === 'number' ? leaseData.state_version : 0;
           currentCanonicalState = leaseData.canonical_state || null;
         }
+      }
+
+      if (!isLeaseAcquired) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Failed to establish database turn lease for persistent session',
+            code: 'LEASE_NOT_ACQUIRED',
+          },
+          { status: 500 }
+        );
       }
     }
 
@@ -342,8 +361,19 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      if (commitResult?.state_version !== undefined) {
+      if (typeof commitResult?.state_version === 'number') {
         finalStateVersion = commitResult.state_version;
+      } else {
+        const errDetail = commitResult?.error || 'PERSISTENCE_STATE_VERSION_MISSING';
+        console.error('[Chat Turn Commit Error]: Missing state_version after commit:', errDetail);
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Failed to confirm state version after turn commit: ${errDetail}`,
+            code: 'PERSISTENCE_STATE_VERSION_MISSING',
+          },
+          { status: 500 }
+        );
       }
     }
 
