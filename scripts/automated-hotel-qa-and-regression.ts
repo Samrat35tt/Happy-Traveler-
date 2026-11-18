@@ -11,6 +11,8 @@ if (fs.existsSync(envPath)) {
   });
 }
 
+process.env.HAPPYTRAVELER_ALLOW_SYNTHETIC_TEST_DATA = 'true';
+
 import { runHappyTravelerEngine, rankHotelsForFamily, fetchHotelsFromDatabase, normalizeHotelRecord } from '../lib/engine/decision-engine';
 import {
   classifyKitchen,

@@ -40,7 +40,11 @@ export function HotelRecommendationCard({
   const validated = validateHotelCardData(hotel);
 
   const evalDetail = hotel.evaluationDetail;
-  const isEligible = evalDetail?.overallQualified !== false && hotel.matchStatus !== "worth";
+  const isEligible = Boolean(
+    evalDetail
+      ? evalDetail.overallEligibilityStatus === 'PASS' && evalDetail.overallQualified === true
+      : hotel.matchStatus === 'matches'
+  ) && hotel.matchStatus !== "worth";
   const isSynthetic = Boolean(hotel.isSynthetic || evalDetail?.isSynthetic);
 
   // Trust Provenance
@@ -144,12 +148,18 @@ export function HotelRecommendationCard({
         <div className="absolute bottom-3 left-3 flex flex-wrap gap-1.5 z-10">
           <span
             className={`px-2.5 py-1 rounded-full text-xs font-bold tracking-wide border shadow-xs ${
-              isEligible
+              evalDetail?.overallEligibilityStatus === 'FAIL' || evalDetail?.overallQualified === false
+                ? "bg-rose-600 text-white border-rose-500"
+                : isEligible
                 ? "bg-emerald-600 text-white border-emerald-500"
                 : "bg-amber-600 text-white border-amber-500"
             }`}
           >
-            {isEligible ? "ELIGIBLE MATCH" : "NEEDS VERIFICATION"}
+            {evalDetail?.overallEligibilityStatus === 'FAIL' || evalDetail?.overallQualified === false
+              ? "NOT ELIGIBLE"
+              : isEligible
+              ? "ELIGIBLE MATCH"
+              : "NEEDS VERIFICATION"}
           </span>
           <span
             className={`px-2 py-0.5 rounded-full text-[10px] font-bold border uppercase tracking-wider ${provenance.bg}`}

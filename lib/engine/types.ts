@@ -413,6 +413,7 @@ export type InputCategory =
   | 'CONTEXT_CORRECTION'
   | 'CLARIFICATION_RESPONSE'
   | 'RESULT_COMPARISON'
+  | 'REQUIREMENT_RECALL'
   // Conversational
   | 'GREETING'
   | 'THANK_YOU'
@@ -464,6 +465,7 @@ export type UnifiedResponseType =
   | 'HOTEL_POLICY_INFORMATION'
   | 'NO_MATCH'
   | 'NEEDS_VERIFICATION'
+  | 'REQUIREMENT_SUMMARY'
   | 'ERROR';
 
 export interface ComparisonMatrixRow {

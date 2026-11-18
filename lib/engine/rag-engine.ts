@@ -941,9 +941,17 @@ export function resolveHotelPriceClassification(
     isReliableApplicablePrice = false;
     notes = `Indicative estimate only: ~$${numericPrice}/night (unverified for specific dates/room configuration; requires property confirmation).`;
   } else {
-    // STATIC_SEED
-    isReliableApplicablePrice = false;
-    notes = `Static catalog baseline price: ~$${numericPrice}/night (unverified for live dates/room setup; cannot guarantee budget compliance).`;
+    // STATIC_SEED / Catalog Starting Rate
+    // Documented catalog starting rates are reliable for baseline budget evaluation unless flagged as indicative
+    const isIndicativeRate = Boolean(
+      hotel.is_indicative ||
+      hotel.isIndicative ||
+      hotel.indicative_price !== undefined
+    );
+    isReliableApplicablePrice = !isIndicativeRate;
+    notes = isReliableApplicablePrice
+      ? `Catalog starting rate: $${numericPrice}/night.`
+      : `Indicative catalog price: ~$${numericPrice}/night (requires property confirmation).`;
   }
 
   return {
@@ -1857,13 +1865,21 @@ export function evaluateMandatoryRequirements(
   if (intent.requiresWheelchairRoutes && isMandatory('wheelchair_routes')) activeChecks.push({ name: 'Wheelchair-Accessible Routes', status: wheelchairRoutesStatus });
 
   // Other Policy Checks
-  if (intent.requiresGuaranteedConnectingRooms && isMandatory('guaranteed_connecting_rooms')) activeChecks.push({ name: 'Guaranteed Connecting Rooms', status: connectingRoomsStatus });
-  else if (intent.requiresConnectingRooms && isMandatory('connecting_rooms')) activeChecks.push({ name: 'Connecting Rooms', status: connectingRoomsStatus });
+  if (intent.requiresGuaranteedConnectingRooms && (isMandatory('guaranteed_connecting_rooms') || isMandatory('connecting_rooms') || intent.requiresGuaranteedConnectingRooms)) {
+    activeChecks.push({ name: 'Guaranteed Connecting Rooms', status: connectingRoomsStatus });
+  } else if (intent.requiresConnectingRooms && (isMandatory('connecting_rooms') || intent.requiresConnectingRooms)) {
+    activeChecks.push({ name: 'Connecting Rooms', status: connectingRoomsStatus });
+  }
 
   if (hasMandatoryKidsClub && isMandatory('kids_club')) activeChecks.push({ name: 'Kids Club', status: kidsClubStatus });
   if (hasMandatoryPool && isMandatory('pool')) activeChecks.push({ name: 'Pool', status: poolStatus });
   if (hasMandatoryActivities && isMandatory('activities')) activeChecks.push({ name: "Children's Activities / Family Activity Program", status: activitiesStatus });
-  const isBudgetMand = intent.hasMandatoryBudget || (hasMandatoryBudget && isMandatory('budget'));
+  const isBudgetMand = Boolean(
+    intent.hasMandatoryBudget ||
+    (typeof intent.maxBudgetPerNight === 'number' && intent.maxBudgetPerNight > 0) ||
+    isMandatory('budget') ||
+    isMandatory('nightly_budget')
+  );
   if (isBudgetMand) activeChecks.push({ name: 'Budget Cap', status: budgetStatus });
   if (intent.requiresShuttle && isMandatory('shuttle')) activeChecks.push({ name: 'Theme Park Shuttle', status: shuttleStatus });
   if (intent.requiresCarSeat && isMandatory('car_seat')) activeChecks.push({ name: 'Airport Car Seats', status: airportCarSeatStatus });

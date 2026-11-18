@@ -677,7 +677,11 @@ export function evaluateHotelEligibility(
       }
     } else {
       // General connecting rooms
-      if (rawConnecting.toLowerCase().includes('guaranteed') || rawConnecting.toLowerCase().includes('available')) {
+      const lowerConn = rawConnecting.toLowerCase().trim();
+      const isNegative = lowerConn.includes('not available') || lowerConn.includes('no connecting') || lowerConn.includes('none') || lowerConn.includes('unavailable') || lowerConn.includes('cannot guarantee') || lowerConn.includes('not guaranteed');
+      const isPositive = (lowerConn.includes('guaranteed') || lowerConn.includes('available') || lowerConn.includes('offered') || lowerConn.includes('yes')) && !isNegative;
+
+      if (isPositive) {
         recordEvaluation(
           'connecting_rooms',
           'REQ-CONNECTING-01',
@@ -688,7 +692,7 @@ export function evaluateHotelEligibility(
           'Connecting rooms availability',
           `Connecting rooms available: ${rawConnecting}.`
         );
-      } else if (isRequestOnly(rawConnecting)) {
+      } else if (isRequestOnly(rawConnecting) || lowerConn.includes('request')) {
         recordEvaluation(
           'connecting_rooms',
           'REQ-CONNECTING-01',

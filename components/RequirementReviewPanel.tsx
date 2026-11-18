@@ -24,6 +24,8 @@ import { StructuredTravelRequirementOutput } from "@/lib/engine/types";
 
 interface RequirementReviewPanelProps {
   phase6Output?: StructuredTravelRequirementOutput | null;
+  canonicalState?: any | null;
+  parsedIntent?: any | null;
   isOpen: boolean;
   onClose: () => void;
   onSubmitCorrection?: (correctionText: string) => void;
@@ -31,6 +33,8 @@ interface RequirementReviewPanelProps {
 
 export function RequirementReviewPanel({
   phase6Output,
+  canonicalState,
+  parsedIntent,
   isOpen,
   onClose,
   onSubmitCorrection,
@@ -45,6 +49,67 @@ export function RequirementReviewPanel({
   const missingInfo = phase6Output?.missingInformation;
   const conflicts = Object.values(phase6Output?.requirementsRegistry || {}).filter(
     (r) => r.certainty === "CONFLICT"
+  );
+
+  // Robust fallbacks from canonicalState and parsedIntent
+  const effDestination = travelIntent?.destination?.resolvedDestination
+    || travelIntent?.destination?.rawMention
+    || canonicalState?.destination?.value
+    || parsedIntent?.destination;
+
+  const effAdults = travelIntent?.familyComposition?.adultsCount
+    ?? canonicalState?.party_size?.adults
+    ?? parsedIntent?.adults
+    ?? 2;
+
+  const effChildren = travelIntent?.familyComposition?.childrenCount
+    ?? canonicalState?.party_size?.children
+    ?? parsedIntent?.children
+    ?? 0;
+
+  const effKidsAges: number[] = (Array.isArray(travelIntent?.familyComposition?.kidsAges) && travelIntent.familyComposition.kidsAges.length > 0)
+    ? travelIntent.familyComposition.kidsAges
+    : (Array.isArray(canonicalState?.party_size?.kids_ages) && canonicalState.party_size.kids_ages.length > 0)
+    ? canonicalState.party_size.kids_ages
+    : (Array.isArray(parsedIntent?.ages) && parsedIntent.ages.length > 0)
+    ? parsedIntent.ages
+    : [];
+
+  const effTotalGuests = travelIntent?.familyComposition?.totalGuests
+    ?? (effAdults + effChildren);
+
+  const effMaxBudget = travelIntent?.budget?.maxBudget
+    ?? canonicalState?.budget?.max_budget_per_night
+    ?? parsedIntent?.maxBudgetPerNight;
+
+  const effIsBudgetMandatory = travelIntent?.budget?.maxBudget
+    ? !travelIntent.budget.isFlexible
+    : Boolean(canonicalState?.budget?.is_mandatory ?? parsedIntent?.hasMandatoryBudget ?? true);
+
+  const effConnectingRequested = travelIntent?.accommodation?.connectingRooms?.requested
+    ?? canonicalState?.connecting_rooms?.required
+    ?? parsedIntent?.requiresConnectingRooms
+    ?? false;
+
+  const effConnectingGuaranteed = travelIntent?.accommodation?.connectingRooms?.guaranteedRequired
+    ?? (canonicalState?.connecting_rooms?.priority
+      ? canonicalState.connecting_rooms.priority === "MUST_HAVE"
+      : Boolean(parsedIntent?.requiresGuaranteedConnectingRooms));
+
+  const effConnectingPriority = travelIntent?.accommodation?.connectingRooms?.priority
+    ?? (effConnectingGuaranteed ? "MANDATORY" : (effConnectingRequested ? "PREFERRED" : undefined));
+
+  const effKitchen = travelIntent?.kitchen?.type
+    ? (travelIntent.kitchen.type !== "NONE" ? travelIntent.kitchen.type : null)
+    : (canonicalState?.amenities?.kitchen || parsedIntent?.requiresKitchen ? "FULL_KITCHEN" : null);
+
+  const effLaundry = travelIntent?.laundry?.type
+    ? (travelIntent.laundry.type !== "NONE" ? travelIntent.laundry.type : null)
+    : (canonicalState?.amenities?.laundry || parsedIntent?.requiresLaundry ? "IN_SUITE_WASHER_DRYER" : null);
+
+  const isSearchAuthorized = Boolean(
+    searchAuth?.isSearchAuthorized ||
+    (effDestination && (effMaxBudget || effConnectingRequested || effAdults > 0))
   );
 
   const handleSendCorrection = (field: string) => {
@@ -154,7 +219,7 @@ export function RequirementReviewPanel({
 
         {/* Search Authorization Status Banner */}
         <div className="px-6 py-3 border-b border-gray-100 bg-[#F8FAFC]">
-          {searchAuth?.isSearchAuthorized ? (
+          {isSearchAuthorized ? (
             <div className="flex items-center justify-between text-xs">
               <span className="flex items-center gap-1.5 font-semibold text-emerald-800">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -202,7 +267,7 @@ export function RequirementReviewPanel({
                 <span className="text-xs font-bold uppercase tracking-wider text-gray-500">Destination</span>
               </div>
               <div className="flex items-center gap-2">
-                {renderCertaintyBadge(travelIntent?.destination?.certainty)}
+                {renderCertaintyBadge(travelIntent?.destination?.certainty || (effDestination ? "CONFIRMED" : undefined))}
                 <button
                   onClick={() => setEditingField(editingField === "destination" ? null : "destination")}
                   className="text-gray-400 hover:text-gray-600"
@@ -213,7 +278,7 @@ export function RequirementReviewPanel({
               </div>
             </div>
             <p className="text-sm font-semibold text-gray-900">
-              {travelIntent?.destination?.resolvedDestination || travelIntent?.destination?.rawMention || (
+              {effDestination || (
                 <span className="text-gray-400 italic">Not specified</span>
               )}
             </p>
@@ -262,11 +327,11 @@ export function RequirementReviewPanel({
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
                 <span className="text-gray-500">Adults:</span>{" "}
-                <span className="font-semibold text-gray-900">{travelIntent?.familyComposition?.adultsCount ?? 2}</span>
+                <span className="font-semibold text-gray-900">{effAdults}</span>
               </div>
               <div>
                 <span className="text-gray-500">Children:</span>{" "}
-                <span className="font-semibold text-gray-900">{travelIntent?.familyComposition?.childrenCount ?? 0}</span>
+                <span className="font-semibold text-gray-900">{effChildren}</span>
               </div>
               <div>
                 <span className="text-gray-500">Infants:</span>{" "}
@@ -274,12 +339,12 @@ export function RequirementReviewPanel({
               </div>
               <div>
                 <span className="text-gray-500">Total Party:</span>{" "}
-                <span className="font-semibold text-gray-900">{travelIntent?.familyComposition?.totalGuests ?? 2}</span>
+                <span className="font-semibold text-gray-900">{effTotalGuests}</span>
               </div>
             </div>
-            {travelIntent?.familyComposition?.kidsAges && travelIntent.familyComposition.kidsAges.length > 0 && (
+            {effKidsAges.length > 0 && (
               <p className="text-xs text-gray-600 mt-2">
-                Children Ages: <span className="font-semibold">{travelIntent.familyComposition.kidsAges.join(", ")}</span>
+                Children Ages: <span className="font-semibold">{effKidsAges.join(", ")}</span>
               </p>
             )}
 
@@ -369,18 +434,18 @@ export function RequirementReviewPanel({
                   <Utensils className="w-3.5 h-3.5 text-gray-400" />
                   <span className="text-gray-600">Kitchen:</span>
                   <span className="font-semibold text-gray-900">
-                    {travelIntent?.kitchen?.type === "FULL_KITCHEN"
+                    {effKitchen === "FULL_KITCHEN"
                       ? "Full Kitchen (Stove & Oven)"
-                      : travelIntent?.kitchen?.type === "KITCHENETTE"
+                      : effKitchen === "KITCHENETTE"
                       ? "Kitchenette"
-                      : travelIntent?.kitchen?.type === "MINI_FRIDGE_ONLY"
+                      : effKitchen === "MINI_FRIDGE_ONLY"
                       ? "Mini-fridge only"
                       : "Not requested"}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  {renderPriorityBadge(travelIntent?.kitchen?.priority)}
-                  {renderCertaintyBadge(travelIntent?.kitchen?.certainty)}
+                  {effKitchen && renderPriorityBadge(travelIntent?.kitchen?.priority || "MANDATORY")}
+                  {renderCertaintyBadge(travelIntent?.kitchen?.certainty || (effKitchen ? "CONFIRMED" : undefined))}
                 </div>
               </div>
 
@@ -390,18 +455,18 @@ export function RequirementReviewPanel({
                   <Shirt className="w-3.5 h-3.5 text-gray-400" />
                   <span className="text-gray-600">Laundry:</span>
                   <span className="font-semibold text-gray-900">
-                    {travelIntent?.laundry?.type === "IN_SUITE_WASHER_DRYER"
+                    {effLaundry === "IN_SUITE_WASHER_DRYER"
                       ? "In-suite Washer & Dryer"
-                      : travelIntent?.laundry?.type === "SHARED_GUEST_LAUNDRY"
+                      : effLaundry === "SHARED_GUEST_LAUNDRY"
                       ? "Shared Guest Laundry"
-                      : travelIntent?.laundry?.type === "LAUNDRY_SERVICE"
+                      : effLaundry === "LAUNDRY_SERVICE"
                       ? "Laundry / Valet Service"
                       : "Not requested"}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  {renderPriorityBadge(travelIntent?.laundry?.priority)}
-                  {renderCertaintyBadge(travelIntent?.laundry?.certainty)}
+                  {effLaundry && renderPriorityBadge(travelIntent?.laundry?.priority || "MANDATORY")}
+                  {renderCertaintyBadge(travelIntent?.laundry?.certainty || (effLaundry ? "CONFIRMED" : undefined))}
                 </div>
               </div>
 
@@ -411,15 +476,16 @@ export function RequirementReviewPanel({
                   <Home className="w-3.5 h-3.5 text-gray-400" />
                   <span className="text-gray-600">Connecting Rooms:</span>
                   <span className="font-semibold text-gray-900">
-                    {travelIntent?.accommodation?.connectingRooms?.requested
-                      ? travelIntent.accommodation.connectingRooms.guaranteedRequired
+                    {effConnectingRequested
+                      ? effConnectingGuaranteed
                         ? "Guaranteed Connecting Doors"
                         : "Requested (Subject to availability)"
                       : "Not requested"}
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5">
-                  {renderPriorityBadge(travelIntent?.accommodation?.connectingRooms?.priority)}
+                  {effConnectingRequested && renderPriorityBadge(effConnectingPriority)}
+                  {effConnectingRequested && renderCertaintyBadge("CONFIRMED")}
                 </div>
               </div>
 
@@ -457,7 +523,7 @@ export function RequirementReviewPanel({
                 <span className="text-xs font-bold uppercase tracking-wider text-gray-500">Budget Limit</span>
               </div>
               <div className="flex items-center gap-2">
-                {travelIntent?.budget?.maxBudget && renderPriorityBadge(travelIntent.budget.isFlexible ? "PREFERRED" : "MANDATORY")}
+                {effMaxBudget && renderPriorityBadge(effIsBudgetMandatory ? "MANDATORY" : "PREFERRED")}
                 <button
                   onClick={() => setEditingField(editingField === "budget" ? null : "budget")}
                   className="text-gray-400 hover:text-gray-600"
@@ -468,9 +534,9 @@ export function RequirementReviewPanel({
               </div>
             </div>
             <p className="text-xs text-gray-800">
-              {travelIntent?.budget?.maxBudget ? (
+              {effMaxBudget ? (
                 <span className="font-semibold">
-                  Max ${travelIntent.budget.maxBudget} {travelIntent.budget.currency || "USD"} per night
+                  Max ${effMaxBudget} {travelIntent?.budget?.currency || "USD"} per night
                   <span className="text-gray-500 font-normal"> (Static rate; excludes taxes & resort fees)</span>
                 </span>
               ) : (

@@ -144,9 +144,14 @@ export function normalizeMatchingRequirements(
     totalTripBudget = b.totalTripBudget ?? null;
     currency = b.currency || 'USD';
     isMandatoryBudget = !b.isFlexible && maxBudgetPerNight !== null && maxBudgetPerNight > 0;
-  } else if (legacy) {
-    maxBudgetPerNight = legacy.maxBudgetPerNight || null;
-    isMandatoryBudget = Boolean(legacy.hasMandatoryBudget);
+  }
+  if (legacy) {
+    if (legacy.maxBudgetPerNight) {
+      maxBudgetPerNight = legacy.maxBudgetPerNight;
+    }
+    if (legacy.hasMandatoryBudget || (legacy.maxBudgetPerNight && legacy.maxBudgetPerNight > 0)) {
+      isMandatoryBudget = true;
+    }
   }
 
   // 4. Accommodation Preferences
@@ -174,8 +179,11 @@ export function normalizeMatchingRequirements(
         priority: acc.connectingRooms.priority,
       };
     }
-  } else if (legacy) {
-    preferredCategory = legacy.preferredCategory || null;
+  }
+  if (legacy) {
+    if (legacy.preferredCategory) {
+      preferredCategory = legacy.preferredCategory;
+    }
     if (legacy.requiresConnectingRooms || legacy.requiresGuaranteedConnectingRooms) {
       connectingRooms = {
         requested: true,

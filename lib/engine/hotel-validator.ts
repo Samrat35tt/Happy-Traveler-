@@ -229,9 +229,33 @@ export function validateHotelCardData(hotel: any): ValidatedHotelDisplay {
     ? "NOT VERIFIED — SYNTHETIC TEST DATA"
     : (hotel.official_source_url || hotel.officialSourceUrl || hotel.verifiedSource || "Database record");
   const lastVerifiedAt = hotel.last_verified_at || hotel.lastVerifiedAt || hotel.verifiedDate || NOT_AVAILABLE_TEXT;
-  const verificationStatus = isSynthetic
-    ? "NOT VERIFIED — SYNTHETIC TEST DATA"
-    : (hotel.status === "Active" || hotel.verificationStatus === "Verified" ? "Verified" : (hotel.status || hotel.verificationStatus || "Verified"));
+
+  // CRITICAL: Verification status must NEVER be inferred from hotel.status === "Active".
+  // A hotel is "Verified" ONLY if explicit verification evidence exists:
+  // last_verified_at (and not NOT_AVAILABLE_TEXT), verification_source, or verified_by.
+  const hasVerificationEvidence = Boolean(
+    (hotel.last_verified_at && hotel.last_verified_at !== NOT_AVAILABLE_TEXT) ||
+    (hotel.lastVerifiedAt && hotel.lastVerifiedAt !== NOT_AVAILABLE_TEXT) ||
+    (hotel.verifiedDate && hotel.verifiedDate !== NOT_AVAILABLE_TEXT && hotel.verifiedDate !== "Not available in our database.") ||
+    hotel.verification_source ||
+    hotel.verified_by
+  );
+
+  let verificationStatus = "Status Unknown";
+  if (isSynthetic) {
+    verificationStatus = "NOT VERIFIED — SYNTHETIC TEST DATA";
+  } else if (hotel.verificationStatus === "Verified" || hotel.verification_status === "Verified") {
+    // If explicitly marked verified, retain only if explicit verification evidence exists
+    verificationStatus = hasVerificationEvidence ? "Verified" : "Status Unknown";
+  } else if (hotel.verificationStatus && hotel.verificationStatus !== "Active") {
+    verificationStatus = String(hotel.verificationStatus);
+  } else if (hotel.verification_status && hotel.verification_status !== "Active") {
+    verificationStatus = String(hotel.verification_status);
+  } else if (hasVerificationEvidence) {
+    verificationStatus = "Verified";
+  } else {
+    verificationStatus = "Status Unknown";
+  }
 
   // Address: Database-backed address only
   const rawAddress = hotel.address ? String(hotel.address).trim() : null;

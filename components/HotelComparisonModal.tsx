@@ -27,16 +27,24 @@ export function HotelComparisonModal({
       id: "eligibility",
       label: "Eligibility Status",
       render: (h: HotelData) => {
-        const isEligible = h.evaluationDetail?.overallQualified !== false && h.matchStatus !== "worth";
+        const evalDetail = h.evaluationDetail;
+        const isEligible = Boolean(
+          evalDetail
+            ? evalDetail.overallEligibilityStatus === 'PASS' && evalDetail.overallQualified === true
+            : h.matchStatus === 'matches'
+        ) && h.matchStatus !== "worth";
+        const isFail = evalDetail?.overallEligibilityStatus === 'FAIL' || evalDetail?.overallQualified === false;
         return (
           <span
             className={`px-2.5 py-1 rounded-full text-xs font-bold ${
-              isEligible
+              isFail
+                ? "bg-rose-100 text-rose-800"
+                : isEligible
                 ? "bg-emerald-100 text-emerald-800"
                 : "bg-amber-100 text-amber-800"
             }`}
           >
-            {isEligible ? "ELIGIBLE MATCH" : "NEEDS VERIFICATION"}
+            {isFail ? "NOT ELIGIBLE" : isEligible ? "ELIGIBLE MATCH" : "NEEDS VERIFICATION"}
           </span>
         );
       },

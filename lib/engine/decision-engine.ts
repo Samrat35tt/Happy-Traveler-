@@ -433,8 +433,50 @@ export async function runHappyTravelerEngine(
     preClassification.category === 'GREETING' ||
     preClassification.category === 'THANK_YOU' ||
     preClassification.category === 'GENERAL_QUESTION' ||
+    preClassification.category === 'REQUIREMENT_RECALL' ||
     (preClassification.category === 'TRAVEL_INFORMATION' && !preClassification.isSearchAuthorized)
   ) {
+    if (preClassification.category === 'REQUIREMENT_RECALL') {
+      const activeReqs = activeCanonicalState.active_requirements || {};
+      const dest = activeReqs.destination?.value || turnResult.parsedIntent?.destination || 'Not specified';
+      const adults = activeReqs.adults_count?.value ?? turnResult.parsedIntent?.adultsCount ?? 2;
+      const children = activeReqs.children_count?.value ?? turnResult.parsedIntent?.childrenCount ?? 0;
+      const kidsAges = activeReqs.kids_ages?.value || turnResult.parsedIntent?.kidsAges || [];
+      const budget = activeReqs.budget?.value ?? turnResult.parsedIntent?.maxBudgetPerNight;
+      const isBudgetMandatory = activeReqs.budget?.priority === 'MUST_HAVE' || Boolean(budget);
+      const connecting = activeReqs.connecting_rooms?.value ?? turnResult.parsedIntent?.requiresConnectingRooms;
+      const isConnectingGuaranteed = activeReqs.connecting_rooms?.priority === 'MUST_HAVE' || turnResult.parsedIntent?.requiresGuaranteedConnectingRooms;
+      const kitchen = activeReqs.kitchen?.value ?? turnResult.parsedIntent?.requiresKitchen;
+      const laundry = activeReqs.laundry?.value ?? turnResult.parsedIntent?.requiresLaundry;
+      const pool = activeReqs.pool?.value ?? turnResult.parsedIntent?.requiresPool;
+
+      let summaryText = `Here is a summary of your confirmed trip requirements so far:\n\n` +
+        `• Destination: ${dest}\n` +
+        `• Party Size: ${adults} ${adults === 1 ? 'adult' : 'adults'}` +
+        (children > 0 ? `, ${children} ${children === 1 ? 'child' : 'children'}` : '') +
+        (kidsAges.length > 0 ? ` (ages: ${kidsAges.join(', ')})` : '') + `\n` +
+        `• Nightly Budget: ${budget ? `$${budget}/night (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})` : 'No budget specified'}\n` +
+        `• Room Accommodation: ${connecting ? (isConnectingGuaranteed ? 'Two separate connecting rooms (Guaranteed connecting doors)' : 'Two separate connecting rooms') : 'Standard accommodations'}\n`;
+
+      if (kitchen) summaryText += `• Kitchen: Full kitchen / cooking facilities required\n`;
+      if (laundry) summaryText += `• Laundry: Guest laundry facilities required\n`;
+      if (pool) summaryText += `• Pool: Swimming pool required\n`;
+
+      summaryText += `\nWould you like to search for hotels matching these requirements, or adjust any of the details?`;
+
+      return {
+        responseType: 'REQUIREMENT_SUMMARY',
+        reply: summaryText,
+        recommendedHotels: [],
+        followUpSuggestions: ['Find matching hotels', 'Update budget', 'Change destination'],
+        parsedIntent: turnResult.parsedIntent,
+        classification: 'REQUIREMENT_RECALL',
+        decision: 'ANSWER',
+        phase6Output: orchestration.output,
+        canonicalState: activeCanonicalState,
+      };
+    }
+
     const nonSearchReply = generateNonSearchResponse(preClassification, userMessage, {
       history,
     });
@@ -536,6 +578,7 @@ export async function runHappyTravelerEngine(
   }
   if (canonicalIntent.maxBudgetPerNight) {
     parsedIntent.maxBudgetPerNight = canonicalIntent.maxBudgetPerNight;
+    parsedIntent.hasMandatoryBudget = canonicalIntent.hasMandatoryBudget ?? true;
   }
   for (const amenity of canonicalIntent.keyAmenities) {
     if (!parsedIntent.keyAmenities.includes(amenity)) {
@@ -544,6 +587,15 @@ export async function runHappyTravelerEngine(
   }
   if (canonicalIntent.requiresConnectingRooms) {
     parsedIntent.requiresConnectingRooms = true;
+    if (canonicalIntent.requiresGuaranteedConnectingRooms) {
+      parsedIntent.requiresGuaranteedConnectingRooms = true;
+    }
+  }
+  if (canonicalIntent.hasMandatoryCapacity) {
+    parsedIntent.hasMandatoryCapacity = true;
+    if (canonicalIntent.minRoomCapacity) {
+      parsedIntent.minRoomCapacity = canonicalIntent.minRoomCapacity;
+    }
   }
   if (canonicalIntent.requiresInfantCare) {
     parsedIntent.requiresInfantCare = true;
@@ -552,12 +604,70 @@ export async function runHappyTravelerEngine(
     parsedIntent.requiresKitchen = true;
     parsedIntent.requiresFullKitchen = canonicalIntent.requiresFullKitchen;
   }
+  if (Array.isArray(canonicalIntent.mandatoryRequirements) && canonicalIntent.mandatoryRequirements.length > 0) {
+    if (!parsedIntent.mandatoryRequirements) parsedIntent.mandatoryRequirements = [];
+    for (const req of canonicalIntent.mandatoryRequirements) {
+      if (!parsedIntent.mandatoryRequirements.includes(req)) {
+        parsedIntent.mandatoryRequirements.push(req);
+      }
+    }
+  }
+  if (Array.isArray(canonicalIntent.preferenceRequirements) && canonicalIntent.preferenceRequirements.length > 0) {
+    if (!parsedIntent.preferenceRequirements) parsedIntent.preferenceRequirements = [];
+    for (const req of canonicalIntent.preferenceRequirements) {
+      if (!parsedIntent.preferenceRequirements.includes(req)) {
+        parsedIntent.preferenceRequirements.push(req);
+      }
+    }
+  }
 
   // Re-classify with merged intent (now that destination and full context are resolved)
   const classification = classifyUserMessage(userMessage, {
     history,
     currentIntent: parsedIntent,
   });
+
+  // Handle Requirement Recall / Summary if detected during re-classification
+  if (classification.category === 'REQUIREMENT_RECALL') {
+    const activeReqs = activeCanonicalState.active_requirements || {};
+    const dest = activeReqs.destination?.value || parsedIntent?.destination || 'Not specified';
+    const adults = activeReqs.adults_count?.value ?? parsedIntent?.adultsCount ?? 2;
+    const children = activeReqs.children_count?.value ?? parsedIntent?.childrenCount ?? 0;
+    const kidsAges = activeReqs.kids_ages?.value || parsedIntent?.kidsAges || [];
+    const budget = activeReqs.budget?.value ?? parsedIntent?.maxBudgetPerNight;
+    const isBudgetMandatory = activeReqs.budget?.priority === 'MUST_HAVE' || Boolean(budget);
+    const connecting = activeReqs.connecting_rooms?.value ?? parsedIntent?.requiresConnectingRooms;
+    const isConnectingGuaranteed = activeReqs.connecting_rooms?.priority === 'MUST_HAVE' || parsedIntent?.requiresGuaranteedConnectingRooms;
+    const kitchen = activeReqs.kitchen?.value ?? parsedIntent?.requiresKitchen;
+    const laundry = activeReqs.laundry?.value ?? parsedIntent?.requiresLaundry;
+    const pool = activeReqs.pool?.value ?? parsedIntent?.requiresPool;
+
+    let summaryText = `Here is a summary of your confirmed trip requirements so far:\n\n` +
+      `• Destination: ${dest}\n` +
+      `• Party Size: ${adults} ${adults === 1 ? 'adult' : 'adults'}` +
+      (children > 0 ? `, ${children} ${children === 1 ? 'child' : 'children'}` : '') +
+      (kidsAges.length > 0 ? ` (ages: ${kidsAges.join(', ')})` : '') + `\n` +
+      `• Nightly Budget: ${budget ? `$${budget}/night (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})` : 'No budget specified'}\n` +
+      `• Room Accommodation: ${connecting ? (isConnectingGuaranteed ? 'Two separate connecting rooms (Guaranteed connecting doors)' : 'Two separate connecting rooms') : 'Standard accommodations'}\n`;
+
+    if (kitchen) summaryText += `• Kitchen: Full kitchen / cooking facilities required\n`;
+    if (laundry) summaryText += `• Laundry: Guest laundry facilities required\n`;
+    if (pool) summaryText += `• Pool: Swimming pool required\n`;
+
+    summaryText += `\nWould you like to search for hotels matching these requirements, or adjust any of the details?`;
+
+    return {
+      responseType: 'REQUIREMENT_SUMMARY',
+      reply: summaryText,
+      recommendedHotels: [],
+      followUpSuggestions: ['Find matching hotels', 'Update budget', 'Change destination'],
+      parsedIntent,
+      classification: 'REQUIREMENT_RECALL',
+      decision: 'ANSWER',
+      phase6Output: orchestration.output,
+      canonicalState: activeCanonicalState,
+    };
+  }
 
   // 3. DECISION ENGINE & AUTHORIZATION CHECK
   // Handle destination clearing / reset
@@ -735,6 +845,7 @@ export async function runHappyTravelerEngine(
     parsedIntent.requiresCarSeat ||
     parsedIntent.requiresAllergyDining ||
     parsedIntent.hasMandatoryBudget ||
+    (typeof parsedIntent.maxBudgetPerNight === 'number' && parsedIntent.maxBudgetPerNight > 0) ||
     parsedIntent.requiresPool ||
     parsedIntent.requiresActivities ||
     parsedIntent.requiresChildrenActivities ||
@@ -743,15 +854,15 @@ export async function runHappyTravelerEngine(
   );
 
   const eligibleHotels = hasMandatoryConstraints
-    ? evaluatedHotels.filter(h => h.evaluationDetail?.overallQualified === true)
-    : evaluatedHotels.filter(h => h.matchScore >= 50);
+    ? evaluatedHotels.filter(h => h.evaluationDetail?.overallQualified === true && h.evaluationDetail?.overallEligibilityStatus === 'PASS')
+    : evaluatedHotels.filter(h => h.matchScore >= 50 && h.evaluationDetail?.overallQualified !== false && h.evaluationDetail?.overallEligibilityStatus === 'PASS');
 
   const needsVerificationHotels = evaluatedHotels.filter(h => {
     const detail = h.evaluationDetail;
     if (!detail) return false;
     const hasFail = detail.requirementsNotMet && detail.requirementsNotMet.length > 0;
     const hasUnknown = detail.requirementsUnknown && detail.requirementsUnknown.length > 0;
-    return !hasFail && hasUnknown;
+    return !hasFail && (hasUnknown || detail.overallEligibilityStatus === 'NEEDS_VERIFICATION');
   });
 
   // If no hotel passes all mandatory requirements, return a clear no-match or needs-verification response.
