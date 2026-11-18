@@ -393,7 +393,7 @@ function generateRequirementSummaryText(
   let budgetDisplay = 'No budget specified';
   if (budgetReq) {
     const isBudgetMandatory = budgetReq.priority === 'MUST_HAVE';
-    const meta = budgetReq.budget_metadata;
+    const meta = (budgetReq as any)?.budget_metadata;
     if (meta && meta.scope === 'TOTAL_STAY') {
       const nightly = meta.calculated_per_night ? ` (approx. $${meta.calculated_per_night}/night)` : '';
       budgetDisplay = `$${meta.amount.toLocaleString()} total stay${nightly} (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
@@ -845,8 +845,8 @@ export async function runHappyTravelerEngine(
     };
   }
 
-  // If destination is missing or search is not authorized: ask clarification!
-  if (!classification.isSearchAuthorized || !parsedIntent.destination) {
+  // If destination is missing: ask clarification!
+  if (!parsedIntent.destination) {
     let clarificationReply = classification.clarificationPrompt;
     const preferredDestinations = familyContext?.userPreferences?.preferredDestinations || (familyContext as any)?.preferredDestinations;
     const prefDestStr = Array.isArray(preferredDestinations) && preferredDestinations.length > 0 ? preferredDestinations.join(', ') : null;
@@ -900,7 +900,7 @@ export async function runHappyTravelerEngine(
     /(?:হোটেল\s*(?:খুঁজুন|দেখান|সার্চ|লিস্ট)|কোথায়\s*থাকব)/.test(userMessage);
 
   const hasSpecificConstraintsOrContext =
-    /\b(?:kitchen|cooking|laundry|washer|dryer|parking|garage|valet|budget\s+is|total\s+budget|total\s+accommodation|planning\s+a\s+family\s+vacation|planning\s+a\s+trip|might\s+need|would\s+be\s+nice|optional)\b/i.test(userMessage) ||
+    /\b(?:kitchen|cooking|laundry|washer|dryer|parking|garage|valet|budget|destination|adults?|kids?|children|dates?|planning\s+a\s+family\s+vacation|planning\s+a\s+trip|might\s+need|would\s+be\s+nice|optional)\b/i.test(userMessage) ||
     isRequirementRecallRequest(userMessage);
 
   const isPureContextUpdate = hasSpecificConstraintsOrContext && !hasSearchVerbs;
@@ -913,13 +913,17 @@ export async function runHappyTravelerEngine(
         ? `আমি আপনার পরিবারের ভ্রমণের বিবরণ ও শর্তাবলী সংরক্ষণ করেছি:\n\n`
         : `Got it! I have recorded your family vacation details and verified requirements:\n\n`
     );
+    const followUpSuggestions = parsedIntent.isClarificationNeeded
+      ? generateFollowUpSuggestions(parsedIntent, [], isBengali, familyContext)
+      : (isBengali
+          ? ['হোটেল খুঁজুন', 'বাজেট আপডেট করুন', 'গন্তব্য পরিবর্তন করুন']
+          : ['Find matching hotels', 'Update budget', 'Change destination']);
+
     return {
       responseType: 'REQUIREMENT_SUMMARY',
       reply: summaryText,
       recommendedHotels: [],
-      followUpSuggestions: isBengali
-        ? ['হোটেল খুঁজুন', 'বাজেট আপডেট করুন', 'গন্তব্য পরিবর্তন করুন']
-        : ['Find matching hotels', 'Update budget', 'Change destination'],
+      followUpSuggestions,
       parsedIntent,
       classification: classification.category,
       decision: 'ANSWER',

@@ -529,15 +529,15 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
 
   // 5. Price Budget per Night (supports $0, negative budgets, and positive limits)
   let maxBudget: number | null = null;
-  const budgetMatch = lower.match(/(?:budget|বাজেট)\s*(?:is|of|:)?\s*(-?\s*\$|\$?\s*-?)\s*([0-9]+)|(?<!(?:infant|child|kid|age|aged|baby)\s+)(?:under|below|less than|up to)\s*(?:is|of|:)?\s*(-?\s*\$|\$?\s*-?)\s*([0-9]+)/i);
-  const directPriceMatch = lower.match(/(?:^|\s)(?:-\$|\$-|\$)\s*([0-9]+)(?:\s*(?:\/|\s*a\s*|\s*per\s*)night)?/i);
-  const currencyMatch = lower.match(/(-?\s*[0-9]+)\s*(?:dollar|dollars|usd|ডলার)/i);
+  const budgetMatch = lower.match(/(?:budget|বাজেট)\s*(?:is|of|:)?\s*(-?\s*\$|\$?\s*-?)\s*([0-9,]+)|(?<!(?:infant|child|kid|age|aged|baby)\s+)(?:under|below|less than|up to)\s*(?:is|of|:)?\s*(-?\s*\$|\$?\s*-?)\s*([0-9,]+)/i);
+  const directPriceMatch = lower.match(/(?:^|\s)(?:-\$|\$-|\$)\s*([0-9,]+)(?:\s*(?:\/|\s*a\s*|\s*per\s*)night)?/i);
+  const currencyMatch = lower.match(/(-?\s*[0-9,]+)\s*(?:dollar|dollars|usd|ডলার)/i);
 
   if (budgetMatch) {
     const rawNum = budgetMatch[2] || budgetMatch[4];
     const prefix = budgetMatch[1] || budgetMatch[3] || '';
     if (rawNum) {
-      const val = parseInt(rawNum, 10);
+      const val = parseInt(rawNum.replace(/,/g, ''), 10);
       const hasDollar = prefix.includes('$') || lower.includes('dollar') || lower.includes('usd') || lower.includes('per night');
       if (hasDollar || val >= 30) {
         maxBudget = prefix.includes('-') || val <= 0 ? 0 : val;
@@ -545,7 +545,7 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     }
   } else if (directPriceMatch && directPriceMatch[1]) {
     const isNeg = directPriceMatch[0].includes('-');
-    const val = parseInt(directPriceMatch[1], 10);
+    const val = parseInt(directPriceMatch[1].replace(/,/g, ''), 10);
     maxBudget = isNeg || val <= 0 ? 0 : val;
   } else if (currencyMatch && currencyMatch[1]) {
     const isNeg = currencyMatch[1].includes('-');
