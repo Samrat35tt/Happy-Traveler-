@@ -23,6 +23,7 @@ export const synchronizedHotelRegistry = new Map<string, HotelRegistryEntry>();
 
 /**
  * Loads authentic hotel records from durable JSON storage on disk when in-memory cache is cold.
+ * Merges immutable seed catalog with any dynamically saved/uploaded hotel records.
  */
 function loadHotelsFromDurableStore(): HotelRecord[] {
   try {
@@ -31,14 +32,33 @@ function loadHotelsFromDurableStore(): HotelRecord[] {
     const path = require('path');
     const primaryPath = path.join(process.cwd(), 'data/hotels-registry.json');
     const seedPath = path.join(process.cwd(), 'data/seed-hotels.json');
-    const targetPath = fs.existsSync(primaryPath) ? primaryPath : (fs.existsSync(seedPath) ? seedPath : null);
-    if (targetPath) {
-      const content = fs.readFileSync(targetPath, 'utf8');
-      const parsed = JSON.parse(content);
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
-      }
+    const hotelMap = new Map<string, HotelRecord>();
+
+    if (fs.existsSync(seedPath)) {
+      try {
+        const seedContent = fs.readFileSync(seedPath, 'utf8');
+        const seedParsed = JSON.parse(seedContent);
+        if (Array.isArray(seedParsed)) {
+          for (const h of seedParsed) {
+            if (h && h.id) hotelMap.set(String(h.id), h);
+          }
+        }
+      } catch (e) {}
     }
+
+    if (fs.existsSync(primaryPath)) {
+      try {
+        const primaryContent = fs.readFileSync(primaryPath, 'utf8');
+        const primaryParsed = JSON.parse(primaryContent);
+        if (Array.isArray(primaryParsed)) {
+          for (const h of primaryParsed) {
+            if (h && h.id) hotelMap.set(String(h.id), h);
+          }
+        }
+      } catch (e) {}
+    }
+
+    return Array.from(hotelMap.values());
   } catch (e) {
     // Ignore in browser or non-node environments
   }
@@ -47,6 +67,7 @@ function loadHotelsFromDurableStore(): HotelRecord[] {
 
 /**
  * Persists current synchronized hotel registry to durable disk storage.
+ * Preserves the authentic seed catalog and merges any new or updated hotel records.
  */
 export function saveHotelRegistryToDisk(): void {
   try {
@@ -57,7 +78,27 @@ export function saveHotelRegistryToDisk(): void {
     if (!fs.existsSync(dataDir)) {
       fs.mkdirSync(dataDir, { recursive: true });
     }
-    const hotels = Array.from(synchronizedHotelRegistry.values()).map(e => e.record);
+    const hotelMap = new Map<string, HotelRecord>();
+    const seedPath = path.join(dataDir, 'seed-hotels.json');
+    if (fs.existsSync(seedPath)) {
+      try {
+        const seedContent = fs.readFileSync(seedPath, 'utf8');
+        const seedParsed = JSON.parse(seedContent);
+        if (Array.isArray(seedParsed)) {
+          for (const h of seedParsed) {
+            if (h && h.id) hotelMap.set(String(h.id), h);
+          }
+        }
+      } catch (e) {}
+    }
+
+    for (const entry of synchronizedHotelRegistry.values()) {
+      if (entry && entry.record && entry.record.id) {
+        hotelMap.set(String(entry.record.id), entry.record);
+      }
+    }
+
+    const hotels = Array.from(hotelMap.values());
     if (hotels.length > 0) {
       fs.writeFileSync(path.join(dataDir, 'hotels-registry.json'), JSON.stringify(hotels, null, 2), 'utf8');
     }
@@ -240,6 +281,24 @@ export function getActiveHotelsRegistry(options?: { allowStale?: boolean; maxAge
       continue;
     }
     activeRecords.push(entry.record);
+  }
+
+  // If active inventory is empty (e.g. cold start or TTL expiration), rehydrate from durable storage
+  if (activeRecords.length === 0) {
+    const diskHotels = loadHotelsFromDurableStore();
+    if (diskHotels.length > 0) {
+      const nowTs = Date.now();
+      for (const dh of diskHotels) {
+        if (dh && dh.id && dh.status === 'Active') {
+          const norm = normalizeHotelRecord(dh);
+          synchronizedHotelRegistry.set(dh.id, {
+            record: norm,
+            cachedAt: nowTs,
+          });
+          activeRecords.push(norm);
+        }
+      }
+    }
   }
 
   return activeRecords;

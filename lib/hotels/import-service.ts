@@ -34,7 +34,37 @@ import { syncUploadedHotels, getActiveHotelsRegistry } from '@/lib/engine/decisi
 let inMemoryBatches: HotelImportBatchRecord[] = [];
 let inMemoryRows: Map<string, HotelImportRowRecord[]> = new Map();
 
+function loadBatchesFromDisk(): HotelImportBatchRecord[] {
+  try {
+    if (typeof window !== 'undefined') return [];
+    const fs = require('fs');
+    const path = require('path');
+    const filePath = path.join(process.cwd(), 'data/import-batches.json');
+    if (fs.existsSync(filePath)) {
+      const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      if (Array.isArray(data)) return data;
+    }
+  } catch (e) {}
+  return [];
+}
+
+function saveBatchesToDisk(): void {
+  try {
+    if (typeof window !== 'undefined') return;
+    const fs = require('fs');
+    const path = require('path');
+    const dataDir = path.join(process.cwd(), 'data');
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
+    fs.writeFileSync(path.join(dataDir, 'import-batches.json'), JSON.stringify(inMemoryBatches, null, 2), 'utf8');
+  } catch (e) {}
+}
+
 export function getInMemoryImportBatches(): HotelImportBatchRecord[] {
+  if (inMemoryBatches.length === 0) {
+    inMemoryBatches = loadBatchesFromDisk();
+  }
   return inMemoryBatches;
 }
 
@@ -163,9 +193,10 @@ export function normalizeRowData(
     rowDict[h] = rowCols[idx] !== undefined ? rowCols[idx].trim() : '';
   });
 
+  const effectiveMapping = mapping || {};
   const getValue = (sysField: string, fallbacks: string[]): string => {
-    if (mapping[sysField]) {
-      const mappedHeader = mapping[sysField];
+    if (effectiveMapping[sysField]) {
+      const mappedHeader = effectiveMapping[sysField];
       if (rowDict[mappedHeader] !== undefined && rowDict[mappedHeader] !== '') {
         return rowDict[mappedHeader];
       }
@@ -273,7 +304,7 @@ export async function executeBatchImport(options: {
   batch: HotelImportBatchRecord;
   rowResults: HotelImportRowRecord[];
 }> {
-  const { fileName, fileBuffer, columnMapping, uploadedBy, uploadSource } = options;
+  const { fileName, fileBuffer, columnMapping = {}, uploadedBy, uploadSource } = options;
   const batchId = options.batchId || `batch-${Date.now()}`;
   const now = new Date().toISOString();
 
@@ -522,6 +553,7 @@ export async function executeBatchImport(options: {
   // 4. Save to in-memory store
   inMemoryBatches.unshift(batchRecord);
   inMemoryRows.set(batchId, rowResults);
+  saveBatchesToDisk();
 
   // 5. Persist batch & rows to Supabase if table exists
   if (!isPlaceholder) {
