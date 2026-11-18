@@ -73,6 +73,8 @@ export interface ChatMessage {
   responseType?: string;
   comparison?: any;
   noMatchDetails?: any;
+  canonicalState?: any;
+  parsedIntent?: any;
 }
 
 export interface ChatSession {
@@ -80,6 +82,7 @@ export interface ChatSession {
   title: string;
   messages: ChatMessage[];
   updatedAt: string;
+  canonicalState?: any;
 }
 
 function mapApiHotelsToHorizontal(hotels: any[]): HorizontalCardHotel[] {
@@ -269,13 +272,42 @@ export default function HappyTravelerApp() {
     }
     return [];
   });
-  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const activeSessionIdRef = useRef<string | null>(null);
+
+  const initialActiveSessionId = (() => {
+    const activeUserId = getStoredSessionUserId();
+    if (isValidUserUuid(activeUserId)) {
+      return readUserScopedCache<string>(CACHE_KEYS.ACTIVE_SESSION_ID, activeUserId);
+    }
+    return null;
+  })();
+
+  const initialActiveSession = (() => {
+    if (!initialActiveSessionId) return null;
+    const activeUserId = getStoredSessionUserId();
+    if (!isValidUserUuid(activeUserId)) return null;
+    const cached = readUserScopedCache<ChatSession[]>(
+      CACHE_KEYS.CHAT_SESSIONS,
+      activeUserId
+    );
+    if (Array.isArray(cached)) {
+      return cached.find((s) => s.id === initialActiveSessionId) || null;
+    }
+    return null;
+  })();
+
+  const initialAssistantWithContext = initialActiveSession
+    ? [...(initialActiveSession.messages || [])].reverse().find(
+        (m) => m.sender === "assistant" && (m.phase6Output || (m as any).canonicalState || (m as any).parsedIntent)
+      )
+    : null;
+
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(initialActiveSessionId);
+  const activeSessionIdRef = useRef<string | null>(initialActiveSessionId);
   useEffect(() => {
     activeSessionIdRef.current = activeSessionId;
   }, [activeSessionId]);
-  const [activeRecentChat, setActiveRecentChat] = useState<string>("");
-  const [messages, setMessages] = useState<ChatMessage[]>([]); // Clean New Chat on open
+  const [activeRecentChat, setActiveRecentChat] = useState<string>(initialActiveSession?.title || "");
+  const [messages, setMessages] = useState<ChatMessage[]>(initialActiveSession?.messages || []);
 
   // View All Chats Modal & Renaming
   const [isViewAllChatsOpen, setIsViewAllChatsOpen] = useState(false);
@@ -287,15 +319,23 @@ export default function HappyTravelerApp() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
   const isTypingRef = useRef(false);
+  const [typingSessionId, setTypingSessionId] = useState<string | null>(null);
+  const typingSessionIdRef = useRef<string | null>(null);
   const [selectedHotel, setSelectedHotel] = useState<HotelData | null>(null);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [profileVersion, setProfileVersion] = useState(0);
 
   // Phase 8 & 9: Requirement Review, Comparison, Feedback & Intelligence States
-  const [latestPhase6Output, setLatestPhase6Output] = useState<any | null>(null);
-  const [latestCanonicalState, setLatestCanonicalState] = useState<any | null>(null);
-  const [latestParsedIntent, setLatestParsedIntent] = useState<any | null>(null);
+  const [latestPhase6Output, setLatestPhase6Output] = useState<any | null>(
+    initialAssistantWithContext?.phase6Output || null
+  );
+  const [latestCanonicalState, setLatestCanonicalState] = useState<any | null>(
+    (initialAssistantWithContext as any)?.canonicalState || initialActiveSession?.canonicalState || null
+  );
+  const [latestParsedIntent, setLatestParsedIntent] = useState<any | null>(
+    (initialAssistantWithContext as any)?.parsedIntent || null
+  );
   const [isRequirementReviewOpen, setIsRequirementReviewOpen] = useState(false);
   const [comparedHotelIds, setComparedHotelIds] = useState<Set<string>>(new Set());
   const [isComparisonModalOpen, setIsComparisonModalOpen] = useState(false);
@@ -364,7 +404,7 @@ export default function HappyTravelerApp() {
     try {
       const { data: dbSessions, error: sessErr } = await supabase
         .from("chat_sessions")
-        .select("id, user_id, title, created_at, updated_at, chat_messages(*)")
+        .select("id, user_id, title, canonical_state, created_at, updated_at, chat_messages(*)")
         .eq("user_id", targetUserId)
         .order("updated_at", { ascending: false });
 
@@ -390,6 +430,8 @@ export default function HappyTravelerApp() {
               responseType: p.responseType || undefined,
               comparison: p.comparison || undefined,
               noMatchDetails: p.noMatchDetails || undefined,
+              canonicalState: p.canonicalState || undefined,
+              parsedIntent: p.parsedIntent || undefined,
             };
           });
 
@@ -398,6 +440,7 @@ export default function HappyTravelerApp() {
             title: s.title || "Family Trip Discussion",
             updatedAt: s.updated_at || s.created_at,
             messages: mappedMessages,
+            canonicalState: s.canonical_state || undefined,
           };
         });
 
@@ -406,13 +449,16 @@ export default function HappyTravelerApp() {
 
         // ONLY update active conversation if the user currently has an explicit active session open
         // NEVER auto-select or force-open an old conversation when in clean new chat state (activeSessionId is null)
-        const currentActiveId = activeSessionIdRef.current;
+        const savedActiveId = readUserScopedCache<string>(CACHE_KEYS.ACTIVE_SESSION_ID, targetUserId);
+        const currentActiveId = activeSessionIdRef.current || savedActiveId;
         if (currentActiveId && restoredSessions.length > 0) {
           const targetSession = restoredSessions.find((s) => s.id === currentActiveId);
           if (targetSession) {
+            setActiveSessionId(targetSession.id);
+            activeSessionIdRef.current = targetSession.id;
             setActiveRecentChat(targetSession.title);
             // CRITICAL: Never overwrite in-flight messages while user message or AI response is generating
-            if (!isTypingRef.current) {
+            if (!isTypingRef.current || typingSessionIdRef.current !== targetSession.id) {
               setMessages(targetSession.messages);
             }
 
@@ -423,12 +469,14 @@ export default function HappyTravelerApp() {
               if (lastAssistantWithContext.phase6Output) {
                 setLatestPhase6Output(lastAssistantWithContext.phase6Output);
               }
-              if ((lastAssistantWithContext as any).canonicalState) {
-                setLatestCanonicalState((lastAssistantWithContext as any).canonicalState);
+              if ((lastAssistantWithContext as any).canonicalState || targetSession.canonicalState) {
+                setLatestCanonicalState((lastAssistantWithContext as any).canonicalState || targetSession.canonicalState);
               }
               if ((lastAssistantWithContext as any).parsedIntent) {
                 setLatestParsedIntent((lastAssistantWithContext as any).parsedIntent);
               }
+            } else if (targetSession.canonicalState) {
+              setLatestCanonicalState(targetSession.canonicalState);
             }
           }
         }
@@ -623,6 +671,8 @@ export default function HappyTravelerApp() {
     setActiveRecentChat("");
     setSelectedHotel(null);
     setLatestPhase6Output(null);
+    setLatestCanonicalState(null);
+    setLatestParsedIntent(null);
     setComparedHotelIds(new Set());
     setIsComparisonModalOpen(false);
     setFeedbackHotel(null);
@@ -773,13 +823,17 @@ export default function HappyTravelerApp() {
     setInputValue("");
     setSelectedHotel(null);
     setLatestPhase6Output(null);
+    setLatestCanonicalState(null);
+    setLatestParsedIntent(null);
     setComparedHotelIds(new Set());
     setIsComparisonModalOpen(false);
     setFeedbackHotel(null);
     setIsRequirementReviewOpen(false);
     setIsSidebarOpen(false);
     setIsViewAllChatsOpen(false);
-    setIsTyping(false);
+    if (isValidUserUuid(currentUser?.id)) {
+      writeUserScopedCache(CACHE_KEYS.ACTIVE_SESSION_ID, currentUser.id, null);
+    }
     showToast("Started a new chat!");
     setTimeout(() => inputRef.current?.focus(), 100);
   };
@@ -800,14 +854,22 @@ export default function HappyTravelerApp() {
     setIsSidebarOpen(false);
     setIsViewAllChatsOpen(false);
 
-    // Restore travel context from last assistant message
+    if (isValidUserUuid(currentUser?.id)) {
+      writeUserScopedCache(CACHE_KEYS.ACTIVE_SESSION_ID, currentUser.id, session.id);
+    }
+
+    // Restore travel context from last assistant message or session canonical state
     const lastAssistantWithContext = [...(session.messages || [])].reverse().find(
       (m) => m.sender === "assistant" && (m.phase6Output || (m as any).canonicalState || (m as any).parsedIntent)
     );
     if (lastAssistantWithContext) {
       setLatestPhase6Output(lastAssistantWithContext.phase6Output || null);
-      setLatestCanonicalState((lastAssistantWithContext as any).canonicalState || null);
+      setLatestCanonicalState((lastAssistantWithContext as any).canonicalState || session.canonicalState || null);
       setLatestParsedIntent((lastAssistantWithContext as any).parsedIntent || null);
+    } else if (session.canonicalState) {
+      setLatestCanonicalState(session.canonicalState);
+      setLatestPhase6Output(null);
+      setLatestParsedIntent(null);
     } else {
       setLatestPhase6Output(null);
       setLatestCanonicalState(null);
@@ -872,7 +934,7 @@ export default function HappyTravelerApp() {
   // Send message to LIVE AI engine via /api/chat
   const handleSendMessage = async (customText?: string) => {
     const text = (customText || inputValue).trim();
-    if (!text || isTyping) return;
+    if (!text || (isTyping && typingSessionId === activeSessionId)) return;
 
     if (currentTab !== "chats") {
       setCurrentTab("chats");
@@ -892,9 +954,6 @@ export default function HappyTravelerApp() {
     const newMessages = [...messages, userMsg];
     setMessages(newMessages);
     setInputValue("");
-    setIsTyping(true);
-    isTypingRef.current = true;
-    trackClientEvent("TRAVEL_SEARCH_STARTED", { messageLength: text.length });
 
     // Determine session ID and title
     let currentSessionId = activeSessionIdRef.current || activeSessionId;
@@ -907,6 +966,16 @@ export default function HappyTravelerApp() {
       activeSessionIdRef.current = currentSessionId;
       setActiveRecentChat(currentSessionTitle);
     }
+
+    if (isValidUserUuid(currentUser?.id)) {
+      writeUserScopedCache(CACHE_KEYS.ACTIVE_SESSION_ID, currentUser.id, currentSessionId);
+    }
+
+    setTypingSessionId(currentSessionId);
+    typingSessionIdRef.current = currentSessionId;
+    setIsTyping(true);
+    isTypingRef.current = true;
+    trackClientEvent("TRAVEL_SEARCH_STARTED", { messageLength: text.length });
 
     try {
       const response = await fetch("/api/chat", {
@@ -945,15 +1014,6 @@ export default function HappyTravelerApp() {
         if (Array.isArray(data.data.recommendedHotels) && data.data.recommendedHotels.length > 0) {
           horizontalHotels = mapApiHotelsToHorizontal(data.data.recommendedHotels);
         }
-        if (data.data.phase6Output) {
-          setLatestPhase6Output(data.data.phase6Output);
-        }
-        if (data.data.canonicalState) {
-          setLatestCanonicalState(data.data.canonicalState);
-        }
-        if (data.data.parsedIntent) {
-          setLatestParsedIntent(data.data.parsedIntent);
-        }
       }
 
       const effectiveAssistantMsgId = data.assistantMessageId || assistantMsgId;
@@ -974,9 +1034,22 @@ export default function HappyTravelerApp() {
       } as any;
 
       const finalMessages = [...newMessages, assistantMsg];
-      setMessages(finalMessages);
 
-      // Persist session locally
+      // ONLY update the active visible messages and requirement review state if user is STILL viewing THIS session
+      if (activeSessionIdRef.current === currentSessionId) {
+        setMessages(finalMessages);
+        if (data.data?.phase6Output) {
+          setLatestPhase6Output(data.data.phase6Output);
+        }
+        if (data.data?.canonicalState) {
+          setLatestCanonicalState(data.data.canonicalState);
+        }
+        if (data.data?.parsedIntent) {
+          setLatestParsedIntent(data.data.parsedIntent);
+        }
+      }
+
+      // Persist session locally with canonicalState
       const existingIndex = chatSessions.findIndex((s) => s.id === currentSessionId);
       let updatedSessions: ChatSession[];
       if (existingIndex >= 0) {
@@ -986,6 +1059,7 @@ export default function HappyTravelerApp() {
           title: currentSessionTitle || updatedSessions[existingIndex].title,
           messages: finalMessages,
           updatedAt: new Date().toISOString(),
+          canonicalState: data.data?.canonicalState || updatedSessions[existingIndex].canonicalState,
         };
       } else {
         const newSession: ChatSession = {
@@ -993,6 +1067,7 @@ export default function HappyTravelerApp() {
           title: currentSessionTitle || "New Conversation",
           messages: finalMessages,
           updatedAt: new Date().toISOString(),
+          canonicalState: data.data?.canonicalState,
         };
         updatedSessions = [newSession, ...chatSessions];
       }
@@ -1007,10 +1082,16 @@ export default function HappyTravelerApp() {
         text: "Unable to reach the assistant server right now. Please ensure your connection is active and try again.",
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       };
-      setMessages([...newMessages, errorMsg]);
+      if (activeSessionIdRef.current === currentSessionId) {
+        setMessages([...newMessages, errorMsg]);
+      }
     } finally {
-      isTypingRef.current = false;
-      setIsTyping(false);
+      if (typingSessionIdRef.current === currentSessionId) {
+        setTypingSessionId(null);
+        typingSessionIdRef.current = null;
+        isTypingRef.current = false;
+        setIsTyping(false);
+      }
     }
   };
 
@@ -1526,7 +1607,7 @@ export default function HappyTravelerApp() {
                   </div>
                 ))}
 
-                {isTyping && (
+                {isTyping && typingSessionId === activeSessionId && (
                   <div className="flex items-start gap-3 sm:pl-12">
                     <AssistantAvatar />
                     <div className="bg-white border border-[#d4deec] px-4 py-2.5 rounded-2xl flex items-center gap-1.5 shadow-2xs">
@@ -1613,7 +1694,7 @@ export default function HappyTravelerApp() {
 
               <button
                 type="submit"
-                disabled={!inputValue.trim() || isTyping}
+                disabled={!inputValue.trim() || (isTyping && typingSessionId === activeSessionId)}
                 aria-label="Send message"
                 className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all bg-[#4B5F9B] hover:bg-[#3d4e80] disabled:opacity-40 active:scale-95 shadow-sm text-white"
               >

@@ -481,11 +481,12 @@ export function classifyUserMessage(
     /\b[0-9]+\s*(?:kids?|children)\b/i.test(lower) ||
     /\b(?:two|three|four)\s*(?:kids?|children)\b/i.test(lower) ||
     /\b(?:a\s+baby|an?\s+infant|toddler)\b/i.test(lower) ||
-    /\bfamily\s+of\s*[0-9]+\b/i.test(lower);
+    /\bfamily\s+of\s*[0-9]+\b/i.test(lower) ||
+    /(?:প্রাপ্তবয়স্ক|বাচ্চা|শিশু|সন্তান|[০-৯0-9]+\s*জন)/.test(rawText);
 
   const hasSearchKeywords =
-    /\b(?:planning\s+(?:a\s+)?(?:[a-z0-9-]+\s+)*(?:trip|vacation|getaway)|trip|accommodations?|find|search|hotels?|resorts?|places?\s+to\s+stay|recommend|show\s+me|going\s+to|trip\s+to|travel\s+to|vacation)\b/i.test(lower) ||
-    /(?:হোটেল|রিসোর্ট|যেতে\s*চাই|ভ্রমণ|ছুটি|খুঁজছি|থাকতে\s*চাই)/.test(rawText);
+    /\b(?:planning\s+(?:a\s+)?(?:[a-z0-9-]+\s+)*(?:trip|vacation|getaway)|trip|accommodations?|find|search|hotels?|resorts?|places?\s+to\s+stay|recommend|show\s+me|going\s+to|trip\s+to|travel\s+to|vacation|visit|head(?:ing)?\s+to|looking\s+for|options?\s+for|stays?\s+(?:in|at|for)|book(?:ing)?)\b/i.test(lower) ||
+    /(?:হোটেল|রিসোর্ট|যেতে\s*চাই|ভ্রমণ|ছুটি|খুঁজছি|থাকতে\s*চাই|বিকল্প|দেখাও|খুঁজে\s*দাও)/.test(rawText);
 
   // If user only stated family size/requirements without search verb:
   if (hasOccupancyMention && !hasSearchKeywords && (options.history && options.history.length > 0)) {
@@ -522,7 +523,20 @@ export function classifyUserMessage(
     /(?:অরল্যান্ডো|কক্সবাজার|মায়ামি|স্যান\s*ডিয়েগো)/.test(rawText)
   );
 
-  if (hasSearchKeywords || /\b(?:hotel|resort|villa|suite|stay)\b/i.test(lower) || /(?:হোটেল|রিসোর্ট|যেতে\s*চাই)/.test(rawText)) {
+  const hasTravelCriteria =
+    hasOccupancyMention ||
+    /\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|night|nights|weekend|week|next\s+month|tomorrow)\b/i.test(lower) ||
+    /\$[0-9]+|\b(?:budget|dollars?|per\s+night|nightly)\b/i.test(lower) ||
+    /\b(?:connecting\s*rooms?|kitchen|pool|laundry|crib|breakfast|parking|kids\s*club|infant\s*care)\b/i.test(lower) ||
+    /(?:প্রাপ্তবয়স্ক|বাচ্চা|শিশু|বাজেট|কানেক্টিং|সুইমিং\s*পুল|রান্নাঘর)/.test(rawText);
+
+  if (
+    hasSearchKeywords ||
+    /\b(?:hotel|resort|villa|suite|stay)\b/i.test(lower) ||
+    /(?:হোটেল|রিসোর্ট|যেতে\s*চাই)/.test(rawText) ||
+    (destMentioned && hasTravelCriteria) ||
+    (Boolean(options.currentIntent?.destination) && (hasTravelCriteria || hasOccupancyMention))
+  ) {
     // If destination is completely unknown, we must CLARIFY rather than blindly search!
     if (!destMentioned) {
       return {

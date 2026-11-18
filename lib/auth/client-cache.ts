@@ -8,6 +8,7 @@ export const CACHE_KEYS = {
   USER_PROFILE: "happytraveler_user_profile_v1",
   CHAT_SESSIONS: "happytraveler_chat_sessions",
   USER_PREFERENCES: "happytraveler_user_preferences_v1",
+  ACTIVE_SESSION_ID: "happytraveler_active_session_id",
 } as const;
 
 export const LEGACY_UNSCOPED_KEYS = [
@@ -26,6 +27,7 @@ const SCOPED_PREFIXES = [
   "happytraveler_user_profile_v1_",
   "happytraveler_chat_sessions_",
   "happytraveler_user_preferences_v1_",
+  "happytraveler_active_session_id_",
 ] as const;
 
 export function isValidUserUuid(userId?: string | null): userId is string {
