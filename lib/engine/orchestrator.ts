@@ -244,6 +244,71 @@ export async function understandTravelRequirements(
     travelIntent.destination.certainty = 'INFERRED';
   }
 
+  // Reconcile familyComposition, budget, dates, accommodation, kitchen, laundry from authoritative canonical state
+  const canonReqs = familyContext?.canonicalState?.active_requirements
+    ? Object.values(familyContext.canonicalState.active_requirements).filter((r: any) => r.status === 'ACTIVE' || r.status === 'DETECTED' || r.status === 'PENDING_CONFIRMATION')
+    : [];
+
+  const canonAdults = canonReqs.find((r: any) => r.field === 'adults_count');
+  const canonChildren = canonReqs.find((r: any) => r.field === 'children_count');
+  const canonKidsAges = canonReqs.find((r: any) => r.field === 'kids_ages');
+  const canonBudget = canonReqs.find((r: any) => r.field === 'budget');
+  const canonDates = canonReqs.find((r: any) => r.field === 'dates');
+  const canonConnecting = canonReqs.find((r: any) => r.field === 'connecting_rooms');
+  const canonKitchen = canonReqs.find((r: any) => r.field === 'kitchen');
+  const canonLaundry = canonReqs.find((r: any) => r.field === 'laundry');
+
+  if (canonAdults && typeof canonAdults.value === 'number') {
+    travelIntent.familyComposition.adultsCount = canonAdults.value;
+  }
+  if (canonChildren && typeof canonChildren.value === 'number') {
+    travelIntent.familyComposition.childrenCount = canonChildren.value;
+  }
+  if (canonKidsAges && Array.isArray(canonKidsAges.value)) {
+    travelIntent.familyComposition.kidsAges = canonKidsAges.value;
+  }
+  const effAd = travelIntent.familyComposition.adultsCount ?? 2;
+  const effCh = travelIntent.familyComposition.childrenCount ?? 0;
+  travelIntent.familyComposition.totalGuests = effAd + effCh;
+
+  if (canonBudget && typeof canonBudget.value === 'number') {
+    travelIntent.budget.maxBudget = canonBudget.value;
+    travelIntent.budget.isFlexible = canonBudget.priority !== 'MUST_HAVE';
+    travelIntent.budget.certainty = 'CONFIRMED';
+  }
+
+  if (canonDates?.value) {
+    if (typeof canonDates.value === 'object' && canonDates.value.checkIn && canonDates.value.checkOut) {
+      travelIntent.dates.checkInDate = canonDates.value.checkIn;
+      travelIntent.dates.checkOutDate = canonDates.value.checkOut;
+    } else if (typeof canonDates.value === 'string') {
+      const parts = canonDates.value.split(/\s+(?:to|-)\s+/i);
+      if (parts.length === 2) {
+        travelIntent.dates.checkInDate = parts[0].trim();
+        travelIntent.dates.checkOutDate = parts[1].trim();
+      }
+    }
+    travelIntent.dates.certainty = 'CONFIRMED';
+  }
+
+  if (canonConnecting) {
+    travelIntent.accommodation.connectingRooms.requested = Boolean(canonConnecting.value);
+    travelIntent.accommodation.connectingRooms.guaranteedRequired = canonConnecting.priority === 'MUST_HAVE';
+    travelIntent.accommodation.connectingRooms.priority = canonConnecting.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED';
+  }
+
+  if (canonKitchen && canonKitchen.value) {
+    travelIntent.kitchen.type = (typeof canonKitchen.value === 'string' ? canonKitchen.value : 'FULL_KITCHEN') as any;
+    travelIntent.kitchen.priority = canonKitchen.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED';
+    travelIntent.kitchen.certainty = 'CONFIRMED';
+  }
+
+  if (canonLaundry && canonLaundry.value) {
+    travelIntent.laundry.type = (typeof canonLaundry.value === 'string' ? canonLaundry.value : 'IN_SUITE_WASHER_DRYER') as any;
+    travelIntent.laundry.priority = canonLaundry.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED';
+    travelIntent.laundry.certainty = 'CONFIRMED';
+  }
+
   // Comparisons operate across named hotels, not a single required destination
   if (intent === 'RESULT_COMPARISON' || preClassification.category === 'RESULT_COMPARISON') {
     if (!travelIntent.destination.resolvedDestination) {

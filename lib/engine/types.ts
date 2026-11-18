@@ -162,6 +162,9 @@ export interface HotelEvaluationDetail {
 
 export interface ParsedTripIntent {
   destination: string | null;
+  dates?: string | null;
+  checkInDate?: string | null;
+  checkOutDate?: string | null;
   maxBudgetPerNight: number | null;
   minRating: number | null;
   kidsAges: number[];

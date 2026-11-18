@@ -61,6 +61,15 @@ const KNOWN_DESTINATIONS: Record<string, string> = {
   'london': 'London, UK',
   'dubai': 'Dubai, UAE',
   'দুবাই': 'Dubai, UAE',
+  'chicago': 'Chicago, IL',
+  'boston': 'Boston, MA',
+  'seattle': 'Seattle, WA',
+  'austin': 'Austin, TX',
+  'denver': 'Denver, CO',
+  'las vegas': 'Las Vegas, NV',
+  'vegas': 'Las Vegas, NV',
+  'los angeles': 'Los Angeles, CA',
+  'atlanta': 'Atlanta, GA',
 };
 
 /**
@@ -222,7 +231,7 @@ export function classifyContextChange(
   let detectedDestination: string | null = null;
 
   // Check explicit destination correction phrase first (e.g. "change destination to Miami instead of Orlando", "to Miami, FL instead of Orlando")
-  const correctionMatch = lower.match(/(?:change\s+(?:the\s+)?destination\s+to|let'?s\s+go\s+to|going\s+to|head\s+to|to)\s+([a-z\s,]+?)(?:\s+instead\s+of|\s+not\s+[a-z\s]+|\.|$)/i);
+  const correctionMatch = lower.match(/(?:(?:update|change|switch|set)\s+(?:the\s+)?destination\s*(?:to|:|=)?|destination\s*(?:will\s*be|is|:|=)|let'?s\s+(?:go|switch)\s+to|going\s+to|head\s+to|to)\s+([a-z\s,]+?)(?:\s+instead\s+of|\s+not\s+[a-z\s]+|\.|$)/i);
   if (correctionMatch && correctionMatch[1]) {
     const cand = correctionMatch[1].trim().toLowerCase();
     for (const [key, dest] of Object.entries(KNOWN_DESTINATIONS)) {
@@ -311,10 +320,12 @@ export function classifyContextChange(
   }
 
   // ─── 3. FAMILY COMPOSITION (Adults & Children) ──────────────────────────────
-  const adultsMatch = lower.match(/\b([1-9]|one|two|three|four|five|six)\s+adults?\b/i);
+  const adultsMatch =
+    lower.match(/(?:adults?|grown-?ups?)\s*(?::|=|is|are)?\s*([0-9]|one|two|three|four|five|six|seven|eight)/i) ||
+    lower.match(/\b([1-9]|one|two|three|four|five|six|seven|eight)\s+(?:adults?|grown-?ups?)\b/i);
   if (adultsMatch && adultsMatch[1]) {
-    const wordMap: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
-    const num = wordMap[adultsMatch[1].toLowerCase()] || parseInt(adultsMatch[1], 10);
+    const wordMap: Record<string, number> = { zero: 0, none: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
+    const num = wordMap[adultsMatch[1].toLowerCase()] ?? parseInt(adultsMatch[1], 10);
     const existingAdults = getActiveRequirementForField(state, 'adults_count');
 
     if (existingAdults && existingAdults.value === num) {
@@ -363,10 +374,12 @@ export function classifyContextChange(
   }
 
   // Children count detection
-  const kidsMatch = lower.match(/\b([1-9]|one|two|three|four|five)\s+(?:kids?|children|child)\b/i);
+  const kidsMatch =
+    lower.match(/(?:kids?|children|child)\s*(?::|=|is|are)?\s*([0-9]|zero|none|one|two|three|four|five|six|seven|eight)/i) ||
+    lower.match(/\b([0-9]|zero|none|one|two|three|four|five|six|seven|eight)\s+(?:kids?|children|child)\b/i);
   if (kidsMatch && kidsMatch[1]) {
-    const wordMap: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5 };
-    const num = wordMap[kidsMatch[1].toLowerCase()] || parseInt(kidsMatch[1], 10);
+    const wordMap: Record<string, number> = { zero: 0, none: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
+    const num = wordMap[kidsMatch[1].toLowerCase()] ?? parseInt(kidsMatch[1], 10);
     const existingKids = getActiveRequirementForField(state, 'children_count');
 
     if (existingKids && existingKids.value === num) {
@@ -475,6 +488,75 @@ export function classifyContextChange(
           isReaddition: false,
         });
       }
+    }
+  }
+
+  // ─── 3b. TRAVEL DATES DETECTION, CORRECTION & RE-ADDITION ────────────────────
+  let detectedDates: string | null = null;
+  const isoDateMatch = text.match(/\b(202[4-9]-[0-1][0-9]-[0-3][0-9])\s*(?:to|-|until|through)\s*(202[4-9]-[0-1][0-9]-[0-3][0-9])\b/i);
+  const textDateMatch = text.match(/\b(?:(?:travel\s+|trip\s+)?dates?(?:\s*(?:are|is|will\s*be|:|=))?|from|between)?\s*(?:check-?in|arriving?)?\s*(?:on\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+([0-9]{1,2})(?:st|nd|rd|th)?(?:\s*,\s*202[4-9])?\s*(?:to|-|until|through|and|\s+check-?out\s+(?:on\s+)?)\s*(?:(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+)?([0-9]{1,2})(?:st|nd|rd|th)?(?:\s*,\s*(202[4-9]))?\b/i);
+  const explicitDatesPrefixMatch = text.match(/(?:travel\s+dates?|trip\s+dates?|dates?)\s*(?:are|is|will\s*be|:|=)\s*([a-z0-9\s,-]+?)(?:\.|$)/i);
+
+  if (isoDateMatch) {
+    detectedDates = `${isoDateMatch[1]} to ${isoDateMatch[2]}`;
+  } else if (textDateMatch) {
+    const month1 = textDateMatch[1];
+    const day1 = textDateMatch[2];
+    const month2 = textDateMatch[3] || month1;
+    const day2 = textDateMatch[4];
+    const year = textDateMatch[5] ? `, ${textDateMatch[5]}` : '';
+    detectedDates = `${month1} ${day1} to ${month2} ${day2}${year}`;
+  } else if (explicitDatesPrefixMatch && explicitDatesPrefixMatch[1]) {
+    const cand = explicitDatesPrefixMatch[1].trim();
+    if (cand.length >= 4 && /\d/.test(cand)) {
+      detectedDates = cand;
+    }
+  }
+
+  if (detectedDates) {
+    const existingDates = getActiveRequirementForField(state, 'dates');
+    if (existingDates && existingDates.value === detectedDates) {
+      signals.push({
+        changeType: 'EXISTING_INFORMATION',
+        field: 'dates',
+        value: detectedDates,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Travel dates match existing active canonical state',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    } else if (existingDates && existingDates.value !== detectedDates) {
+      signals.push({
+        changeType: 'CORRECTION',
+        field: 'dates',
+        value: detectedDates,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: `Travel dates corrected from ${existingDates.value} to ${detectedDates}`,
+        isCorrection: true,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: false,
+      });
+    } else {
+      signals.push({
+        changeType: state.turn_count === 0 ? 'NEW_INFORMATION' : 'ADDITION',
+        field: 'dates',
+        value: detectedDates,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Customer specified travel dates',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: false,
+      });
     }
   }
 
@@ -707,7 +789,7 @@ export function classifyContextChange(
 
   // Budget addition / re-addition / correction
   const budgetMatch =
-    lower.match(/(?:budget|cap|limit|under|max|around|up\s+to|nightly)\s*(?:is|of|at|back\s+to)?\s*\$?([0-9]{2,5})\s*(?:per\s*night|\/night|dollars)?/i) ||
+    lower.match(/(?:budget|cap|limit|under|max|around|up\s+to|nightly)\s*(?:is|of|at|back\s+to)?\s*(?::|=)?\s*\$?([0-9]{2,5})\s*(?:per\s*night|\/night|dollars)?/i) ||
     lower.match(/\$([0-9]{2,5})\s*(?:per\s*night|\/night|budget|\/nt)/i) ||
     lower.match(/\b([0-9]{2,5})\s*(?:\/night|per\s*night)\b/i);
   const isBudgetRetracted = signals.some((s) => s.field === 'budget' && s.isRemoval);

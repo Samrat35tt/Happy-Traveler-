@@ -54,6 +54,7 @@ export function mapCanonicalStateToParsedIntent(
   );
 
   const destinationReq = active.find((r) => r.field === 'destination');
+  const datesReq = active.find((r) => r.field === 'dates');
   const adultsReq = active.find((r) => r.field === 'adults_count');
   const childrenReq = active.find((r) => r.field === 'children_count');
   const kidsAgesReq = active.find((r) => r.field === 'kids_ages');
@@ -63,6 +64,24 @@ export function mapCanonicalStateToParsedIntent(
   const laundryReq = active.find((r) => r.field === 'laundry');
   const connectingReq = active.find((r) => r.field === 'connecting_rooms');
   const infantCareReq = active.find((r) => r.field === 'infant_care');
+
+  let checkInDate: string | null = null;
+  let checkOutDate: string | null = null;
+  let formattedDates: string | null = null;
+  if (datesReq?.value) {
+    if (typeof datesReq.value === 'string') {
+      formattedDates = datesReq.value;
+      const parts = datesReq.value.split(/\s+(?:to|-)\s+/i);
+      if (parts.length === 2) {
+        checkInDate = parts[0].trim();
+        checkOutDate = parts[1].trim();
+      }
+    } else if (typeof datesReq.value === 'object') {
+      checkInDate = datesReq.value.checkIn || null;
+      checkOutDate = datesReq.value.checkOut || null;
+      formattedDates = datesReq.value.formatted || (checkInDate && checkOutDate ? `${checkInDate} to ${checkOutDate}` : null);
+    }
+  }
 
   const mandatory: string[] = [];
   const preferences: string[] = [];
@@ -85,6 +104,9 @@ export function mapCanonicalStateToParsedIntent(
 
   return {
     destination: destinationReq?.value || null,
+    dates: formattedDates,
+    checkInDate,
+    checkOutDate,
     maxBudgetPerNight: typeof budgetReq?.value === 'number' ? budgetReq.value : null,
     hasMandatoryBudget,
     hasMandatoryCapacity,

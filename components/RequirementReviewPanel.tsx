@@ -19,6 +19,7 @@ import {
   Sparkles,
   ArrowRight,
   ShieldAlert,
+  Waves,
 } from "lucide-react";
 import { StructuredTravelRequirementOutput } from "@/lib/engine/types";
 
@@ -51,61 +52,113 @@ export function RequirementReviewPanel({
     (r) => r.certainty === "CONFLICT"
   );
 
-  // Robust fallbacks from canonicalState and parsedIntent
-  const effDestination = travelIntent?.destination?.resolvedDestination
+  // Helper functions to inspect authoritative canonical conversation state
+  const getReq = (fieldName: string) => {
+    if (!canonicalState?.active_requirements) return undefined;
+    return Object.values(canonicalState.active_requirements).find(
+      (r: any) => r.field === fieldName && (r.status === 'ACTIVE' || r.status === 'DETECTED' || r.status === 'PENDING_CONFIRMATION' || r.status === 'CONFLICTED')
+    ) as any;
+  };
+
+  const canonDest = getReq('destination');
+  const canonAdults = getReq('adults_count');
+  const canonChildren = getReq('children_count');
+  const canonKidsAges = getReq('kids_ages');
+  const canonBudget = getReq('budget');
+  const canonConnecting = getReq('connecting_rooms');
+  const canonKitchen = getReq('kitchen');
+  const canonLaundry = getReq('laundry');
+  const canonPool = getReq('pool');
+  const canonDates = getReq('dates');
+
+  // Robust values prioritized by canonicalState (authoritative) -> travelIntent -> parsedIntent
+  const effDestination = canonDest?.value
+    || travelIntent?.destination?.resolvedDestination
     || travelIntent?.destination?.rawMention
     || canonicalState?.destination?.value
     || parsedIntent?.destination;
 
-  const effAdults = travelIntent?.familyComposition?.adultsCount
+  const effAdults = (typeof canonAdults?.value === 'number' ? canonAdults.value : null)
+    ?? travelIntent?.familyComposition?.adultsCount
     ?? canonicalState?.party_size?.adults
+    ?? parsedIntent?.adultsCount
     ?? parsedIntent?.adults
     ?? 2;
 
-  const effChildren = travelIntent?.familyComposition?.childrenCount
+  const effChildren = (typeof canonChildren?.value === 'number' ? canonChildren.value : null)
+    ?? travelIntent?.familyComposition?.childrenCount
     ?? canonicalState?.party_size?.children
+    ?? parsedIntent?.childrenCount
     ?? parsedIntent?.children
     ?? 0;
 
-  const effKidsAges: number[] = (Array.isArray(travelIntent?.familyComposition?.kidsAges) && travelIntent.familyComposition.kidsAges.length > 0)
+  const effKidsAges: number[] = (Array.isArray(canonKidsAges?.value) && canonKidsAges.value.length > 0)
+    ? canonKidsAges.value
+    : (Array.isArray(travelIntent?.familyComposition?.kidsAges) && travelIntent.familyComposition.kidsAges.length > 0)
     ? travelIntent.familyComposition.kidsAges
     : (Array.isArray(canonicalState?.party_size?.kids_ages) && canonicalState.party_size.kids_ages.length > 0)
     ? canonicalState.party_size.kids_ages
+    : (Array.isArray(parsedIntent?.kidsAges) && parsedIntent.kidsAges.length > 0)
+    ? parsedIntent.kidsAges
     : (Array.isArray(parsedIntent?.ages) && parsedIntent.ages.length > 0)
     ? parsedIntent.ages
     : [];
 
-  const effTotalGuests = travelIntent?.familyComposition?.totalGuests
-    ?? (effAdults + effChildren);
+  const effTotalGuests = (typeof canonAdults?.value === 'number' || typeof canonChildren?.value === 'number')
+    ? (effAdults + effChildren)
+    : (travelIntent?.familyComposition?.totalGuests ?? (effAdults + effChildren));
 
-  const effMaxBudget = travelIntent?.budget?.maxBudget
+  const effMaxBudget = (typeof canonBudget?.value === 'number' ? canonBudget.value : null)
+    ?? travelIntent?.budget?.maxBudget
     ?? canonicalState?.budget?.max_budget_per_night
     ?? parsedIntent?.maxBudgetPerNight;
 
-  const effIsBudgetMandatory = travelIntent?.budget?.maxBudget
-    ? !travelIntent.budget.isFlexible
-    : Boolean(canonicalState?.budget?.is_mandatory ?? parsedIntent?.hasMandatoryBudget ?? true);
+  const effIsBudgetMandatory = canonBudget
+    ? canonBudget.priority === 'MUST_HAVE'
+    : (travelIntent?.budget?.maxBudget
+      ? !travelIntent.budget.isFlexible
+      : Boolean(canonicalState?.budget?.is_mandatory ?? parsedIntent?.hasMandatoryBudget ?? true));
 
-  const effConnectingRequested = travelIntent?.accommodation?.connectingRooms?.requested
-    ?? canonicalState?.connecting_rooms?.required
-    ?? parsedIntent?.requiresConnectingRooms
-    ?? false;
+  const effConnectingRequested = canonConnecting
+    ? Boolean(canonConnecting.value)
+    : (travelIntent?.accommodation?.connectingRooms?.requested
+      ?? canonicalState?.connecting_rooms?.required
+      ?? parsedIntent?.requiresConnectingRooms
+      ?? false);
 
-  const effConnectingGuaranteed = travelIntent?.accommodation?.connectingRooms?.guaranteedRequired
-    ?? (canonicalState?.connecting_rooms?.priority
-      ? canonicalState.connecting_rooms.priority === "MUST_HAVE"
-      : Boolean(parsedIntent?.requiresGuaranteedConnectingRooms));
+  const effConnectingGuaranteed = canonConnecting
+    ? canonConnecting.priority === "MUST_HAVE"
+    : (travelIntent?.accommodation?.connectingRooms?.guaranteedRequired
+      ?? (canonicalState?.connecting_rooms?.priority
+        ? canonicalState.connecting_rooms.priority === "MUST_HAVE"
+        : Boolean(parsedIntent?.requiresGuaranteedConnectingRooms)));
 
   const effConnectingPriority = travelIntent?.accommodation?.connectingRooms?.priority
     ?? (effConnectingGuaranteed ? "MANDATORY" : (effConnectingRequested ? "PREFERRED" : undefined));
 
-  const effKitchen = travelIntent?.kitchen?.type
-    ? (travelIntent.kitchen.type !== "NONE" ? travelIntent.kitchen.type : null)
-    : (canonicalState?.amenities?.kitchen || parsedIntent?.requiresKitchen ? "FULL_KITCHEN" : null);
+  const effKitchen = canonKitchen && canonKitchen.value
+    ? (typeof canonKitchen.value === 'string' ? canonKitchen.value : "FULL_KITCHEN")
+    : (travelIntent?.kitchen?.type && travelIntent.kitchen.type !== "NONE"
+      ? travelIntent.kitchen.type
+      : (canonicalState?.amenities?.kitchen || parsedIntent?.requiresKitchen ? "FULL_KITCHEN" : null));
 
-  const effLaundry = travelIntent?.laundry?.type
-    ? (travelIntent.laundry.type !== "NONE" ? travelIntent.laundry.type : null)
-    : (canonicalState?.amenities?.laundry || parsedIntent?.requiresLaundry ? "IN_SUITE_WASHER_DRYER" : null);
+  const effLaundry = canonLaundry && canonLaundry.value
+    ? (typeof canonLaundry.value === 'string' ? canonLaundry.value : "IN_SUITE_WASHER_DRYER")
+    : (travelIntent?.laundry?.type && travelIntent.laundry.type !== "NONE"
+      ? travelIntent.laundry.type
+      : (canonicalState?.amenities?.laundry || parsedIntent?.requiresLaundry ? "IN_SUITE_WASHER_DRYER" : null));
+
+  const effPool = canonPool && canonPool.value
+    ? true
+    : Boolean(parsedIntent?.requiresPool);
+
+  const effDates = canonDates?.value
+    ? (typeof canonDates.value === 'string'
+      ? canonDates.value
+      : (canonDates.value.formatted || (canonDates.value.checkIn && canonDates.value.checkOut ? `${canonDates.value.checkIn} to ${canonDates.value.checkOut}` : null)))
+    : (travelIntent?.dates?.checkInDate && travelIntent?.dates?.checkOutDate
+      ? `${travelIntent.dates.checkInDate} to ${travelIntent.dates.checkOutDate}`
+      : (parsedIntent?.dates || (parsedIntent?.checkInDate && parsedIntent?.checkOutDate ? `${parsedIntent.checkInDate} to ${parsedIntent.checkOutDate}` : null)));
 
   const isSearchAuthorized = Boolean(
     searchAuth?.isSearchAuthorized ||
@@ -388,10 +441,8 @@ export function RequirementReviewPanel({
               </div>
             </div>
             <p className="text-xs text-gray-800">
-              {travelIntent?.dates?.checkInDate && travelIntent?.dates?.checkOutDate ? (
-                <span className="font-semibold">
-                  {travelIntent.dates.checkInDate} to {travelIntent.dates.checkOutDate}
-                </span>
+              {effDates ? (
+                <span className="font-semibold">{effDates}</span>
               ) : (
                 <span className="text-gray-400 italic">Dates flexible or not set</span>
               )}
@@ -488,6 +539,23 @@ export function RequirementReviewPanel({
                   {effConnectingRequested && renderCertaintyBadge("CONFIRMED")}
                 </div>
               </div>
+
+              {/* Pool */}
+              {effPool && (
+                <div className="flex items-center justify-between pb-2 border-b border-gray-50">
+                  <div className="flex items-center gap-2">
+                    <Waves className="w-3.5 h-3.5 text-gray-400" />
+                    <span className="text-gray-600">Pool:</span>
+                    <span className="font-semibold text-gray-900">
+                      Swimming Pool Required
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {renderPriorityBadge(canonPool?.priority === "MUST_HAVE" ? "MANDATORY" : "PREFERRED")}
+                    {renderCertaintyBadge("CONFIRMED")}
+                  </div>
+                </div>
+              )}
 
               {/* Accessibility */}
               {travelIntent?.accessibility && (travelIntent.accessibility.accessibleRoom || travelIntent.accessibility.accessibleBathroom || travelIntent.accessibility.elevatorRequired) && (

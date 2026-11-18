@@ -919,6 +919,7 @@ export default function HappyTravelerApp() {
           idempotencyKey,
           userMessageId: userMsgId,
           assistantMessageId: assistantMsgId,
+          canonicalState: latestCanonicalState,
           conversationHistory: messages.map((m) => ({
             role: m.sender === "user" ? "user" : "assistant",
             content: m.text,
