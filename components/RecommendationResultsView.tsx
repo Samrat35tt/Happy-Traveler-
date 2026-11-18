@@ -93,8 +93,8 @@ export function RecommendationResultsView({
     );
   }
 
-  // 2. NO_ELIGIBLE_MATCHES State
-  if (status === "NO_ELIGIBLE_MATCHES" || (hotels.length === 0 && potentialMatches.length === 0 && status !== "MATCHING_FAILED")) {
+  // 2. NO_ELIGIBLE_MATCHES State (only if no candidate cards are available to show)
+  if ((hotels.length === 0 && potentialMatches.length === 0) || (status === "NO_ELIGIBLE_MATCHES" && potentialMatches.length === 0)) {
     return (
       <div
         role="region"
@@ -191,6 +191,34 @@ export function RecommendationResultsView({
         </div>
       )}
 
+      {/* When 0 hotels meet 100% of criteria but candidate properties exist in catalog */}
+      {hotels.length === 0 && potentialMatches.length > 0 && (
+        <div className="p-4 rounded-2xl bg-amber-50/80 border border-amber-200 text-xs text-amber-900 space-y-2">
+          <div className="flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <span className="font-bold block text-sm text-amber-950">
+                No Hotels Meet 100% of Mandatory Requirements
+              </span>
+              <p className="text-xs text-amber-800 mt-1">
+                {statusReason || "None of the hotels in our verified database satisfy 100% of your mandatory constraints. Below are candidate properties in your destination to review as cards:"}
+              </p>
+            </div>
+          </div>
+          {onOpenRequirementReview && (
+            <div className="pt-1">
+              <button
+                onClick={onOpenRequirementReview}
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#4B5F9B] text-white rounded-lg text-xs font-semibold hover:bg-[#3d4e80] transition-colors shadow-xs"
+              >
+                <SlidersHorizontal className="w-3 h-3" />
+                <span>Adjust Requirements & Preferences</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Eligible Matches (Clean Cards Only - No Map Switcher per user hard rule) */}
       {hotels.length > 0 && (
         <div className="space-y-3">
@@ -228,17 +256,21 @@ export function RecommendationResultsView({
         </div>
       )}
 
-      {/* Potential Matches Requiring Verification (Separate Amber Section) */}
+      {/* Potential Matches / Candidates (Visual Cards) */}
       {potentialMatches.length > 0 && (
-        <div className="space-y-3 pt-4 border-t border-gray-100">
+        <div className="space-y-3 pt-2">
           <div className="flex items-center gap-2">
             <AlertCircle className="w-4 h-4 text-amber-600" />
             <div>
-              <h4 className="font-bold text-amber-900 text-sm">
-                Potential Matches Requiring Property Verification ({potentialMatches.length})
+              <h4 className="font-bold text-gray-900 text-sm">
+                {hotels.length === 0
+                  ? `Candidate Properties in Catalog (${potentialMatches.length})`
+                  : `Potential Matches Requiring Property Verification (${potentialMatches.length})`}
               </h4>
               <p className="text-[11px] text-gray-500">
-                These hotels match key criteria but have unverified capacity or amenities that must be confirmed directly.
+                {hotels.length === 0
+                  ? "These properties are located in your destination. Review each card below for verified amenities, rates, and criteria."
+                  : "These hotels match key criteria but have unverified capacity or amenities that must be confirmed directly."}
               </p>
             </div>
           </div>

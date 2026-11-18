@@ -950,6 +950,13 @@ export async function runHappyTravelerEngine(
       unmetRequirements.push(`Room capacity for ${parsedIntent.minRoomCapacity} guests in one room`);
     }
 
+    const cleanDest = parsedIntent.destination ? extractCleanDestinationTerm(parsedIntent.destination) : '';
+    const candidateMatches = cleanDest
+      ? evaluatedHotels.filter(h => h && h.id && h.name && matchesDestination(h, cleanDest))
+      : evaluatedHotels.filter(h => h && h.id && h.name);
+    candidateMatches.sort((a, b) => (b.matchScore || 0) - (a.matchScore || 0));
+    const fallbackPotentialMatches = candidateMatches.slice(0, 4);
+
     return {
       responseType: 'NO_MATCH',
       eligibilityStatus: 'NO_ELIGIBLE_MATCHES',
@@ -961,6 +968,7 @@ export async function runHappyTravelerEngine(
       },
       reply,
       recommendedHotels: [],
+      potentialMatches: fallbackPotentialMatches,
       followUpSuggestions,
       parsedIntent,
       classification: classification.category,
