@@ -93,13 +93,40 @@ export function mapCanonicalStateToParsedIntent(
     } else if (r.priority === 'PREFERRED') {
       preferences.push(r.field);
     }
-    if (['pool', 'kitchen', 'laundry', 'connecting_rooms', 'beachfront'].includes(r.field) && r.value) {
+    if (['pool', 'kitchen', 'laundry', 'connecting_rooms', 'beachfront', 'parking'].includes(r.field) && r.value) {
       const label = r.field.charAt(0).toUpperCase() + r.field.slice(1).replace('_', ' ');
       if (!keyAmenities.includes(label)) keyAmenities.push(label);
     }
   }
 
-  const hasMandatoryBudget = Boolean(budgetReq && (budgetReq.priority === 'MUST_HAVE' || typeof budgetReq.value === 'number'));
+  let maxBudgetPerNight: number | null = null;
+  let totalStayBudget: number | null = null;
+  if (budgetReq) {
+    if (budgetReq.budget_metadata) {
+      if (budgetReq.budget_metadata.scope === 'TOTAL_STAY') {
+        totalStayBudget = budgetReq.budget_metadata.amount;
+        maxBudgetPerNight = budgetReq.budget_metadata.calculated_per_night || null;
+      } else {
+        maxBudgetPerNight = budgetReq.budget_metadata.amount;
+      }
+    } else if (typeof budgetReq.value === 'number') {
+      if (budgetReq.value > 600) {
+        totalStayBudget = budgetReq.value;
+      } else {
+        maxBudgetPerNight = budgetReq.value;
+      }
+    } else if (typeof budgetReq.value === 'object' && budgetReq.value !== null) {
+      const bObj = budgetReq.value;
+      if (bObj.scope === 'TOTAL_STAY' || bObj.scope === 'total_stay') {
+        totalStayBudget = bObj.amount;
+        maxBudgetPerNight = bObj.calculated_per_night || null;
+      } else {
+        maxBudgetPerNight = bObj.amount;
+      }
+    }
+  }
+
+  const hasMandatoryBudget = Boolean(budgetReq && (budgetReq.priority === 'MUST_HAVE' || Boolean(maxBudgetPerNight || totalStayBudget)));
   const hasMandatoryCapacity = Boolean((adultsReq && adultsReq.priority === 'MUST_HAVE') || (childrenReq && childrenReq.priority === 'MUST_HAVE'));
 
   return {
@@ -107,7 +134,7 @@ export function mapCanonicalStateToParsedIntent(
     dates: formattedDates,
     checkInDate,
     checkOutDate,
-    maxBudgetPerNight: typeof budgetReq?.value === 'number' ? budgetReq.value : null,
+    maxBudgetPerNight: maxBudgetPerNight ?? null,
     hasMandatoryBudget,
     hasMandatoryCapacity,
     minRoomCapacity: typeof adultsReq?.value === 'number' ? adultsReq.value + (typeof childrenReq?.value === 'number' ? childrenReq.value : 0) : undefined,

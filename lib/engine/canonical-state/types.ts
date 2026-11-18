@@ -75,6 +75,7 @@ export type RequirementField =
   | 'kitchen'
   | 'laundry'
   | 'pool'
+  | 'parking'
   | 'kids_club'
   | 'infant_care'
   | 'accessibility'
@@ -102,6 +103,12 @@ export interface TravelRequirement {
   supersedes_requirement_id: string | null;
   conflict_with_id?: string | null;
   notes?: string;
+  budget_metadata?: {
+    amount: number;
+    currency: string;
+    scope: 'TOTAL_STAY' | 'PER_NIGHT';
+    calculated_per_night?: number;
+  };
 }
 
 /**
@@ -169,4 +176,6 @@ export interface CanonicalConversationState {
   readiness?: OperationReadinessResult;
   last_updated_at: string;
   turn_count: number;
+  schema_version?: number; // Explicit JSONB versioning (defaults to 1)
+  raw_context?: any; // Preserves complete Phase 2 structured entity metadata across DB round-trips
 }

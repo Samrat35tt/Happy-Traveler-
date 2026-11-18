@@ -9,6 +9,11 @@ import { getAuthenticatedUser } from '@/lib/auth/server-auth';
 import { buildTravelerUnderstanding, buildPersonalizationContext } from '@/lib/intelligence';
 import { resolveServerTrustedGuest, attachGuestCookie } from '@/lib/auth/guest-token';
 import { generateCanonicalRequestHash } from '@/lib/engine/chat-canonical-hash';
+import {
+  resolveConversationTurn,
+  ensureCanonicalContext,
+  adaptContextToCanonicalState,
+} from '@/lib/conversation-intelligence';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -300,17 +305,29 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 11. Execute Decision Engine
+    // 10b. Authoritative Phase 2: Understanding & Context Layer
     const messageToProcess = threatCheck.sanitizedMessage || trimmedMessage;
+    const existingPhase2Context = ensureCanonicalContext(currentCanonicalState, sessionId);
+    const resolvedTurnContext = resolveConversationTurn({
+      conversationId: sessionId,
+      turnId: idempotencyKey,
+      userMessage: messageToProcess,
+      existingContext: existingPhase2Context,
+      conversationHistory: Array.isArray(conversationHistory) ? conversationHistory : [],
+      sourceMessageId: userMessageId,
+    });
+    const authoritativeCanonicalState = adaptContextToCanonicalState(resolvedTurnContext);
+
+    // 11. Execute Decision Engine with Authoritative Canonical State
     const result = await runHappyTravelerEngine(messageToProcess, {
       familyMembers: resolvedFamilyMembers,
       homeLocation: resolvedHomeLocation,
       travelStyle: resolvedTravelStyle,
       conversationHistory: Array.isArray(conversationHistory) ? conversationHistory : [],
-      destination: typeof destination === 'string' ? destination : undefined,
+      destination: resolvedTurnContext.context.destination?.value || (typeof destination === 'string' ? destination : undefined),
       personalizationContext,
       userId: authenticatedUser?.id,
-      canonicalState: currentCanonicalState,
+      canonicalState: authoritativeCanonicalState,
       sessionId,
       userPreferences,
       savedHotels,
@@ -351,14 +368,14 @@ export async function POST(req: NextRequest) {
             responseType: result.responseType || result.decision || 'GENERAL_MESSAGE',
             comparison: result.comparison || null,
             noMatchDetails: result.noMatchDetails || null,
-            canonicalState: result.canonicalState || null,
+            canonicalState: result.canonicalState || authoritativeCanonicalState,
             parsedIntent: result.parsedIntent || null,
           },
           created_at: new Date().toISOString(),
         },
         p_response_data: result,
         p_session_title: commitTitle,
-        p_canonical_state: result.canonicalState || null,
+        p_canonical_state: result.canonicalState || authoritativeCanonicalState,
         p_expected_state_version: currentStateVersion,
       });
 
