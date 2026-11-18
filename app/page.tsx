@@ -213,11 +213,11 @@ function mapApiHotelsToHorizontal(hotels: any[]): HorizontalCardHotel[] {
   });
 }
 
-function getChatStorageKey(userId?: string): string {
+function getChatStorageKey(userId?: string): string | null {
   if (isValidUserUuid(userId)) {
     return `${CACHE_KEYS.CHAT_SESSIONS}_${userId}`;
   }
-  return "happytraveler_guest_chat_sessions";
+  return null;
 }
 
 function generateUUID(): string {
@@ -257,7 +257,7 @@ export default function HappyTravelerApp() {
   const [isHistoryLoading, setIsHistoryLoading] = useState(false);
   const [historyLoadError, setHistoryLoadError] = useState<string | null>(null);
 
-  // Chat sessions state - lazy initialized strictly scoped to authenticated session UUID, or guest storage
+  // Chat sessions state - lazy initialized strictly scoped to authenticated user UUID
   const [chatSessions, setChatSessions] = useState<ChatSession[]>(() => {
     const activeUserId = getStoredSessionUserId();
     if (isValidUserUuid(activeUserId)) {
@@ -266,15 +266,6 @@ export default function HappyTravelerApp() {
         activeUserId
       );
       return Array.isArray(cached) ? cached : [];
-    }
-    if (typeof window !== "undefined") {
-      try {
-        const guestData = localStorage.getItem("happytraveler_guest_chat_sessions");
-        if (guestData) {
-          const parsed = JSON.parse(guestData);
-          return Array.isArray(parsed) ? parsed : [];
-        }
-      } catch (e) {}
     }
     return [];
   });
@@ -524,18 +515,25 @@ export default function HappyTravelerApp() {
           // Hydrate persistent conversations from Supabase
           await reloadChatHistory(user.id);
         } else if (isMounted) {
-          setCurrentUser(null);
-          setSavedHotels([]);
-          // For guest users, retain local guest sessions rather than wiping to empty
-          try {
-            const guestData = typeof window !== "undefined" ? localStorage.getItem("happytraveler_guest_chat_sessions") : null;
-            if (guestData) {
-              const parsed = JSON.parse(guestData);
-              setChatSessions(Array.isArray(parsed) ? parsed : []);
-            } else {
-              setChatSessions([]);
+          const storedSessionUserId = getStoredSessionUserId();
+          if (storedSessionUserId && isValidUserUuid(storedSessionUserId)) {
+            purgeOtherUserCaches(storedSessionUserId);
+            const cachedUser = readUserScopedCache<any>(CACHE_KEYS.USER_PROFILE, storedSessionUserId);
+            if (cachedUser) {
+              setCurrentUser({
+                id: storedSessionUserId,
+                email: cachedUser.email || "",
+                fullName: cachedUser.fullName || "Traveler",
+                location: cachedUser.location || "Not set",
+              });
             }
-          } catch {
+            const cachedChats = readUserScopedCache<ChatSession[]>(CACHE_KEYS.CHAT_SESSIONS, storedSessionUserId);
+            if (Array.isArray(cachedChats)) {
+              setChatSessions(cachedChats);
+            }
+          } else {
+            setCurrentUser(null);
+            setSavedHotels([]);
             setChatSessions([]);
           }
         }
@@ -1267,7 +1265,7 @@ export default function HappyTravelerApp() {
                 <div className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-[#d4deec] p-2 z-50 text-xs animate-in fade-in slide-in-from-top-1">
                   <div className="px-3 py-2 border-b border-gray-100">
                     <div className="font-bold text-gray-900">
-                      {currentUser?.fullName || "Guest Traveler"}
+                      {currentUser?.fullName || "Traveler"}
                     </div>
                     <div className="text-[11px] text-gray-500 truncate">
                       {currentUser?.email || "Not signed in"}

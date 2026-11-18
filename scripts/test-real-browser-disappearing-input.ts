@@ -1,14 +1,16 @@
 /**
- * HappyTraveler — Real Browser Automation Test: In-Flight Input Protection & Guest Persistence
+ * HappyTraveler — Real Browser Automation Test: Authenticated User Chat & In-Flight Protection
  * 
  * Verifies via Chrome DevTools Protocol (CDP):
- * 1. User enters trip requirements into chat input and submits.
- * 2. User message immediately renders in chat sequence and input is cleared.
- * 3. Assistant typing indicator (bouncing dots) is rendered during generation.
+ * 1. Authenticate a test user (user-scoped session & profile in localStorage).
+ * 2. User enters trip requirements into chat input and submits.
+ * 3. User message immediately renders in chat sequence and input is cleared.
  * 4. Background chat history reloads while in-flight do NOT wipe or cause the user message to disappear (isTypingRef protection).
  * 5. Completed assistant reply renders cleanly alongside the user message.
- * 6. Guest chat persistence: conversation is saved to 'happytraveler_guest_chat_sessions' in localStorage.
- * 7. Page refresh (F5) re-hydrates the active guest session and conversation intact from localStorage.
+ * 6. Authenticated chat persistence: conversation is saved to user-scoped 'happytraveler_chat_sessions_<userId>' in localStorage.
+ * 7. Guest Mode isolation: zero 'happytraveler_guest_chat_sessions' keys are created.
+ * 8. Page refresh (F5) re-hydrates the active authenticated session and conversation intact.
+ * 9. Duplicate prevention: verifies no duplicate sessions or duplicate messages are generated after refresh.
  */
 
 import { spawn, ChildProcess } from 'child_process';
@@ -91,11 +93,17 @@ function findChromePath(): string {
 
 async function runBrowserTest() {
   console.log('========================================================================');
-  console.log('🌐 HAPPYTRAVELER REAL BROWSER TEST: INPUT PROTECTION & GUEST PERSISTENCE');
+  console.log('🌐 HAPPYTRAVELER REAL BROWSER TEST: AUTHENTICATED CHAT & PERSISTENCE');
   console.log('========================================================================\n');
 
   const APP_PORT = 3099;
   const CDP_PORT = 9222;
+  const TEST_USER = {
+    id: '550e8400-e29b-41d4-a716-446655440000',
+    email: 'alex.traveler@example.com',
+    fullName: 'Alex Traveler',
+  };
+
   let serverProcess: ChildProcess | null = null;
   let chromeProcess: ChildProcess | null = null;
   let client: CDPClient | null = null;
@@ -115,19 +123,19 @@ async function runBrowserTest() {
       env: { ...process.env, PORT: String(APP_PORT) },
     });
 
-      // Wait up to 15s for server to start
-      let ready = false;
-      for (let i = 0; i < 30; i++) {
-        await sleep(500);
-        if (await isPortOpen(APP_PORT)) {
-          ready = true;
-          break;
-        }
+    // Wait up to 15s for server to start
+    let ready = false;
+    for (let i = 0; i < 30; i++) {
+      await sleep(500);
+      if (await isPortOpen(APP_PORT)) {
+        ready = true;
+        break;
       }
-      if (!ready) {
-        throw new Error(`Next.js server failed to respond on port ${APP_PORT}`);
-      }
-      console.log(`✓ Next.js server is ready on http://127.0.0.1:${APP_PORT}`);
+    }
+    if (!ready) {
+      throw new Error(`Next.js server failed to respond on port ${APP_PORT}`);
+    }
+    console.log(`✓ Next.js server is ready on http://127.0.0.1:${APP_PORT}`);
 
     // 2. Ensure Google Chrome is running with remote debugging
     let cdpReady = false;
@@ -207,20 +215,52 @@ async function runBrowserTest() {
     const title = await evaluate('document.title');
     console.log(`✓ Page Loaded. Title: "${title}"`);
 
-    // Ensure clean state
-    await evaluate(`
+    // 5. Step 1: Authenticate Test User
+    console.log('\n--- Step 1: Authenticate Test User ---');
+    await evaluate(`(() => {
       window.localStorage.clear();
       window.sessionStorage.clear();
-    `);
+      window.localStorage.setItem('happytraveler_session_user', JSON.stringify(${JSON.stringify(TEST_USER)}));
+      window.localStorage.setItem('happytraveler_user_profile_v1_${TEST_USER.id}', JSON.stringify({
+        id: ${JSON.stringify(TEST_USER.id)},
+        email: ${JSON.stringify(TEST_USER.email)},
+        fullName: ${JSON.stringify(TEST_USER.fullName)},
+        location: 'Orlando, FL',
+      }));
+    })()`);
 
-    // 5. Test 1: Typing message into input
-    console.log('\n--- Step 1: User Types Requirements into Input ---');
+    // Reload page to let App hydrate directly with authenticated test user
+    await client.send('Page.reload');
+    await sleep(3000);
+
+    const authCheck = await evaluate(`(() => {
+      const stored = window.localStorage.getItem('happytraveler_session_user');
+      const parsed = stored ? JSON.parse(stored) : null;
+      return {
+        hasStoredSession: Boolean(stored),
+        userId: parsed?.id,
+        userEmail: parsed?.email,
+        guestKeyExists: Boolean(window.localStorage.getItem('happytraveler_guest_chat_sessions')),
+      };
+    })()`);
+
+    console.log(`  - Authenticated user active: ${authCheck.hasStoredSession} (${authCheck.userId})`);
+    console.log(`  - Guest mode localStorage key completely absent: ${!authCheck.guestKeyExists}`);
+    if (!authCheck.hasStoredSession || authCheck.userId !== TEST_USER.id) {
+      throw new Error('Failed to set authenticated user session in localStorage');
+    }
+    if (authCheck.guestKeyExists) {
+      throw new Error('Guest storage key should not exist for authenticated user');
+    }
+    console.log('✓ PASS: Test user authenticated successfully');
+
+    // 6. Step 2: User Types Requirements into Input
+    console.log('\n--- Step 2: User Types Requirements into Input ---');
     const userQuery = 'We need a family resort in Orlando for 4 with guaranteed connecting rooms and $250 budget';
     
     await evaluate(`
       const input = document.querySelector('input[type="text"]');
       if (!input) throw new Error("Chat input not found in DOM");
-      // Set value with React internal tracker update
       const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
       nativeInputValueSetter.call(input, ${JSON.stringify(userQuery)});
       input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -232,15 +272,15 @@ async function runBrowserTest() {
     }
     console.log(`✓ Chat input populated with: "${currentInputValue}"`);
 
-    // 6. Step 2: Submit message and immediately verify in-flight state
-    console.log('\n--- Step 2: Submit Message & Verify In-Flight Protection ---');
+    // 7. Step 3: Submit Message & Verify In-Flight Protection
+    console.log('\n--- Step 3: Submit Message & Verify In-Flight Protection ---');
     await evaluate(`
       const sendBtn = document.querySelector('button[aria-label="Send message"]');
       if (!sendBtn) throw new Error("Send button not found");
       sendBtn.click();
     `);
 
-    // Immediately check DOM within 200ms
+    // Check DOM within 250ms
     await sleep(250);
 
     const inFlightState = await evaluate(`(() => {
@@ -255,7 +295,7 @@ async function runBrowserTest() {
     })()`);
 
     console.log(`  - Input cleared immediately after send: ${inFlightState.clearedInput}`);
-    console.log(`  - Typing indicator (animate-bounce) active: ${inFlightState.hasBouncingDots}`);
+    console.log(`  - Typing indicator active: ${inFlightState.hasBouncingDots}`);
     const userMsgVisible = inFlightState.renderedMessages.some((m: string) => m.includes('Orlando for 4'));
     console.log(`  - User message visible in DOM: ${userMsgVisible}`);
 
@@ -266,15 +306,11 @@ async function runBrowserTest() {
       throw new Error('Chat input field was not cleared upon submission!');
     }
 
-    // 7. Step 3: Simulate background reloadChatHistory while in-flight
-    console.log('\n--- Step 3: Simulate Stale Background Reload During In-Flight Request ---');
-    const overwriteAttempt = await evaluate(`(() => {
-      // Check if user message is still present
-      const preCheck = Array.from(document.querySelectorAll('.space-y-4')).some(el => el.innerText.includes('Orlando for 4'));
-      // Dispatch window focus or storage event to simulate background auth/refresh hook
+    // Simulate background reloadChatHistory while in-flight
+    console.log('\n--- Step 4: Simulate Stale Background Reload During In-Flight Request ---');
+    await evaluate(`(() => {
       window.dispatchEvent(new Event('focus'));
       window.dispatchEvent(new Event('storage'));
-      return { preCheck };
     })()`);
 
     await sleep(300);
@@ -293,8 +329,8 @@ async function runBrowserTest() {
     }
     console.log('✓ PASS: isTypingRef successfully protected in-flight user message from being erased!');
 
-    // 8. Step 4: Wait for Assistant Response Completion
-    console.log('\n--- Step 4: Await Assistant Generation Completion ---');
+    // 8. Step 5: Await Assistant Generation Completion
+    console.log('\n--- Step 5: Await Assistant Generation Completion ---');
     let assistantReplied = false;
     for (let i = 0; i < 40; i++) {
       await sleep(500);
@@ -315,56 +351,71 @@ async function runBrowserTest() {
       console.warn('Note: Live assistant reply took longer than 20s or server completed without bounce dots.');
     }
 
-    // 9. Step 5: Verify Guest Chat Persistence in localStorage
-    console.log('\n--- Step 5: Verify Guest Chat Persistence in localStorage ---');
+    // 9. Step 6: Verify Authenticated Chat Persistence in User-Scoped localStorage
+    console.log('\n--- Step 6: Verify Authenticated Chat Persistence in User-Scoped localStorage ---');
+    const userScopedKey = `happytraveler_chat_sessions_${TEST_USER.id}`;
+    const userStorageData = await evaluate(`window.localStorage.getItem(${JSON.stringify(userScopedKey)})`);
     const guestStorageData = await evaluate(`window.localStorage.getItem('happytraveler_guest_chat_sessions')`);
-    console.log(`  - Raw guest storage value exists: ${Boolean(guestStorageData)}`);
-    if (!guestStorageData) {
-      throw new Error('Guest session was not saved to localStorage under happytraveler_guest_chat_sessions!');
+
+    console.log(`  - User-scoped storage key exists: ${Boolean(userStorageData)} (${userScopedKey})`);
+    console.log(`  - Guest storage key remains null: ${guestStorageData === null}`);
+
+    if (!userStorageData) {
+      throw new Error(`Authenticated session was not saved to user-scoped key: ${userScopedKey}!`);
+    }
+    if (guestStorageData !== null) {
+      throw new Error('Guest storage key was populated! Guest Mode should be completely removed.');
     }
 
-    const parsedGuestSessions = JSON.parse(guestStorageData);
-    if (!Array.isArray(parsedGuestSessions) || parsedGuestSessions.length === 0) {
-      throw new Error('Guest session array in localStorage is empty!');
+    const parsedAuthSessions = JSON.parse(userStorageData);
+    if (!Array.isArray(parsedAuthSessions) || parsedAuthSessions.length === 0) {
+      throw new Error('Authenticated session array in localStorage is empty!');
     }
-    const session = parsedGuestSessions[0];
+    const session = parsedAuthSessions[0];
     const hasUserMsgInStorage = session.messages.some((m: any) => m.text.includes('Orlando for 4'));
-    console.log(`  - Guest session contains user message: ${hasUserMsgInStorage}`);
+    console.log(`  - Authenticated session contains user message: ${hasUserMsgInStorage}`);
     if (!hasUserMsgInStorage) {
-      throw new Error('Guest session in localStorage does not contain the user message!');
+      throw new Error('Authenticated session in localStorage does not contain the user message!');
     }
-    console.log('✓ PASS: Guest chat session correctly persisted in localStorage');
+    console.log('✓ PASS: Authenticated chat session correctly persisted in user-scoped localStorage');
 
-    // 10. Step 6: Test Page Reload (F5) State Restoration
-    console.log('\n--- Step 6: Test Page Reload State Restoration ---');
+    // 10. Step 7: Test Page Reload (F5) State Restoration & Duplicate Prevention
+    console.log('\n--- Step 7: Test Page Reload State Restoration & Duplicate Prevention ---');
     await client.send('Page.reload');
     await sleep(4000);
 
     const postReloadSidebar = await evaluate(`(() => {
-      const guestStorage = window.localStorage.getItem('happytraveler_guest_chat_sessions');
-      const parsed = guestStorage ? JSON.parse(guestStorage) : [];
+      const userKey = 'happytraveler_chat_sessions_${TEST_USER.id}';
+      const userStorage = window.localStorage.getItem(userKey);
+      const parsed = userStorage ? JSON.parse(userStorage) : [];
       const sessionButtons = Array.from(document.querySelectorAll('aside .group button')).map(b => b.innerText);
       return {
         sessionButtons,
-        hasGuestStorage: Boolean(guestStorage),
+        hasUserStorage: Boolean(userStorage),
         sessionCount: parsed.length,
         firstTitle: parsed[0]?.title || '',
       };
     })()`);
 
-    console.log(`  - Guest sessions in localStorage preserved after reload: ${postReloadSidebar.hasGuestStorage}`);
+    console.log(`  - User sessions in localStorage preserved after reload: ${postReloadSidebar.hasUserStorage}`);
     console.log(`  - Saved sessions count in localStorage: ${postReloadSidebar.sessionCount}`);
     console.log(`  - First session title: "${postReloadSidebar.firstTitle}"`);
 
-    if (!postReloadSidebar.hasGuestStorage || postReloadSidebar.sessionCount === 0) {
-      throw new Error('Guest conversation localStorage was lost upon reload!');
+    if (!postReloadSidebar.hasUserStorage || postReloadSidebar.sessionCount === 0) {
+      throw new Error('Authenticated conversation localStorage was lost upon reload!');
     }
+
+    // Verify duplicate prevention on session level
+    if (postReloadSidebar.sessionCount !== 1) {
+      throw new Error(`Duplicate session detected! Expected 1 session, found ${postReloadSidebar.sessionCount}`);
+    }
+    console.log('✓ PASS: Exactly 1 session exists after refresh (no duplicate session created)');
 
     // Click the restored session in the sidebar to open it
     const clickResult = await evaluate(`(() => {
-      const parsed = JSON.parse(window.localStorage.getItem('happytraveler_guest_chat_sessions') || '[]');
+      const userKey = 'happytraveler_chat_sessions_${TEST_USER.id}';
+      const parsed = JSON.parse(window.localStorage.getItem(userKey) || '[]');
       const targetTitle = parsed[0]?.title;
-      // Find the button in sidebar that matches the session title or contains MessageSquare
       const allButtons = Array.from(document.querySelectorAll('aside button'));
       const sessionBtn = allButtons.find(b => targetTitle && b.innerText.includes(targetTitle)) ||
                          document.querySelector('aside .group button');
@@ -381,20 +432,27 @@ async function runBrowserTest() {
     const restoredState = await evaluate(`(() => {
       const bubbles = Array.from(document.querySelectorAll('.space-y-4')).map(el => el.innerText);
       const allText = document.body.innerText;
-      const hasUserMsg = bubbles.some(m => m.includes('Orlando for 4')) || allText.includes('Orlando for 4');
+      const userMsgMatches = bubbles.filter(m => m.includes('Orlando for 4'));
       return {
         messageCount: bubbles.length,
-        hasUserMsg,
+        userMsgCount: userMsgMatches.length,
+        hasUserMsg: userMsgMatches.length > 0 || allText.includes('Orlando for 4'),
       };
     })()`);
 
     console.log(`  - Messages hydrated after selecting restored session: ${restoredState.messageCount}`);
-    console.log(`  - User message visible after reload and session select: ${restoredState.hasUserMsg}`);
+    console.log(`  - User message visible after reload: ${restoredState.hasUserMsg}`);
+    console.log(`  - User message occurrences in conversation: ${restoredState.userMsgCount}`);
 
     if (!restoredState.hasUserMsg) {
-      throw new Error('Guest conversation was not restored after page reload!');
+      throw new Error('Authenticated conversation was not restored after page reload!');
     }
-    console.log('✓ PASS: Guest chat history restored and visible after page reload!');
+
+    // Verify duplicate prevention on message level
+    if (restoredState.userMsgCount > 1) {
+      throw new Error(`Duplicate message detected! User message appeared ${restoredState.userMsgCount} times.`);
+    }
+    console.log('✓ PASS: Exactly 1 user message exists in conversation (no duplicate messages generated)');
 
     console.log('\n========================================================================');
     console.log('🎉 ALL REAL BROWSER AUTOMATION TESTS PASSED SUCCESSFULLY (100%)');

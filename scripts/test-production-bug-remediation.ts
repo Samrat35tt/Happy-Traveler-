@@ -455,27 +455,31 @@ async function runRemediationTests() {
 
 
   // ---------------------------------------------------------------------------
-  // ISSUE 6: Guest Session Persistence & Concurrency
+  // ISSUE 6: Authenticated Session Persistence & Scoped Storage
   // ---------------------------------------------------------------------------
-  console.log('\n--- 6. Guest Session Persistence & Storage Scoping ---');
+  console.log('\n--- 6. Authenticated Session Persistence & Storage Scoping ---');
 
-  function getChatStorageKey(userId?: string): string {
+  function getChatStorageKey(userId?: string): string | null {
     const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
     if (userId && UUID_REGEX.test(userId)) {
       return `happytraveler_chat_sessions_${userId}`;
     }
-    return 'happytraveler_guest_chat_sessions';
+    return null;
   }
 
-  const guestKey = getChatStorageKey(undefined);
-  testAssert('6.1 Guest users receive dedicated localStorage key "happytraveler_guest_chat_sessions"', guestKey === 'happytraveler_guest_chat_sessions');
+  const unauthenticatedKey = getChatStorageKey(undefined);
+  testAssert('6.1 Unauthenticated requests return null storage key (Guest mode removed)', unauthenticatedKey === null);
 
-  const authUserKey = getChatStorageKey('550e8400-e29b-41d4-a716-446655440000');
-  testAssert('6.2 Authenticated users receive user-scoped key with their UUID', authUserKey === 'happytraveler_chat_sessions_550e8400-e29b-41d4-a716-446655440000');
+  const invalidUserKey = getChatStorageKey('not-a-valid-uuid');
+  testAssert('6.2 Invalid user IDs return null storage key', invalidUserKey === null);
 
-  // 6.3 Guest session serialization and hydration simulation (Page refresh preservation)
-  const mockGuestSession = {
-    id: 'guest-session-uuid-1234',
+  const testAuthUserId = '550e8400-e29b-41d4-a716-446655440000';
+  const authUserKey = getChatStorageKey(testAuthUserId);
+  testAssert('6.3 Authenticated users receive strictly user-scoped key with their UUID', authUserKey === `happytraveler_chat_sessions_${testAuthUserId}`);
+
+  // 6.4 Authenticated session serialization and hydration simulation (Page refresh preservation)
+  const mockAuthSession = {
+    id: 'auth-session-uuid-1234',
     title: 'Orlando Family Trip Discussion',
     messages: [
       { id: 'msg-1', sender: 'user', text: 'Where to stay in Orlando?', timestamp: '10:00 AM' },
@@ -485,12 +489,20 @@ async function runRemediationTests() {
   };
 
   const simulatedStorage: Record<string, string> = {};
-  simulatedStorage[guestKey] = JSON.stringify([mockGuestSession]);
+  if (authUserKey) {
+    simulatedStorage[authUserKey] = JSON.stringify([mockAuthSession]);
+  }
 
-  // Simulate page refresh: read from storage
-  const restoredGuestSessions = JSON.parse(simulatedStorage[guestKey] || '[]');
-  testAssert('6.3 Guest sessions are preserved and serialized in guest localStorage key', restoredGuestSessions.length === 1);
-  testAssert('6.4 Hydrated guest session retains full conversation messages after refresh', restoredGuestSessions[0].messages.length === 2 && restoredGuestSessions[0].messages[0].text === 'Where to stay in Orlando?');
+  // Simulate page refresh: read from user-scoped storage
+  const restoredAuthSessions = JSON.parse(simulatedStorage[authUserKey!] || '[]');
+  testAssert('6.4 Authenticated sessions are preserved and serialized in user-scoped localStorage key', restoredAuthSessions.length === 1);
+  testAssert('6.5 Hydrated authenticated session retains full conversation messages after refresh', restoredAuthSessions[0].messages.length === 2 && restoredAuthSessions[0].messages[0].text === 'Where to stay in Orlando?');
+
+  // 6.6 Cross-user isolation verification
+  const otherUserId = '661f9500-f30c-42e5-b827-557766551111';
+  const otherUserKey = getChatStorageKey(otherUserId)!;
+  testAssert('6.6 Different authenticated users have disjoint storage keys', authUserKey !== otherUserKey);
+  testAssert('6.7 Other user cannot access primary user session cache', simulatedStorage[otherUserKey] === undefined);
 
 
   // ---------------------------------------------------------------------------
