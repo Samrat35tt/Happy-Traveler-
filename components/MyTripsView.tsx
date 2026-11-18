@@ -132,32 +132,30 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
           .catch(() => {});
 
         if (isMounted) {
-          const { data, error } = await supabase
-            .from("trips")
-            .select("*")
-            .eq("user_id", user.id)
-            .order("start_date", { ascending: true });
-
-          if (!error && Array.isArray(data) && isMounted) {
-            const mapped: Trip[] = data.map((t: any) => ({
-              id: t.id,
-              title: t.title,
-              status: t.status || "Planned",
-              destination: t.destination,
-              dates: `${t.start_date || "Upcoming"} - ${t.end_date || ""}`,
-              startDate: t.start_date,
-              endDate: t.end_date,
-              duration: `${t.nights || 5} nights`,
-              travelers: t.travelers_summary || "Family Group",
-              description: `Family vacation to ${t.destination} with family-friendly accommodation preferences.`,
-              imageUrl: "/images/miami-beach.jpg",
-              tags: [
-                { label: "Family Suites" },
-                { label: "Kids Club" },
-              ],
-            }));
-            setTrips(mapped);
-            writeUserScopedCache(CACHE_KEYS.TRIPS, user.id, mapped);
+          const res = await fetch("/api/user/trips");
+          if (res.ok) {
+            const json = await res.json();
+            if (json.success && Array.isArray(json.trips) && isMounted) {
+              const mapped: Trip[] = json.trips.map((t: any) => ({
+                id: t.id,
+                title: t.title,
+                status: t.status || "Planned",
+                destination: t.destination,
+                dates: `${t.start_date || "Upcoming"} - ${t.end_date || ""}`,
+                startDate: t.start_date,
+                endDate: t.end_date,
+                duration: `${t.nights || 5} nights`,
+                travelers: t.travelers_summary || "Family Group",
+                description: `Family vacation to ${t.destination} with family-friendly accommodation preferences.`,
+                imageUrl: "/images/miami-beach.jpg",
+                tags: [
+                  { label: "Family Suites" },
+                  { label: "Kids Club" },
+                ],
+              }));
+              setTrips(mapped);
+              writeUserScopedCache(CACHE_KEYS.TRIPS, user.id, mapped);
+            }
           }
         }
       } catch (err) {
@@ -227,16 +225,19 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
       const { data: { user } } = await supabase.auth.getUser();
       if (user && isValidUserUuid(user.id)) {
         writeUserScopedCache(CACHE_KEYS.TRIPS, user.id, updated);
-        await supabase.from("trips").insert({
-          user_id: user.id,
-          family_id: selectedFamilyId || null,
-          title: createdTrip.title,
-          destination: createdTrip.destination,
-          start_date: safeStartDateStr,
-          end_date: safeEndDateStr,
-          nights,
-          travelers_summary: createdTrip.travelers,
-          status: "Planned",
+        await fetch("/api/user/trips", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            id: createdTrip.id,
+            title: createdTrip.title,
+            destination: createdTrip.destination,
+            startDate: safeStartDateStr,
+            endDate: safeEndDateStr,
+            nights,
+            travelersSummary: createdTrip.travelers,
+            status: "Planned",
+          }),
         });
       }
     } catch (err) {

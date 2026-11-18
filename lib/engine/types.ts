@@ -22,6 +22,9 @@ export interface UserFamilyContext {
   userId?: string;
   canonicalState?: CanonicalConversationState;
   sessionId?: string;
+  userPreferences?: any;
+  savedHotels?: any[];
+  upcomingTrips?: any[];
 }
 
 export type RequirementStatus = 'PASS' | 'FAIL' | 'UNKNOWN' | 'CONFLICT';

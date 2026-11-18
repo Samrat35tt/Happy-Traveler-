@@ -118,6 +118,18 @@ export async function PATCH(req: NextRequest) {
     if (typeof body.requiresConnectingRooms === 'boolean') {
       updates.requiresConnectingRooms = body.requiresConnectingRooms;
     }
+    if (typeof body.requiresInfantCare === 'boolean') {
+      updates.requiresInfantCare = body.requiresInfantCare;
+    }
+    if (body.selectedPrefs && typeof body.selectedPrefs === 'object') {
+      updates.selectedPrefs = body.selectedPrefs;
+    }
+    if (body.prefLevels && typeof body.prefLevels === 'object') {
+      updates.prefLevels = body.prefLevels;
+    }
+    if (body.interests && typeof body.interests === 'object') {
+      updates.interests = body.interests;
+    }
 
     const saved = updateExplicitUserPreferences(user.id, updates);
 

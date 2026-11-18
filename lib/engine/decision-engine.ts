@@ -563,6 +563,62 @@ export async function runHappyTravelerEngine(
     }
   }
 
+  // Reconcile family profile members when query didn't explicitly override
+  const lowerMsgForFamily = userMessage.toLowerCase();
+  const hasNoKidsOverride = /\b(?:no\s+(?:kids?|children)|just\s+(?:the\s+)?adults?|without\s+(?:kids?|children)|only\s+adults?|just\s+(?:my\s+)?partner\s+and\s+(?:me|i)|just\s+(?:the\s+)?two\s+of\s+us)\b/i.test(lowerMsgForFamily);
+
+  if (!hasNoKidsOverride && Array.isArray(familyContext?.familyMembers) && familyContext.familyMembers.length > 0) {
+    if (parsedIntent.kidsAges.length === 0) {
+      const detectedProfileAges = familyContext.familyMembers
+        .map((m: any) => (typeof m.age === 'number' ? m.age : parseInt(m.age, 10)))
+        .filter((a: number) => !isNaN(a) && a >= 0 && a <= 17);
+      if (detectedProfileAges.length > 0) {
+        parsedIntent.kidsAges = detectedProfileAges;
+      }
+    }
+    if (parsedIntent.adultsCount === null || parsedIntent.adultsCount === undefined) {
+      parsedIntent.adultsCount = (familyContext.familyMembers.filter((m: any) => m.relationship === 'partner' || (m.age && m.age >= 18)).length) + 1;
+    }
+    if (parsedIntent.childrenCount === null || parsedIntent.childrenCount === undefined) {
+      parsedIntent.childrenCount = parsedIntent.kidsAges.length;
+    }
+    if (parsedIntent.totalGuests === null || parsedIntent.totalGuests === undefined) {
+      parsedIntent.totalGuests = (parsedIntent.adultsCount || 2) + (parsedIntent.childrenCount || 0);
+    }
+  }
+
+  // Reconcile explicit user preferences & priority levels (§7)
+  if (familyContext?.userPreferences) {
+    const uPrefs = familyContext.userPreferences;
+    const pLevels = uPrefs.prefLevels || {};
+    const sPrefs = uPrefs.selectedPrefs || {};
+
+    if (!parsedIntent.requiresConnectingRooms && (pLevels.connectingRooms === 'MANDATORY' || sPrefs.connectingRooms || uPrefs.requiresConnectingRooms)) {
+      parsedIntent.requiresConnectingRooms = true;
+      if (pLevels.connectingRooms === 'MANDATORY') {
+        parsedIntent.requiresGuaranteedConnectingRooms = true;
+      }
+    }
+    if (!parsedIntent.requiresInfantCare && (pLevels.infantCare === 'MANDATORY' || sPrefs.infantCare || uPrefs.requiresInfantCare)) {
+      parsedIntent.requiresInfantCare = true;
+    }
+    if (!parsedIntent.requiresKidsClub && (pLevels.kidsClub === 'MANDATORY' || sPrefs.kidsClub || uPrefs.requiresKidsClub)) {
+      parsedIntent.requiresKidsClub = true;
+    }
+    if (!parsedIntent.requiresKitchen && (pLevels.kitchen === 'MANDATORY' || sPrefs.kitchen || uPrefs.kitchenPreference === 'full_kitchen' || uPrefs.kitchenPreference === 'kitchenette')) {
+      parsedIntent.requiresKitchen = true;
+      if (pLevels.kitchen === 'MANDATORY' || uPrefs.kitchenPreference === 'full_kitchen') {
+        parsedIntent.requiresFullKitchen = true;
+        parsedIntent.requiresFullKitchenOnly = true;
+      } else {
+        parsedIntent.requiresKitchenetteOrFull = true;
+      }
+    }
+    if (!parsedIntent.requiresPool && (pLevels.pool === 'MANDATORY' || sPrefs.pool || uPrefs.requiresPool)) {
+      parsedIntent.requiresPool = true;
+    }
+  }
+
   if (preClassification.updatedDestination) {
     parsedIntent.destination = preClassification.updatedDestination;
   }
@@ -707,7 +763,7 @@ export async function runHappyTravelerEngine(
       history,
       currentIntent: parsedIntent,
     });
-    const followUpSuggestions = generateFollowUpSuggestions(parsedIntent, [], isBengali);
+    const followUpSuggestions = generateFollowUpSuggestions(parsedIntent, [], isBengali, familyContext);
 
     return {
       responseType: 'GENERAL_MESSAGE',
@@ -752,7 +808,7 @@ export async function runHappyTravelerEngine(
       history,
       currentIntent: parsedIntent,
     });
-    const followUpSuggestions = generateFollowUpSuggestions(parsedIntent, [], isBengali);
+    const followUpSuggestions = generateFollowUpSuggestions(parsedIntent, [], isBengali, familyContext);
 
     return {
       responseType: 'HOTEL_POLICY_INFORMATION',
@@ -769,13 +825,27 @@ export async function runHappyTravelerEngine(
 
   // If destination is missing or search is not authorized: ask clarification!
   if (!classification.isSearchAuthorized || !parsedIntent.destination) {
-    const clarificationReply = classification.clarificationPrompt || (isBengali
-      ? 'আমি আপনার পরিবারের জন্য উপযুক্ত হোটেল খুঁজতে সাহায্য করতে পেরে আনন্দিত হব! আপনি কোন শহর বা গন্তব্যে ভ্রমণের পরিকল্পনা করছেন?'
-      : 'I\'d be happy to help you find family-friendly hotels! Which city or destination are you and your family planning to visit?');
+    let clarificationReply = classification.clarificationPrompt;
+    if (!clarificationReply) {
+      if (familyContext?.homeLocation && familyContext.homeLocation !== 'Not set' && familyContext.homeLocation !== 'Global') {
+        clarificationReply = isBengali
+          ? `আমি আপনার পরিবারের জন্য উপযুক্ত হোটেল খুঁজতে সাহায্য করতে পেরে আনন্দিত হব! আপনি কি ${familyContext.homeLocation}-এর আশেপাশে বা কাছে খুঁজছেন, নাকি অরল্যান্ডো বা মায়ামির মতো কোনো নির্দিষ্ট গন্তব্যে ভ্রমণের পরিকল্পনা করছেন?`
+          : `I'd be happy to help you find family-friendly hotels! Are you looking for a stay near your home in ${familyContext.homeLocation}, or planning a family getaway to a destination like Orlando or Miami?`;
+      } else {
+        clarificationReply = isBengali
+          ? 'আমি আপনার পরিবারের জন্য উপযুক্ত হোটেল খুঁজতে সাহায্য করতে পেরে আনন্দিত হব! আপনি কোন শহর বা গন্তব্যে ভ্রমণের পরিকল্পনা করছেন?'
+          : 'I\'d be happy to help you find family-friendly hotels! Which city or destination are you and your family planning to visit?';
+      }
+    }
 
-    const followUpSuggestions = isBengali
+    let followUpSuggestions = isBengali
       ? ['অরল্যান্ডো ফ্লোরিডা', 'মায়ামি সমুদ্রসৈকত', 'সান দিয়েগো ক্যালিফোর্নিয়া']
       : ['Orlando, FL', 'Miami, FL', 'San Diego, CA'];
+
+    if (familyContext?.upcomingTrips && familyContext.upcomingTrips.length > 0 && familyContext.upcomingTrips[0].destination) {
+      const tripDest = familyContext.upcomingTrips[0].destination;
+      followUpSuggestions = [tripDest, ...followUpSuggestions.filter(s => !s.toLowerCase().includes(tripDest.toLowerCase()))].slice(0, 3);
+    }
 
     return {
       responseType: 'CLARIFICATION',
@@ -898,13 +968,13 @@ export async function runHappyTravelerEngine(
 
   // If no hotel passes all mandatory requirements, return a clear no-match or needs-verification response.
   if (eligibleHotels.length === 0) {
-    let reply = await synthesizePersonalizedReply(userMessage, parsedIntent, [], hotelList, familyContext?.personalizationContext);
+    let reply = await synthesizePersonalizedReply(userMessage, parsedIntent, [], hotelList, familyContext?.personalizationContext, familyContext);
     const validation = validateGeneratedResponse(reply, [], parsedIntent, hotelList);
     if (!validation.isValid) {
       reply = validation.sanitizedReply;
     }
     const isBengali = /[\u0980-\u09FF]/.test(userMessage);
-    const followUpSuggestions = generateFollowUpSuggestions(parsedIntent, [], isBengali);
+    const followUpSuggestions = generateFollowUpSuggestions(parsedIntent, [], isBengali, familyContext);
 
     if (needsVerificationHotels.length > 0) {
       const unverifiedItems: string[] = [];
@@ -983,7 +1053,7 @@ export async function runHappyTravelerEngine(
   const recommendedHotels = eligibleHotels.slice(0, 3);
 
   // 5. Generate Personalized Conversational Recommendation via OpenAI
-  let reply = await synthesizePersonalizedReply(userMessage, parsedIntent, recommendedHotels, hotelList, familyContext?.personalizationContext);
+  let reply = await synthesizePersonalizedReply(userMessage, parsedIntent, recommendedHotels, hotelList, familyContext?.personalizationContext, familyContext);
 
   // 5b. FIX 4: Validate every generated response against original database records and eligibility results
   const validation = validateGeneratedResponse(reply, recommendedHotels, parsedIntent, hotelList);
@@ -992,7 +1062,7 @@ export async function runHappyTravelerEngine(
   }
 
   // 6. Intelligent follow-up suggestions (matches user query language)
-  const followUpSuggestions = generateFollowUpSuggestions(parsedIntent, recommendedHotels, isBengali);
+  const followUpSuggestions = generateFollowUpSuggestions(parsedIntent, recommendedHotels, isBengali, familyContext);
 
   let phase7Response: any = null;
   try {
@@ -1224,7 +1294,8 @@ async function synthesizePersonalizedReply(
   intent: ParsedTripIntent,
   hotels: RecommendedHotel[],
   candidateHotels: HotelRecord[] = [],
-  personalizationContext?: any
+  personalizationContext?: any,
+  familyContext?: UserFamilyContext
 ): Promise<string> {
   const topHotel = hotels[0];
   const isBengali = /[\u0980-\u09FF]/.test(userMessage);
@@ -1576,7 +1647,7 @@ CRITICAL ARCHITECTURAL DIRECTIVE (FIX 2 & FIX 3: STRICT DATABASE ATTRIBUTE FIDEL
 
 USER REQUEST: "${userMessage}"
 REQUESTED DESTINATION: ${intent.destination || 'Not specified'}
-${personalizationContext?.personalizationActive ? `PERSONALIZATION CONTEXT:
+${familyContext?.homeLocation && familyContext.homeLocation !== 'Not set' && familyContext.homeLocation !== 'Global' ? `USER HOME LOCATION: ${familyContext.homeLocation}\n` : ''}${familyContext?.travelStyle ? `USER TRAVEL STYLE: ${familyContext.travelStyle}\n` : ''}${familyContext?.familyMembers && familyContext.familyMembers.length > 0 ? `REGISTERED FAMILY TRAVELERS: ${familyContext.familyMembers.map((m: any) => `${m.name} (${m.relationship}, age ${m.age})`).join(', ')}\n` : ''}${personalizationContext?.personalizationActive ? `PERSONALIZATION CONTEXT:
 - Tailored for registered family of ${personalizationContext.effectiveOccupancy.totalGuests} (${personalizationContext.effectiveOccupancy.adultsCount} adults, ${personalizationContext.effectiveOccupancy.childrenCount} children${personalizationContext.effectiveOccupancy.kidsAges.length > 0 ? `, ages: ${personalizationContext.effectiveOccupancy.kidsAges.join(', ')}` : ''}).
 ${personalizationContext.activePreferences.travelStyle ? `- Preferred travel style: ${personalizationContext.activePreferences.travelStyle}\n` : ''}${personalizationContext.activePreferences.foodPreferences?.length ? `- Dietary preferences: ${personalizationContext.activePreferences.foodPreferences.join(', ')}\n` : ''}Acknowledge this family context naturally without generic boilerplate.` : ''}
 
@@ -1658,11 +1729,24 @@ STRICT STYLE & FORMAT INSTRUCTIONS:
       if (topHotel.pool_features) bullets.push(`• 🏊 পুল: ${topHotel.pool_features}`);
     }
 
+    let familyIntroBn = '';
+    if (familyContext?.familyMembers && familyContext.familyMembers.length > 0) {
+      const ads = intent.adultsCount || 2;
+      const chs = intent.kidsAges.length;
+      familyIntroBn = `আপনার পারিবারিক প্রোফাইল (${ads} জন প্রাপ্তবয়স্ক${chs > 0 ? `, ${chs} জন শিশু` : ''}) `;
+      if (familyContext.homeLocation && familyContext.homeLocation !== 'Not set' && familyContext.homeLocation !== 'Global') {
+        familyIntroBn += `${familyContext.homeLocation} থেকে `;
+      }
+      if (familyContext.travelStyle) {
+        familyIntroBn += `ও ${familyContext.travelStyle} পছন্দের ভিত্তিতে `;
+      }
+    }
+
     if (topHotel.isSynthetic) {
       return `বিজ্ঞপ্তি: ${topHotel.name} হলো ডাটাবেজ টেস্ট ম্যাচ (যাচাইকৃত নয় — সিন্থেটিক টেস্ট ডাটা)। এই টেস্ট রেকর্ডটি আপনার চাহিদা পূরণ করে, তবে এটি বাস্তব যাচাইকৃত হোটেল নয়:\n\n${bullets.join('\n')}`;
     }
 
-    return `দারুণ খবর! 🎉 আপনার পরিবারের জন্য ${topHotel.name} নির্বাচন করা হয়েছে (ম্যাচ স্কোর: ${topHotel.matchScore}%):\n\n${bullets.join('\n')}`;
+    return `দারুণ খবর! 🎉 ${familyIntroBn}আপনার জন্য ${topHotel.name} নির্বাচন করা হয়েছে (ম্যাচ স্কোর: ${topHotel.matchScore}%):\n\n${bullets.join('\n')}`;
   }
 
   const destinationNote = intent.destination && !topHotel.destination.toLowerCase().includes(intent.destination.toLowerCase().split(',')[0].trim())
@@ -1733,9 +1817,15 @@ STRICT STYLE & FORMAT INSTRUCTIONS:
     ? `\n\nClarification Needed: ${intent.clarificationPrompt}`
     : '';
 
-  const familyIntro = personalizationContext?.personalizationActive && personalizationContext.effectiveOccupancy.totalGuests > 1
+  let familyIntro = personalizationContext?.personalizationActive && personalizationContext.effectiveOccupancy.totalGuests > 1
     ? `Tailored for your family of ${personalizationContext.effectiveOccupancy.totalGuests}: `
     : '';
+
+  if (!familyIntro && familyContext?.familyMembers && familyContext.familyMembers.length > 0) {
+    const ads = intent.adultsCount || 2;
+    const chs = intent.kidsAges.length;
+    familyIntro = `Tailored for your family (${ads} adults${chs > 0 ? `, ${chs} kids` : ''})${familyContext.homeLocation && familyContext.homeLocation !== 'Not set' && familyContext.homeLocation !== 'Global' ? ` traveling from ${familyContext.homeLocation}` : ''}${familyContext.travelStyle ? ` with a ${familyContext.travelStyle} style` : ''}: `;
+  }
 
   if (topHotel.isSynthetic) {
     return `${destinationNote}Notice: ${topHotel.name} is a database test match (NOT VERIFIED — SYNTHETIC TEST DATA). This synthetic test record matches your search requirements, but is not a verified real-world property:\n\n${requirementsMetBullets}${supervisionDisclosure}${clarificationText}`;
@@ -1744,7 +1834,12 @@ STRICT STYLE & FORMAT INSTRUCTIONS:
   return `${destinationNote}${familyIntro}Yay! 🎉 ${topHotel.name} is a verified match for your family (Match score: ${topHotel.matchScore}%):\n\n${requirementsMetBullets}${supervisionDisclosure}${clarificationText}`;
 }
 
-function generateFollowUpSuggestions(intent: ParsedTripIntent, hotels: RecommendedHotel[], isBengali: boolean = false): string[] {
+function generateFollowUpSuggestions(
+  intent: ParsedTripIntent,
+  hotels: RecommendedHotel[],
+  isBengali: boolean = false,
+  familyContext?: UserFamilyContext
+): string[] {
   if (intent.isClarificationNeeded) {
     if (isBengali) {
       return ['হ্যাঁ, এটি আবশ্যিক শর্ত', 'না, এটি কেবল একটি পছন্দ', 'সকল উপলব্ধ বিকল্প দেখুন'];
@@ -1761,15 +1856,20 @@ function generateFollowUpSuggestions(intent: ParsedTripIntent, hotels: Recommend
       return suggestions;
     }
 
-    if (intent.requiresInfantCare) {
-      suggestions.push('নার্সারি সময়সূচী ও বেবিসিটিং রেট দেখুন');
-    }
-    if (!intent.maxBudgetPerNight) {
-      suggestions.push('$৩৫০ এর মধ্যে রিসোর্ট খুঁজুন');
-    }
-    if (hotels.length >= 2) {
+    if (familyContext?.savedHotels && familyContext.savedHotels.length > 0) {
+      suggestions.push(`সেভ করা ${familyContext.savedHotels[0].name}-এর সাথে তুলনা`);
+    } else if (hotels.length >= 2) {
       suggestions.push('সেরা ২টি হোটেলের তুলনা দেখুন');
     }
+
+    if (familyContext?.upcomingTrips && familyContext.upcomingTrips.length > 0 && familyContext.upcomingTrips[0].destination) {
+      suggestions.push(`${familyContext.upcomingTrips[0].destination} ট্রিপের হোটেল দেখুন`);
+    } else if (intent.requiresInfantCare) {
+      suggestions.push('নার্সারি সময়সূচী ও বেবিসিটিং রেট দেখুন');
+    } else if (!intent.maxBudgetPerNight) {
+      suggestions.push('$৩৫০ এর মধ্যে রিসোর্ট খুঁজুন');
+    }
+
     suggestions.push('বাচ্চাদের স্পেশাল মেনু ও পুল নিরাপত্তা নীতি দেখুন');
     return suggestions.slice(0, 3);
   }
@@ -1782,15 +1882,20 @@ function generateFollowUpSuggestions(intent: ParsedTripIntent, hotels: Recommend
     return suggestions;
   }
 
-  if (intent.requiresInfantCare) {
-    suggestions.push('Check nursery hours & certified babysitter rates');
-  }
-  if (!intent.maxBudgetPerNight) {
-    suggestions.push('Show options under $350 / night');
-  }
-  if (hotels.length >= 2) {
+  if (familyContext?.savedHotels && familyContext.savedHotels.length > 0) {
+    suggestions.push(`Compare with saved ${familyContext.savedHotels[0].name}`);
+  } else if (hotels.length >= 2) {
     suggestions.push('Compare top 2 hotels side-by-side');
   }
+
+  if (familyContext?.upcomingTrips && familyContext.upcomingTrips.length > 0 && familyContext.upcomingTrips[0].destination) {
+    suggestions.push(`Plan for ${familyContext.upcomingTrips[0].destination} trip`);
+  } else if (intent.requiresInfantCare) {
+    suggestions.push('Check nursery hours & certified babysitter rates');
+  } else if (!intent.maxBudgetPerNight) {
+    suggestions.push('Show options under $350 / night');
+  }
+
   suggestions.push('View verified kid menus & pool safety policies');
   return suggestions.slice(0, 3);
 }

@@ -67,39 +67,38 @@ export function SavedHotelsView({
         const user = session?.user;
         if (user && isValidUserUuid(user.id) && isMounted) {
           purgeOtherUserCaches(user.id);
-          const { data, error } = await supabase
-            .from("saved_hotels")
-            .select("*, hotels(*)")
-            .eq("user_id", user.id);
-
-          if (!error && Array.isArray(data) && isMounted) {
-            const dbMapped: SavedHotelItem[] = data.map((item: any) => {
-              const h = item.hotels || {};
-              return {
-                id: item.hotel_id || h.id || `saved-${item.id}`,
-                name: h.name || (item.notes?.startsWith("Saved from chat: ") ? item.notes.replace("Saved from chat: ", "") : "Hotel Record"),
-                location: h.location || h.destination || "Not available in our database.",
-                proximity: h.proximity || undefined,
-                imageUrl: h.image_url && !h.image_url.includes("loews.jpg") ? h.image_url : "",
-                matchStatus: "matches",
-                matchLabel: "Saved Favorite",
-                kidsClub: { ageRange: h.kids_club_age_range || "Not available in our database." },
-                infantCare: {
-                  status: h.infant_care_status || "Not available in our database.",
-                },
-                connectingRooms: {
-                  status: h.connecting_rooms_status || "Not available in our database.",
-                },
-                verifiedSource: h.official_source_url || "Database record",
-                verifiedDate: h.last_verified_at || "Not available in our database.",
-                officialUrl: h.official_source_url || h.officialUrl || undefined,
-                pricePerNight: typeof h.starting_price === "number" && h.starting_price > 0 ? `$${Math.round(h.starting_price)}` : undefined,
-                tripTag: (h.destination || h.location || "").toLowerCase().includes("miami") ? "miami" : "orlando",
-                notes: item.notes || "Saved hotel",
-              };
-            });
-            setSavedList(dbMapped);
-            writeUserScopedCache(CACHE_KEYS.SAVED_HOTELS, user.id, dbMapped);
+          const res = await fetch("/api/user/saved-hotels");
+          if (res.ok) {
+            const json = await res.json();
+            if (json.success && Array.isArray(json.savedHotels) && isMounted) {
+              const mapped: SavedHotelItem[] = json.savedHotels.map((item: any) => {
+                const h = item.hotels || {};
+                return {
+                  id: item.hotel_id || h.id || `saved-${item.id}`,
+                  name: h.name || (item.notes?.startsWith("Saved from chat: ") ? item.notes.replace("Saved from chat: ", "") : "Hotel Record"),
+                  location: h.location || h.destination || "Not available in our database.",
+                  proximity: h.proximity || undefined,
+                  imageUrl: h.image_url && !h.image_url.includes("loews.jpg") ? h.image_url : "",
+                  matchStatus: "matches",
+                  matchLabel: "Saved Favorite",
+                  kidsClub: { ageRange: h.kids_club_age_range || "Not available in our database." },
+                  infantCare: {
+                    status: h.infant_care_status || "Not available in our database.",
+                  },
+                  connectingRooms: {
+                    status: h.connecting_rooms_status || "Not available in our database.",
+                  },
+                  verifiedSource: h.official_source_url || "Database record",
+                  verifiedDate: h.last_verified_at || "Not available in our database.",
+                  officialUrl: h.official_source_url || h.officialUrl || undefined,
+                  pricePerNight: typeof h.starting_price === "number" && h.starting_price > 0 ? `$${Math.round(h.starting_price)}` : undefined,
+                  tripTag: (h.destination || h.location || "").toLowerCase().includes("miami") ? "miami" : "orlando",
+                  notes: item.notes || "Saved hotel",
+                };
+              });
+              setSavedList(mapped);
+              writeUserScopedCache(CACHE_KEYS.SAVED_HOTELS, user.id, mapped);
+            }
           }
         } else if (isMounted) {
           setSavedList([]);
@@ -130,11 +129,9 @@ export function SavedHotelsView({
       const { data: { user } } = await supabase.auth.getUser();
       if (user?.id && isValidUserUuid(user.id)) {
         writeUserScopedCache(CACHE_KEYS.SAVED_HOTELS, user.id, updated);
-        await supabase
-          .from("saved_hotels")
-          .delete()
-          .eq("user_id", user.id)
-          .eq("hotel_id", id);
+        await fetch(`/api/user/saved-hotels?hotelId=${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        });
       }
     } catch (e) {
       console.warn("Unsave hotel error:", e);

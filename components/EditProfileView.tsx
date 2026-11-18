@@ -35,11 +35,20 @@ import {
   isValidUserUuid,
   purgeOtherUserCaches,
   writeUserScopedCache,
+  readUserScopedCache,
 } from "@/lib/auth/client-cache";
 
 interface EditProfileViewProps {
   onBack: () => void;
-  onSave?: (updatedProfile: { fullName: string; email?: string; location?: string; travelStyle?: string }) => void;
+  onSave?: (updatedProfile: {
+    fullName: string;
+    email?: string;
+    location?: string;
+    travelStyle?: string;
+    familyMembers?: any[];
+    selectedPrefs?: any;
+    prefLevels?: any;
+  }) => void;
 }
 
 interface FamilyMemberItem {
@@ -165,12 +174,47 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
             setFullName(user.user_metadata.full_name);
           }
 
-          const { data: members } = await supabase
-            .from("family_members")
-            .select("*")
-            .eq("user_id", user.id);
+          // 1. Restore cached preferences if present
+          const cachedPrefs = readUserScopedCache<any>(CACHE_KEYS.USER_PREFERENCES, user.id);
+          if (cachedPrefs) {
+            if (cachedPrefs.selectedPrefs) setSelectedPrefs((prev) => ({ ...prev, ...cachedPrefs.selectedPrefs }));
+            if (cachedPrefs.prefLevels) setPrefLevels((prev) => ({ ...prev, ...cachedPrefs.prefLevels }));
+            if (Array.isArray(cachedPrefs.destinations)) setDestinations(cachedPrefs.destinations);
+            if (cachedPrefs.interests) setInterests((prev) => ({ ...prev, ...cachedPrefs.interests }));
+          }
 
-          setFamilyMembers(Array.isArray(members) ? members : []);
+          // 2. Fetch server explicit preferences
+          fetch("/api/user/preferences")
+            .then((r) => r.json())
+            .then((res) => {
+              if (res.success && res.explicitPreferences) {
+                const ep = res.explicitPreferences;
+                if (ep.selectedPrefs) setSelectedPrefs((prev) => ({ ...prev, ...ep.selectedPrefs }));
+                if (ep.prefLevels) setPrefLevels((prev) => ({ ...prev, ...ep.prefLevels }));
+                if (Array.isArray(ep.preferredDestinations) && ep.preferredDestinations.length > 0) {
+                  setDestinations(ep.preferredDestinations);
+                }
+                if (ep.interests) setInterests((prev) => ({ ...prev, ...ep.interests }));
+              }
+            })
+            .catch(() => {});
+
+          // 3. Restore cached family members
+          const cachedMembers = readUserScopedCache<any[]>(CACHE_KEYS.FAMILY_MEMBERS, user.id);
+          if (Array.isArray(cachedMembers) && cachedMembers.length > 0) {
+            setFamilyMembers(cachedMembers);
+          }
+
+          // 4. Fetch persistent family members via backend API
+          fetch("/api/user/family-members")
+            .then((r) => r.json())
+            .then((res) => {
+              if (res.success && Array.isArray(res.familyMembers) && res.familyMembers.length > 0) {
+                setFamilyMembers(res.familyMembers);
+                writeUserScopedCache(CACHE_KEYS.FAMILY_MEMBERS, user.id, res.familyMembers);
+              }
+            })
+            .catch(() => {});
         } else {
           setFamilyMembers([]);
         }
@@ -201,14 +245,13 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
 
     if (userId) {
       try {
-        await supabase.from("family_members").insert({
-          user_id: userId,
-          name: newMember.name,
-          relationship: newMember.relationship,
-          age: newMember.age,
+        await fetch("/api/user/family-members", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(newMember),
         });
       } catch (err) {
-        console.warn("Failed to insert family member:", err);
+        console.warn("Failed to insert family member via API:", err);
       }
     }
 
@@ -220,17 +263,15 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
     setIsAddMemberOpen(false);
   };
 
-  const handleRemoveMember = async (id: string) => {
+  const handleRemoveMember = async (id: string, name?: string) => {
     setFamilyMembers((prev) => prev.filter((m) => m.id !== id));
-    if (userId && isValidUserUuid(userId) && !id.startsWith("member-")) {
+    if (userId && isValidUserUuid(userId)) {
       try {
-        await supabase
-          .from("family_members")
-          .delete()
-          .eq("id", id)
-          .eq("user_id", userId);
+        await fetch(`/api/user/family-members?id=${encodeURIComponent(id)}${name ? `&name=${encodeURIComponent(name)}` : ""}`, {
+          method: "DELETE",
+        });
       } catch (err) {
-        console.warn("Failed to delete family member:", err);
+        console.warn("Failed to delete family member via API:", err);
       }
     }
   };
@@ -256,6 +297,12 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
         purgeOtherUserCaches(activeId);
         writeUserScopedCache(CACHE_KEYS.USER_PROFILE, activeId, profilePayload);
         writeUserScopedCache(CACHE_KEYS.FAMILY_MEMBERS, activeId, familyMembers);
+        writeUserScopedCache(CACHE_KEYS.USER_PREFERENCES, activeId, {
+          selectedPrefs,
+          prefLevels,
+          destinations,
+          interests,
+        });
       }
 
       const storedSession = localStorage.getItem("happytraveler_session_user");
@@ -270,7 +317,38 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
         } catch (e) {}
       }
 
-      // 2. Sync to Supabase if session is authenticated
+      // 2. Persist explicit preferences to server API
+      try {
+        await fetch("/api/user/preferences", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            travelStyle: profilePayload.travelStyle,
+            preferredDestinations: destinations,
+            requiresKidsClub: Boolean(selectedPrefs.kidsClub),
+            requiresInfantCare: Boolean(selectedPrefs.infantCare),
+            requiresConnectingRooms: Boolean(selectedPrefs.connectingRooms),
+            requiresPool: Boolean(selectedPrefs.pool),
+            kitchenPreference: selectedPrefs.kitchen
+              ? prefLevels.kitchen === "MANDATORY"
+                ? "full_kitchen"
+                : "kitchenette"
+              : "any",
+            laundryPreference: selectedPrefs.laundry
+              ? prefLevels.laundry === "MANDATORY"
+                ? "in_suite"
+                : "shared_guest"
+              : "any",
+            selectedPrefs,
+            prefLevels,
+            interests,
+          }),
+        });
+      } catch (prefErr) {
+        console.warn("Preferences save warning:", prefErr);
+      }
+
+      // 3. Sync to Supabase profiles if session is authenticated
       if (user) {
         await supabase
           .from("profiles")
@@ -302,7 +380,12 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
       console.warn("Profile save warning:", err);
     } finally {
       setIsSaving(false);
-      onSave?.(profilePayload);
+      onSave?.({
+        ...profilePayload,
+        familyMembers,
+        selectedPrefs,
+        prefLevels,
+      });
     }
   };
 

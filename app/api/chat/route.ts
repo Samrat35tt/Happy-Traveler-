@@ -79,7 +79,18 @@ export async function POST(req: NextRequest) {
 
     // 4. Parse Request Payload
     const body = await req.json();
-    const { message, familyMembers, conversationHistory, destination, homeLocation, travelStyle, canonicalState } = body;
+    const {
+      message,
+      familyMembers,
+      conversationHistory,
+      destination,
+      homeLocation,
+      travelStyle,
+      canonicalState,
+      userPreferences,
+      savedHotels,
+      upcomingTrips,
+    } = body;
     if (canonicalState && typeof canonicalState === 'object') {
       currentCanonicalState = canonicalState;
     }
@@ -301,6 +312,9 @@ export async function POST(req: NextRequest) {
       userId: authenticatedUser?.id,
       canonicalState: currentCanonicalState,
       sessionId,
+      userPreferences,
+      savedHotels,
+      upcomingTrips,
     });
 
     // Clean markdown asterisks

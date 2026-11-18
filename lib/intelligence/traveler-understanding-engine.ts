@@ -18,6 +18,8 @@ import { mapAgeToAgeBand } from '../family/age-calculator';
 import { listUserFamilies, getUserProfile } from '../family/family-service';
 import { isValidUserUuid } from '../auth/client-cache';
 import { createAdminClient } from '../supabase/admin';
+import fs from 'fs';
+import path from 'path';
 
 export type PreferenceSource =
   | 'EXPLICIT_PROFILE'
@@ -139,17 +141,63 @@ export interface ExplicitUserPreferences {
   requiresKidsClub?: boolean;
   requiresPool?: boolean;
   requiresConnectingRooms?: boolean;
+  requiresInfantCare?: boolean;
+  selectedPrefs?: Record<string, boolean>;
+  prefLevels?: Record<string, string>;
+  interests?: Record<string, boolean>;
 }
 
 // In-memory explicit user preferences store (keyed strictly by authenticated userId)
 const userExplicitPreferencesRegistry = new Map<string, ExplicitUserPreferences>();
 
+function getDiskPreferencesPath(): string {
+  const dataDir = path.join(process.cwd(), 'data');
+  if (!fs.existsSync(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true });
+  }
+  return path.join(dataDir, 'user-preferences.json');
+}
+
+function loadDiskPreferences(userId: string): ExplicitUserPreferences | null {
+  try {
+    const filePath = getDiskPreferencesPath();
+    if (fs.existsSync(filePath)) {
+      const all: Record<string, ExplicitUserPreferences> = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      if (all && all[userId]) {
+        return all[userId];
+      }
+    }
+  } catch (e) {}
+  return null;
+}
+
+function saveDiskPreferences(userId: string, prefs: ExplicitUserPreferences): void {
+  try {
+    const filePath = getDiskPreferencesPath();
+    let all: Record<string, any> = {};
+    if (fs.existsSync(filePath)) {
+      try {
+        all = JSON.parse(fs.readFileSync(filePath, 'utf8')) || {};
+      } catch (e) {}
+    }
+    all[userId] = prefs;
+    fs.writeFileSync(filePath, JSON.stringify(all, null, 2), 'utf8');
+  } catch (e) {}
+}
+
 /**
- * Retrieves explicit user preferences from the registry.
+ * Retrieves explicit user preferences from the registry (with durable disk fallback).
  */
 export function getExplicitUserPreferences(userId: string): ExplicitUserPreferences {
   if (!isValidUserUuid(userId)) return { personalizationEnabled: true };
-  const existing = userExplicitPreferencesRegistry.get(userId);
+  let existing = userExplicitPreferencesRegistry.get(userId);
+  if (!existing) {
+    const disk = loadDiskPreferences(userId);
+    if (disk) {
+      existing = disk;
+      userExplicitPreferencesRegistry.set(userId, disk);
+    }
+  }
   return existing ? { ...existing } : { personalizationEnabled: true };
 }
 
@@ -163,7 +211,7 @@ export function updateExplicitUserPreferences(
   if (!isValidUserUuid(userId)) {
     throw new Error('Invalid user ID provided for preferences update.');
   }
-  const current = userExplicitPreferencesRegistry.get(userId) || { personalizationEnabled: true };
+  const current = getExplicitUserPreferences(userId);
   const merged: ExplicitUserPreferences = {
     ...current,
     ...updates,
@@ -173,6 +221,7 @@ export function updateExplicitUserPreferences(
         : (current.personalizationEnabled ?? true),
   };
   userExplicitPreferencesRegistry.set(userId, merged);
+  saveDiskPreferences(userId, merged);
   return { ...merged };
 }
 
@@ -182,6 +231,40 @@ export function updateExplicitUserPreferences(
 export function resetInferredUserPreferences(userId: string): void {
   if (!isValidUserUuid(userId)) return;
   userExplicitPreferencesRegistry.delete(userId);
+  saveDiskPreferences(userId, { personalizationEnabled: true });
+}
+
+function loadDiskFamilyMembers(userId: string): any[] {
+  try {
+    const filePath = path.join(process.cwd(), 'data', 'user-family-members.json');
+    if (fs.existsSync(filePath)) {
+      const all = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      return Array.isArray(all[userId]) ? all[userId] : [];
+    }
+  } catch (e) {}
+  return [];
+}
+
+function loadDiskTrips(userId: string): any[] {
+  try {
+    const filePath = path.join(process.cwd(), 'data', 'user-trips.json');
+    if (fs.existsSync(filePath)) {
+      const all = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      return Array.isArray(all[userId]) ? all[userId] : [];
+    }
+  } catch (e) {}
+  return [];
+}
+
+function loadDiskSavedHotels(userId: string): any[] {
+  try {
+    const filePath = path.join(process.cwd(), 'data', 'user-saved-hotels.json');
+    if (fs.existsSync(filePath)) {
+      const all = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      return Array.isArray(all[userId]) ? all[userId] : [];
+    }
+  } catch (e) {}
+  return [];
 }
 
 /**
@@ -253,6 +336,9 @@ export async function buildTravelerUnderstanding(
       console.warn('[TravelerUnderstanding] DB family_members query fallback:', e);
     }
   }
+  if (dbMembers.length === 0) {
+    dbMembers = loadDiskFamilyMembers(userId);
+  }
 
   // Also check family management service for multi-family setups
   let serviceFamilies: any[] = [];
@@ -279,6 +365,9 @@ export async function buildTravelerUnderstanding(
       console.warn('[TravelerUnderstanding] DB trips query fallback:', e);
     }
   }
+  if (dbTrips.length === 0) {
+    dbTrips = loadDiskTrips(userId);
+  }
 
   // 4. Fetch saved hotels
   let dbSavedHotels: any[] = [];
@@ -296,6 +385,9 @@ export async function buildTravelerUnderstanding(
     } catch (e) {
       console.warn('[TravelerUnderstanding] DB saved_hotels query fallback:', e);
     }
+  }
+  if (dbSavedHotels.length === 0) {
+    dbSavedHotels = loadDiskSavedHotels(userId);
   }
 
   // 5. Fetch explicit feedback
