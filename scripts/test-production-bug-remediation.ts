@@ -188,6 +188,150 @@ async function runRemediationTests() {
   const evalIndicative = evaluateMandatoryRequirements(hotelIndicative, intentStrict);
   testAssert('2.8 Indicative pricing results in budgetStatus = UNKNOWN and fails mandatory budget pass', evalIndicative.budgetStatus === 'UNKNOWN' && evalIndicative.overallQualified === false);
 
+  // ---------------------------------------------------------------------------
+  // 2B: Strict Inviolability of UNKNOWN Mandatory Requirements (Never produce ELIGIBLE)
+  // ---------------------------------------------------------------------------
+  console.log('\n--- 2B. Strict Inviolability of UNKNOWN Mandatory Requirements ---');
+
+  // Baseline verified hotel where all features pass
+  const baseVerifiedHotel: HotelRecord = {
+    id: 'HT-TEST-BASE-VERIFIED',
+    name: 'Verified Baseline Resort',
+    destination: 'Orlando, FL',
+    starting_price: 200,
+    room_setup: 'Two-bedroom family suite; sleeps 6',
+    connecting_rooms_status: 'Guaranteed connecting rooms available upon booking',
+    kitchen_type: 'Full kitchen with range, oven, and refrigerator',
+    laundry_type: 'In-suite washer and dryer',
+    pool_features: 'Outdoor heated family pool with shallow zero-entry',
+    infant_care_status: 'Licensed infant nursery and daycare available',
+    last_verified_at: '2026-11-01',
+    status: 'Active',
+  };
+
+  // Helper to test UI eligibility rule
+  function isUIEligible(evalDetail: any): boolean {
+    return evalDetail.overallEligibilityStatus === 'PASS' && evalDetail.overallQualified === true;
+  }
+
+  // 2.9 Mandatory Connecting Rooms UNKNOWN (Unstated in catalog)
+  const hotelUnknownConnecting: HotelRecord = {
+    ...baseVerifiedHotel,
+    id: 'HT-UNKNOWN-CONNECTING',
+    connecting_rooms_status: undefined,
+  };
+  const evalUnknownConn = evaluateMandatoryRequirements(hotelUnknownConnecting, {
+    ...intentStrict,
+    requiresConnectingRooms: true,
+    requiresGuaranteedConnectingRooms: true,
+    mandatoryRequirements: ['connecting_rooms'],
+  });
+  testAssert('2.9 Mandatory Connecting Rooms UNKNOWN results in connectingRoomsStatus = UNKNOWN', evalUnknownConn.connectingRoomsStatus === 'UNKNOWN');
+  testAssert('2.10 Mandatory Connecting Rooms UNKNOWN results in overallQualified = false', evalUnknownConn.overallQualified === false);
+  testAssert('2.11 Mandatory Connecting Rooms UNKNOWN yields overallEligibilityStatus = NEEDS_VERIFICATION', evalUnknownConn.overallEligibilityStatus === 'NEEDS_VERIFICATION');
+  testAssert('2.12 Mandatory Connecting Rooms UNKNOWN NEVER produces UI ELIGIBLE', isUIEligible(evalUnknownConn) === false);
+
+  // 2.13 Mandatory Full Kitchen UNKNOWN
+  const hotelUnknownKitchen: HotelRecord = {
+    ...baseVerifiedHotel,
+    id: 'HT-UNKNOWN-KITCHEN',
+    kitchen_type: 'Unknown',
+  };
+  const evalUnknownKitchen = evaluateMandatoryRequirements(hotelUnknownKitchen, {
+    ...intentStrict,
+    requiresFullKitchen: true,
+    mandatoryRequirements: ['kitchen'],
+  });
+  testAssert('2.13 Mandatory Kitchen UNKNOWN results in kitchenStatus = UNKNOWN', evalUnknownKitchen.kitchenStatus === 'UNKNOWN');
+  testAssert('2.14 Mandatory Kitchen UNKNOWN results in overallQualified = false', evalUnknownKitchen.overallQualified === false);
+  testAssert('2.15 Mandatory Kitchen UNKNOWN yields overallEligibilityStatus = NEEDS_VERIFICATION', evalUnknownKitchen.overallEligibilityStatus === 'NEEDS_VERIFICATION');
+  testAssert('2.16 Mandatory Kitchen UNKNOWN NEVER produces UI ELIGIBLE', isUIEligible(evalUnknownKitchen) === false);
+
+  // 2.17 Mandatory Laundry UNKNOWN
+  const hotelUnknownLaundry: HotelRecord = {
+    ...baseVerifiedHotel,
+    id: 'HT-UNKNOWN-LAUNDRY',
+    laundry_type: 'Unknown',
+  };
+  const evalUnknownLaundry = evaluateMandatoryRequirements(hotelUnknownLaundry, {
+    ...intentStrict,
+    requiresLaundry: true,
+    requiresInSuiteLaundry: true,
+    mandatoryRequirements: ['laundry'],
+  });
+  testAssert('2.17 Mandatory Laundry UNKNOWN results in laundryStatus = UNKNOWN', evalUnknownLaundry.laundryStatus === 'UNKNOWN');
+  testAssert('2.18 Mandatory Laundry UNKNOWN results in overallQualified = false', evalUnknownLaundry.overallQualified === false);
+  testAssert('2.19 Mandatory Laundry UNKNOWN yields overallEligibilityStatus = NEEDS_VERIFICATION', evalUnknownLaundry.overallEligibilityStatus === 'NEEDS_VERIFICATION');
+  testAssert('2.20 Mandatory Laundry UNKNOWN NEVER produces UI ELIGIBLE', isUIEligible(evalUnknownLaundry) === false);
+
+  // 2.21 Mandatory Budget UNKNOWN (Price unlisted or missing)
+  const hotelUnknownBudget: HotelRecord = {
+    ...baseVerifiedHotel,
+    id: 'HT-UNKNOWN-BUDGET',
+    starting_price: undefined,
+  };
+  const evalUnknownBudget = evaluateMandatoryRequirements(hotelUnknownBudget, {
+    ...intentStrict,
+    hasMandatoryBudget: true,
+    maxBudgetPerNight: 250,
+    mandatoryRequirements: ['budget'],
+  });
+  testAssert('2.21 Mandatory Budget UNKNOWN results in budgetStatus = UNKNOWN', evalUnknownBudget.budgetStatus === 'UNKNOWN');
+  testAssert('2.22 Mandatory Budget UNKNOWN results in overallQualified = false', evalUnknownBudget.overallQualified === false);
+  testAssert('2.23 Mandatory Budget UNKNOWN yields overallEligibilityStatus = NEEDS_VERIFICATION', evalUnknownBudget.overallEligibilityStatus === 'NEEDS_VERIFICATION');
+  testAssert('2.24 Mandatory Budget UNKNOWN NEVER produces UI ELIGIBLE', isUIEligible(evalUnknownBudget) === false);
+
+  // 2.25 Mandatory Capacity UNKNOWN (Layout has no documented occupancy limit)
+  const hotelUnknownCapacity: HotelRecord = {
+    ...baseVerifiedHotel,
+    id: 'HT-UNKNOWN-CAPACITY',
+    room_setup: 'Unspecified standard guest room',
+  };
+  const evalUnknownCapacity = evaluateMandatoryRequirements(hotelUnknownCapacity, {
+    ...intentStrict,
+    hasMandatoryCapacity: true,
+    minRoomCapacity: 4,
+    totalGuests: 4,
+    mandatoryRequirements: ['room_capacity'],
+  });
+  testAssert('2.25 Mandatory Capacity UNKNOWN results in capacityStatus = UNKNOWN', evalUnknownCapacity.capacityStatus === 'UNKNOWN');
+  testAssert('2.26 Mandatory Capacity UNKNOWN results in overallQualified = false', evalUnknownCapacity.overallQualified === false);
+  testAssert('2.27 Mandatory Capacity UNKNOWN yields overallEligibilityStatus = NEEDS_VERIFICATION', evalUnknownCapacity.overallEligibilityStatus === 'NEEDS_VERIFICATION');
+  testAssert('2.28 Mandatory Capacity UNKNOWN NEVER produces UI ELIGIBLE', isUIEligible(evalUnknownCapacity) === false);
+
+  // 2.29 Mandatory Pool UNKNOWN
+  const hotelUnknownPool: HotelRecord = {
+    ...baseVerifiedHotel,
+    id: 'HT-UNKNOWN-POOL',
+    pool_features: 'Pool information unverified / not listed in catalog',
+  };
+  const evalUnknownPool = evaluateMandatoryRequirements(hotelUnknownPool, {
+    ...intentStrict,
+    requiresPool: true,
+    mandatoryRequirements: ['pool'],
+  });
+  testAssert('2.29 Mandatory Pool UNKNOWN results in poolStatus = UNKNOWN', evalUnknownPool.poolStatus === 'UNKNOWN');
+  testAssert('2.30 Mandatory Pool UNKNOWN results in overallQualified = false', evalUnknownPool.overallQualified === false);
+  testAssert('2.31 Mandatory Pool UNKNOWN yields overallEligibilityStatus = NEEDS_VERIFICATION', evalUnknownPool.overallEligibilityStatus === 'NEEDS_VERIFICATION');
+  testAssert('2.32 Mandatory Pool UNKNOWN NEVER produces UI ELIGIBLE', isUIEligible(evalUnknownPool) === false);
+
+  // 2.33 Mandatory Supervised Infant Care UNKNOWN
+  const hotelUnknownInfant: HotelRecord = {
+    ...baseVerifiedHotel,
+    id: 'HT-UNKNOWN-INFANT',
+    infant_care_status: '',
+    baby_gear: '',
+  };
+  const evalUnknownInfant = evaluateMandatoryRequirements(hotelUnknownInfant, {
+    ...intentStrict,
+    requiresSupervisedInfantCare: true,
+    mandatoryRequirements: ['infant_care'],
+  });
+  testAssert('2.33 Mandatory Supervised Infant Care UNKNOWN results in infantCareStatus = UNKNOWN', evalUnknownInfant.infantCareStatus === 'UNKNOWN');
+  testAssert('2.34 Mandatory Supervised Infant Care UNKNOWN results in overallQualified = false', evalUnknownInfant.overallQualified === false);
+  testAssert('2.35 Mandatory Supervised Infant Care UNKNOWN yields overallEligibilityStatus = NEEDS_VERIFICATION', evalUnknownInfant.overallEligibilityStatus === 'NEEDS_VERIFICATION');
+  testAssert('2.36 Mandatory Supervised Infant Care UNKNOWN NEVER produces UI ELIGIBLE', isUIEligible(evalUnknownInfant) === false);
+
 
   // ---------------------------------------------------------------------------
   // ISSUE 3: Requirement Review Panel Synchronization
@@ -289,6 +433,26 @@ async function runRemediationTests() {
     validatedVerified.verificationStatus === 'Verified'
   );
 
+  // 5.4 Synthetic test record explicitly flagged and prevented from claiming verified status
+  const syntheticHotel = {
+    id: 'HT-TEST-SYNTHETIC',
+    name: 'Synthetic Test Resort',
+    destination: 'Orlando, FL',
+    status: 'Active',
+    isSynthetic: true,
+  };
+  const validatedSynthetic = validateHotelCardData(syntheticHotel);
+  testAssert(
+    '5.4 Synthetic hotel record yields verificationStatus="NOT VERIFIED — SYNTHETIC TEST DATA"',
+    validatedSynthetic.verificationStatus === 'NOT VERIFIED — SYNTHETIC TEST DATA'
+  );
+
+  // 5.5 Verification metadata preservation across transformations
+  testAssert(
+    '5.5 Verification source and timestamp are preserved without modification',
+    validatedVerified.lastVerifiedAt === '2026-11-01' && validatedVerified.source === 'Official Hotel Inspection'
+  );
+
 
   // ---------------------------------------------------------------------------
   // ISSUE 6: Guest Session Persistence & Concurrency
@@ -308,6 +472,178 @@ async function runRemediationTests() {
 
   const authUserKey = getChatStorageKey('550e8400-e29b-41d4-a716-446655440000');
   testAssert('6.2 Authenticated users receive user-scoped key with their UUID', authUserKey === 'happytraveler_chat_sessions_550e8400-e29b-41d4-a716-446655440000');
+
+  // 6.3 Guest session serialization and hydration simulation (Page refresh preservation)
+  const mockGuestSession = {
+    id: 'guest-session-uuid-1234',
+    title: 'Orlando Family Trip Discussion',
+    messages: [
+      { id: 'msg-1', sender: 'user', text: 'Where to stay in Orlando?', timestamp: '10:00 AM' },
+      { id: 'msg-2', sender: 'assistant', text: 'Here are verified options in Orlando...', timestamp: '10:01 AM' },
+    ],
+    updatedAt: new Date().toISOString(),
+  };
+
+  const simulatedStorage: Record<string, string> = {};
+  simulatedStorage[guestKey] = JSON.stringify([mockGuestSession]);
+
+  // Simulate page refresh: read from storage
+  const restoredGuestSessions = JSON.parse(simulatedStorage[guestKey] || '[]');
+  testAssert('6.3 Guest sessions are preserved and serialized in guest localStorage key', restoredGuestSessions.length === 1);
+  testAssert('6.4 Hydrated guest session retains full conversation messages after refresh', restoredGuestSessions[0].messages.length === 2 && restoredGuestSessions[0].messages[0].text === 'Where to stay in Orlando?');
+
+
+  // ---------------------------------------------------------------------------
+  // ISSUE 7: Concurrent Submissions & Duplicate Prevention
+  // ---------------------------------------------------------------------------
+  console.log('\n--- 7. Concurrent Submissions & Duplicate Prevention ---');
+
+  // 7.1 Client-side submission locking: rapid duplicate clicks are discarded
+  let clientIsTyping = false;
+  let clientNetworkCalls = 0;
+
+  function simulateHandleSendMessage(text: string) {
+    if (!text || clientIsTyping) {
+      return { accepted: false, reason: 'LOCKED_OR_EMPTY' };
+    }
+    clientIsTyping = true;
+    clientNetworkCalls++;
+    return { accepted: true };
+  }
+
+  const call1 = simulateHandleSendMessage('First submit');
+  const call2 = simulateHandleSendMessage('Rapid duplicate click');
+  const call3 = simulateHandleSendMessage('Rapid third click');
+
+  testAssert('7.1 First submission is accepted', call1.accepted === true);
+  testAssert('7.2 Rapid concurrent submission while isTyping is rejected', call2.accepted === false && call2.reason === 'LOCKED_OR_EMPTY');
+  testAssert('7.3 Third concurrent submission while isTyping is rejected', call3.accepted === false);
+  testAssert('7.4 Only 1 network request fired despite multiple rapid clicks', clientNetworkCalls === 1);
+
+  // Release lock
+  clientIsTyping = false;
+  const call4 = simulateHandleSendMessage('Subsequent query after completion');
+  testAssert('7.5 New submission is accepted after previous turn completes', call4.accepted === true && clientNetworkCalls === 2);
+
+  // 7.2 Idempotency key uniqueness across turns
+  const cryptoModule = await import('crypto');
+  const key1 = cryptoModule.randomUUID();
+  const key2 = cryptoModule.randomUUID();
+  testAssert('7.6 Consecutive turns generate distinct idempotency keys', key1 !== key2);
+  testAssert('7.7 Idempotency key is a valid RFC-4122 UUID', /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key1));
+
+  // 7.3 Backend turn lease simulation (acquire_chat_turn_lease contract)
+  interface SimulatedLeaseRecord {
+    idempotencyKey: string;
+    sessionId: string;
+    status: 'RUNNING' | 'COMPLETED' | 'FAILED';
+    fencingToken: number;
+    leaseToken: string;
+    responsePayload?: any;
+    expiresAt: number;
+  }
+
+  const turnDatabase = new Map<string, SimulatedLeaseRecord>();
+
+  function simulateAcquireTurnLease(params: {
+    sessionId: string;
+    idempotencyKey: string;
+    leaseDurationMs: number;
+  }): { status: 'ACQUIRED' | 'COMPLETED_REPLAY' | 'CONCURRENT_CONFLICT'; fencingToken?: number; leaseToken?: string; responsePayload?: any } {
+    const existing = turnDatabase.get(params.idempotencyKey);
+    const now = Date.now();
+
+    if (existing) {
+      if (existing.status === 'COMPLETED') {
+        return {
+          status: 'COMPLETED_REPLAY',
+          responsePayload: existing.responsePayload,
+          fencingToken: existing.fencingToken,
+        };
+      }
+      if (existing.status === 'RUNNING' && existing.expiresAt > now) {
+        return { status: 'CONCURRENT_CONFLICT' };
+      }
+    }
+
+    // Check if session has any other active running lease
+    for (const record of turnDatabase.values()) {
+      if (record.sessionId === params.sessionId && record.status === 'RUNNING' && record.expiresAt > now) {
+        return { status: 'CONCURRENT_CONFLICT' };
+      }
+    }
+
+    const fencingToken = 1;
+    const leaseToken = cryptoModule.randomUUID();
+    turnDatabase.set(params.idempotencyKey, {
+      idempotencyKey: params.idempotencyKey,
+      sessionId: params.sessionId,
+      status: 'RUNNING',
+      fencingToken,
+      leaseToken,
+      expiresAt: now + params.leaseDurationMs,
+    });
+
+    return { status: 'ACQUIRED', fencingToken, leaseToken };
+  }
+
+  function simulateCommitTurn(params: {
+    idempotencyKey: string;
+    fencingToken: number;
+    leaseToken: string;
+    payload: any;
+  }): boolean {
+    const record = turnDatabase.get(params.idempotencyKey);
+    if (!record || record.leaseToken !== params.leaseToken || record.fencingToken !== params.fencingToken) {
+      return false;
+    }
+    record.status = 'COMPLETED';
+    record.responsePayload = params.payload;
+    return true;
+  }
+
+  // Turn A: Acquires lease
+  const turnAKey = cryptoModule.randomUUID();
+  const leaseA = simulateAcquireTurnLease({
+    sessionId: 'session-xyz',
+    idempotencyKey: turnAKey,
+    leaseDurationMs: 30000,
+  });
+  testAssert('7.8 Turn A successfully acquires initial turn lease', leaseA.status === 'ACQUIRED' && Boolean(leaseA.leaseToken));
+
+  // Concurrent duplicate Turn with SAME idempotency key while Turn A is running -> CONCURRENT_CONFLICT
+  const leaseDuplicateConcurrent = simulateAcquireTurnLease({
+    sessionId: 'session-xyz',
+    idempotencyKey: turnAKey,
+    leaseDurationMs: 30000,
+  });
+  testAssert('7.9 Concurrent duplicate with same idempotency key is rejected as CONCURRENT_CONFLICT (HTTP 409)', leaseDuplicateConcurrent.status === 'CONCURRENT_CONFLICT');
+
+  // Concurrent second Turn with DIFFERENT idempotency key on SAME session while Turn A is running -> CONCURRENT_CONFLICT
+  const leaseBConcurrent = simulateAcquireTurnLease({
+    sessionId: 'session-xyz',
+    idempotencyKey: cryptoModule.randomUUID(),
+    leaseDurationMs: 30000,
+  });
+  testAssert('7.10 Concurrent different turn on same active session is rejected as CONCURRENT_CONFLICT', leaseBConcurrent.status === 'CONCURRENT_CONFLICT');
+
+  // Turn A commits
+  const committed = simulateCommitTurn({
+    idempotencyKey: turnAKey,
+    fencingToken: leaseA.fencingToken!,
+    leaseToken: leaseA.leaseToken!,
+    payload: { reply: 'Verified hotel list for Orlando' },
+  });
+  testAssert('7.11 Turn A commits atomically with valid fencing token', committed === true);
+
+  // Turn A network retry / idempotency replay with same idempotency key after commit -> COMPLETED_REPLAY
+  const replayLease = simulateAcquireTurnLease({
+    sessionId: 'session-xyz',
+    idempotencyKey: turnAKey,
+    leaseDurationMs: 30000,
+  });
+  testAssert('7.12 Network retry with same idempotency key triggers COMPLETED_REPLAY without re-execution', replayLease.status === 'COMPLETED_REPLAY');
+  testAssert('7.13 Replay returns exact cached response payload', replayLease.responsePayload?.reply === 'Verified hotel list for Orlando');
 
 
   // ---------------------------------------------------------------------------

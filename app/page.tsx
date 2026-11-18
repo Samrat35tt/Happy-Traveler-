@@ -526,7 +526,18 @@ export default function HappyTravelerApp() {
         } else if (isMounted) {
           setCurrentUser(null);
           setSavedHotels([]);
-          setChatSessions([]);
+          // For guest users, retain local guest sessions rather than wiping to empty
+          try {
+            const guestData = typeof window !== "undefined" ? localStorage.getItem("happytraveler_guest_chat_sessions") : null;
+            if (guestData) {
+              const parsed = JSON.parse(guestData);
+              setChatSessions(Array.isArray(parsed) ? parsed : []);
+            } else {
+              setChatSessions([]);
+            }
+          } catch {
+            setChatSessions([]);
+          }
         }
       } catch (err) {
         console.warn("Background auth revalidation note:", err);

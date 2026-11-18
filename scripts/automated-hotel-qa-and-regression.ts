@@ -13,7 +13,7 @@ if (fs.existsSync(envPath)) {
 
 process.env.HAPPYTRAVELER_ALLOW_SYNTHETIC_TEST_DATA = 'true';
 
-import { runHappyTravelerEngine, rankHotelsForFamily, fetchHotelsFromDatabase, normalizeHotelRecord } from '../lib/engine/decision-engine';
+import { runHappyTravelerEngine, rankHotelsForFamily, fetchHotelsFromDatabase, normalizeHotelRecord, syncUploadedHotels } from '../lib/engine/decision-engine';
 import {
   classifyKitchen,
   classifyLaundry,
@@ -342,6 +342,103 @@ async function runTestSuite() {
   // SECTION 3: NO-MATCH TESTS
   // ===========================================================================
   console.log('\n--- Section 3: No-Match Tests ---');
+
+  // Seed benchmark hotels into registry for deterministic offline/CI evaluation
+  syncUploadedHotels([
+    {
+      id: 'HT-2003',
+      name: 'Suntrail Orlando Hotel 03',
+      destination: 'Orlando, FL',
+      location: 'Orlando, FL',
+      category: 'Hotel',
+      rating: 4.6,
+      review_count: 100,
+      starting_price: 260,
+      kids_club_age_range: '4-12',
+      infant_care_status: 'Available',
+      connecting_rooms_status: 'Connecting rooms on request only upon check-in; subject to availability',
+      room_setup: 'Standard double; synthetic capacity 4',
+      kitchen_type: 'Full kitchen in suites only',
+      laundry_type: 'Shared guest laundry',
+      status: 'Active',
+      isSynthetic: true,
+    },
+    {
+      id: 'HT-2011',
+      name: 'Suntrail San Diego Residence 01',
+      destination: 'San Diego, CA',
+      location: 'San Diego',
+      category: 'Hotel',
+      rating: 4.5,
+      review_count: 0,
+      starting_price: 220,
+      kids_club_age_range: '4-12',
+      infant_care_status: 'Available',
+      connecting_rooms_status: 'Available',
+      image_url: '',
+      room_setup: 'One-bedroom suite; synthetic capacity 5',
+      kitchen_type: 'No kitchen (synthetic test value)',
+      laundry_type: 'Shared guest laundry (synthetic test value)',
+      status: 'Active',
+      isSynthetic: true,
+    },
+    {
+      id: 'HT-2014',
+      name: 'Northstar San Diego Hotel 04',
+      destination: 'San Diego, CA',
+      location: 'San Diego',
+      category: 'Hotel',
+      rating: 4.7,
+      review_count: 0,
+      starting_price: 250,
+      kids_club_age_range: '4-12',
+      infant_care_status: 'Available',
+      connecting_rooms_status: 'Available',
+      image_url: '',
+      room_setup: 'Family suite; synthetic capacity 4; 1 king + sofa bed',
+      kitchen_type: 'Full kitchen in selected suites (synthetic test value)',
+      laundry_type: 'Laundry service; fees and hours not verified',
+      status: 'Active',
+      isSynthetic: true,
+    },
+    {
+      id: 'HT-2015',
+      name: 'Palm Haven San Diego Beach Resort 05',
+      destination: 'San Diego, CA',
+      location: 'Mission Beach',
+      category: 'Resort',
+      rating: 4.7,
+      review_count: 0,
+      starting_price: 250,
+      kids_club_age_range: '4-12',
+      infant_care_status: 'Available',
+      connecting_rooms_status: 'Available',
+      image_url: '',
+      room_setup: 'Two-bedroom family unit; synthetic capacity 6',
+      kitchen_type: 'Kitchenette with mini-fridge and microwave (synthetic test value)',
+      laundry_type: 'In-suite washer and dryer (synthetic test value)',
+      official_source_url: 'https://example.com/palm-haven',
+      last_verified_at: '2026-11-01',
+      status: 'Active',
+      isSynthetic: true,
+    },
+    {
+      id: 'HT-2048',
+      name: 'Maple Grove Honolulu Family Resort 03',
+      destination: 'Honolulu, HI',
+      location: 'Honolulu',
+      category: 'Resort',
+      rating: 4.8,
+      review_count: 0,
+      starting_price: 320,
+      room_setup: 'Three-bedroom suite; synthetic capacity 6',
+      kitchen_type: 'Full kitchen',
+      laundry_type: 'In-suite washer and dryer',
+      status: 'Active',
+      isSynthetic: true,
+      verification_status: 'NOT VERIFIED — SYNTHETIC TEST DATA',
+    },
+  ]);
 
   // M1: When no hotel satisfies all mandatory requirements, 0 recommendations returned
   const noMatchResult = await runHappyTravelerEngine('Find hotels in San Diego accommodating 6 people with a full kitchen only and in-suite laundry');

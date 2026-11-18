@@ -227,7 +227,7 @@ export function validateHotelCardData(hotel: any): ValidatedHotelDisplay {
   const isSynthetic = Boolean(hotel.isSynthetic);
   const source = isSynthetic
     ? "NOT VERIFIED — SYNTHETIC TEST DATA"
-    : (hotel.official_source_url || hotel.officialSourceUrl || hotel.verifiedSource || "Database record");
+    : (hotel.official_source_url || hotel.officialSourceUrl || hotel.verifiedSource || hotel.verification_source || "Database record");
   const lastVerifiedAt = hotel.last_verified_at || hotel.lastVerifiedAt || hotel.verifiedDate || NOT_AVAILABLE_TEXT;
 
   // CRITICAL: Verification status must NEVER be inferred from hotel.status === "Active".

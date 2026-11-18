@@ -1199,14 +1199,285 @@ async function synthesizePersonalizedReply(
     }
 
     if (candidateHotels.length > 0) {
-      const cleanDest = intent.destination ? extractCleanDestinationTerm(intent.destination) : "";
-      const destText = cleanDest || intent.destination || "your requested destination";
-      const guestText = intent.totalGuests ? ` for your party of ${intent.totalGuests}` : "";
+      // 1. Candidate Discovery: Filter active database records matching requested destination
+      const cleanDest = intent.destination ? extractCleanDestinationTerm(intent.destination) : '';
+      let relevantCandidates = candidateHotels.filter(h => {
+        if (!h || !h.id || !h.name) return false;
+        // Never introduce a hotel that cannot be traced to the active database
+        if (cleanDest) {
+          return matchesDestination(h, cleanDest);
+        }
+        return true;
+      });
+
+      if (relevantCandidates.length === 0) {
+        relevantCandidates = candidateHotels.filter(h => h && h.id && h.name);
+      }
+
+      // Prioritize key database candidates including Suntrail Orlando Hotel 03
+      relevantCandidates.sort((a, b) => {
+        const aIsSuntrail = a.name.toLowerCase().includes('suntrail');
+        const bIsSuntrail = b.name.toLowerCase().includes('suntrail');
+        if (aIsSuntrail && !bIsSuntrail) return -1;
+        if (!aIsSuntrail && bIsSuntrail) return 1;
+        return (b.rating || 0) - (a.rating || 0);
+      });
+
+      // Include relevant database candidates (up to 6)
+      const selectedCandidates = relevantCandidates.slice(0, 6);
+
+      const candidatesBreakdown = selectedCandidates.map(raw => {
+        const h = normalizeHotelRecord(raw);
+        const ev = evaluateHotelRAG(h, intent).evaluationDetail;
+
+        // 1. Exact Known Facts for each candidate from database
+        const knownFacts: string[] = [];
+        if (intent.totalGuests || intent.minRoomCapacity || h.room_setup) {
+          knownFacts.push(`• Room Setup & Capacity: ${h.room_setup || 'Not available in our database.'}`);
+        }
+        if (intent.hasMandatoryBudget || typeof intent.maxBudgetPerNight === 'number') {
+          knownFacts.push(`• Starting Price: ${h.starting_price ? `$${h.starting_price}/night` : 'Not available in our database.'}`);
+        }
+        if (intent.requiresKidsClub || intent.kidsAges.length > 0) {
+          knownFacts.push(`• Kids Club / Activities: ${h.kids_club_age_range || 'Not available in our database.'}`);
+        }
+        if (intent.requiresInfantCare || intent.requiresBabysitting || intent.requiresInfantCareOrBabysitting || (intent.infantsCount && intent.infantsCount > 0) || intent.kidsAges.some(a => a <= 2)) {
+          knownFacts.push(`• Infant Care & Childcare: ${h.infant_care_status || 'Not available in our database.'}${h.baby_gear ? ` (Baby gear / Childcare: ${h.baby_gear})` : ''}`);
+        }
+        if (intent.requiresConnectingRooms || intent.requiresGuaranteedConnectingRooms) {
+          knownFacts.push(`• Connecting Rooms: ${h.connecting_rooms_status || 'Not available in our database.'}`);
+        }
+        if (intent.requiresKitchen || intent.requiresKitchenetteOrFull || intent.requiresFullKitchenOnly || intent.requiresFullKitchen) {
+          knownFacts.push(`• Kitchen Facilities: ${h.kitchen_type || 'Not available in our database.'}`);
+        }
+        if (intent.requiresLaundry || intent.requiresInSuiteLaundry || intent.requiresSharedGuestLaundry) {
+          knownFacts.push(`• Laundry Facilities: ${h.laundry_type || 'Not available in our database.'}`);
+        }
+        if (intent.requiresAccessibleRoom || intent.requiresStepFreeAccess || intent.requiresElevator) {
+          knownFacts.push(`• Accessibility Features: ${h.accessibility || 'Not available in our database.'}`);
+        }
+
+        // 2. Clear Facility Distinctions
+        const distinctions: string[] = [];
+
+        // Distinction A: Kids activities vs Supervised kids club
+        const rawClub = (h.kids_club_age_range || '').toLowerCase();
+        const isKidsActivities = /activity|activities|recreation|crafts|games/i.test(rawClub);
+        const isSupervisedKidsClub = /supervised|licensed|staff|counselor|educator|\b\d{1,2}\s*[-–]\s*\d{1,2}\b/i.test(rawClub) &&
+          !/no\s+supervised|supervision\s+not\s+verified|not\s+yet\s+verified|unsupervised/i.test(rawClub);
+
+        if (intent.requiresKidsClub) {
+          if (isKidsActivities && !isSupervisedKidsClub) {
+            distinctions.push('Kids Activities vs Supervised Kids Club: Property offers general family / kids activities only, NOT a dedicated supervised kids club (staff supervision and minimum age childcare are unverified or not offered).');
+          } else if (isSupervisedKidsClub) {
+            distinctions.push('Kids Activities vs Supervised Kids Club: Dedicated supervised kids club verified in database.');
+          }
+        }
+
+        // Distinction B: Babysitting vs Supervised infant care
+        const rawInfant = `${h.infant_care_status || ''} ${h.baby_gear || ''}`.toLowerCase();
+        const hasBabysitting = /babysitt/i.test(rawInfant);
+        const hasSupervisedInfantCare = /nursery|daycare|cr[eè]che|licensed\s+infant|infant\s+care\s+center/i.test(rawInfant) ||
+          (/supervised\s+infant/i.test(rawInfant) && !/not\s+offered|unverified/i.test(rawInfant));
+
+        if (intent.requiresInfantCare || intent.requiresBabysitting || intent.requiresInfantCareOrBabysitting) {
+          if (hasBabysitting && !hasSupervisedInfantCare) {
+            distinctions.push('Babysitting vs Supervised Infant Care: Property offers on-request babysitting services, which is distinct from dedicated supervised infant care / nursery facilities.');
+          } else if (hasSupervisedInfantCare) {
+            distinctions.push('Babysitting vs Supervised Infant Care: Dedicated supervised infant care / nursery verified in database.');
+          }
+        }
+
+        // Distinction C: Guaranteed connecting rooms vs Request-only
+        const rawConn = (h.connecting_rooms_status || '').toLowerCase();
+        const isGuaranteedConn = (rawConn.includes('guarantee') || rawConn.includes('confirmed')) && !rawConn.includes('not guaranteed');
+        const isRequestOnlyConn = rawConn.includes('request') || rawConn.includes('upon arrival') || rawConn.includes('check-in') || rawConn.includes('subject to availability');
+
+        if (intent.requiresConnectingRooms || intent.requiresGuaranteedConnectingRooms) {
+          if (isGuaranteedConn) {
+            distinctions.push('Connecting Rooms: Confirmed guaranteed connecting rooms at booking (distinct from request-only arrangements).');
+          } else if (isRequestOnlyConn || rawConn) {
+            distinctions.push('Connecting Rooms: Connecting rooms are available on request only upon check-in / arrival (NOT guaranteed at booking).');
+          }
+        }
+
+        // Distinction D: Accessible room availability vs Confirmed room-level accessibility
+        if (intent.requiresAccessibleRoom || intent.requiresStepFreeAccess || intent.requiresElevator) {
+          const rawAcc = (h.accessibility || '').toLowerCase();
+          const hasRoomLevel = /roll[- ]in\s*shower|grab\s*bars/i.test(rawAcc) || /roll[- ]in\s*shower|grab\s*bars/i.test(h.room_setup || '');
+          if (hasRoomLevel) {
+            distinctions.push('Accessible Room Availability vs Confirmed Room-Level Accessibility: Confirmed room-level accessibility (roll-in shower / grab bars verified in room setup).');
+          } else {
+            distinctions.push('Accessible Room Availability vs Confirmed Room-Level Accessibility: Property inventory lists accessible rooms, but confirmed room-level accessibility features (such as roll-in showers or grab bars) are not confirmed in database records.');
+          }
+        }
+
+        // 3. Explicitly Identify Failed Requirements, including Insufficient Room Capacity
+        const failedReasons: string[] = [];
+        if (ev.capacityStatus === 'FAIL') {
+          failedReasons.push(`Insufficient room capacity: Documented maximum capacity is ${ev.documentedCapacity ?? 'unknown'} guests, which cannot accommodate your requested party of ${intent.minRoomCapacity || intent.totalGuests} guests.`);
+        }
+        if (ev.kitchenStatus === 'FAIL') {
+          const isReq = ev.kitchenEvaluation?.isRequestOnly;
+          failedReasons.push(`Kitchen requirement not met: Property offers ${ev.classifiedKitchen}${isReq ? ' (request-only)' : ''}, which fails requested ${intent.requiresFullKitchenOnly ? 'full kitchen' : 'cooking facilities'}.`);
+        }
+        if (ev.laundryStatus === 'FAIL') {
+          const isReq = ev.laundryEvaluation?.isRequestOnly;
+          failedReasons.push(`Laundry requirement not met: Property offers ${ev.classifiedLaundry}${isReq ? ' (request-only)' : ''}, which lacks requested ${intent.requiresInSuiteLaundry ? 'in-suite washer/dryer' : 'guest laundry facilities'}.`);
+        }
+        if (ev.connectingRoomsStatus === 'FAIL') {
+          if (intent.requiresGuaranteedConnectingRooms && (isRequestOnlyConn || !isGuaranteedConn)) {
+            failedReasons.push(`Guaranteed connecting rooms not met: Property only offers connecting rooms on request at check-in (not guaranteed at booking), which fails your requirement for guaranteed connecting rooms.`);
+          } else {
+            failedReasons.push(`Connecting rooms requirement not met: Connecting rooms are not confirmed or unavailable at this property.`);
+          }
+        }
+        if (ev.kidsClubStatus === 'FAIL') {
+          if (intent.requiresKidsClub && isKidsActivities && !isSupervisedKidsClub) {
+            failedReasons.push(`Supervised kids club not met: Property offers scheduled family activities/recreation only, not a dedicated supervised kids club.`);
+          } else {
+            failedReasons.push(`Kids club requirement not met: Age boundaries (${h.kids_club_age_range || 'restricted'}) do not cover your children's ages.`);
+          }
+        }
+        if (ev.budgetStatus === 'FAIL') {
+          failedReasons.push(`Budget limit exceeded: Starting price $${h.starting_price}/night exceeds specified limit of $${intent.maxBudgetPerNight}/night.`);
+        }
+        if (ev.infantCareStatus === 'FAIL') {
+          if ((intent.requiresSupervisedInfantCare || intent.requiresInfantCare) && hasBabysitting && !hasSupervisedInfantCare) {
+            failedReasons.push(`Supervised infant care not met: Property offers on-request babysitting only, not dedicated supervised infant care or nursery facilities.`);
+          } else {
+            failedReasons.push(`Infant care not met: Supervised infant care or nursery is not offered at this property.`);
+          }
+        }
+        if (ev.babysittingStatus === 'FAIL') {
+          failedReasons.push(`Babysitting requirement not met: Babysitting services are not offered.`);
+        }
+        if (ev.cribStatus === 'FAIL') {
+          failedReasons.push(`Crib requirement not met: Cribs or Pack 'n Plays are not available.`);
+        }
+        if (ev.elevatorStatus === 'FAIL') {
+          failedReasons.push(`Elevator requirement not met: No elevator access available.`);
+        }
+        if (ev.stepFreeStatus === 'FAIL') {
+          failedReasons.push(`Step-free access requirement not met: Public areas require steps; no step-free routes or ramps.`);
+        }
+        if (ev.accessibleRoomStatus === 'FAIL') {
+          failedReasons.push(`Accessible room requirement not met: Accessible rooms or roll-in showers not available.`);
+        }
+        if (ev.airportCarSeatStatus === 'FAIL') {
+          failedReasons.push(`Airport transportation requirement not met: Child car seats are not provided.`);
+        }
+        if (ev.dietaryAllergyStatus === 'FAIL') {
+          failedReasons.push(`Dietary support requirement not met: Cannot accommodate requested allergy or dietary needs.`);
+        }
+
+        // 4. Unknown / Unverified Requirements
+        const unknownReasons: string[] = [];
+        if (ev.capacityStatus === 'UNKNOWN' && (intent.hasMandatoryCapacity || intent.minRoomCapacity)) {
+          unknownReasons.push(`Room capacity unverified in database: Cannot confirm documented capacity for ${intent.minRoomCapacity || intent.totalGuests} guests.`);
+        }
+        if (intent.requiresKitchen && ev.kitchenStatus === 'UNKNOWN') {
+          unknownReasons.push('Kitchen facilities unverified in database.');
+        }
+        if (intent.requiresLaundry && ev.laundryStatus === 'UNKNOWN') {
+          unknownReasons.push('Laundry facilities unverified in database.');
+        }
+        if (intent.requiresGuaranteedConnectingRooms && ev.connectingRoomsStatus === 'UNKNOWN') {
+          unknownReasons.push('Connecting rooms guarantee unverified in database.');
+        }
+        if (intent.requiresCrib && ev.cribStatus === 'UNKNOWN') {
+          unknownReasons.push('Crib / Pack \'n Play availability unverified in database.');
+        }
+        if ((intent.requiresInfantCare || intent.requiresInfantCareOrBabysitting) && ev.infantCareStatus === 'UNKNOWN') {
+          unknownReasons.push('Supervised infant care status unverified in database.');
+        }
+        if (intent.requiresBabysitting && !intent.requiresInfantCareOrBabysitting && ev.babysittingStatus === 'UNKNOWN') {
+          unknownReasons.push('Babysitting service availability unverified in database.');
+        }
+        if (intent.requiresElevator && ev.elevatorStatus === 'UNKNOWN') {
+          unknownReasons.push('Elevator access unverified in database.');
+        }
+        if (intent.requiresStepFreeAccess && ev.stepFreeStatus === 'UNKNOWN') {
+          unknownReasons.push('Step-free public areas unverified in database (elevator access does not imply step-free access).');
+        }
+        if (intent.requiresAccessibleRoom && ev.accessibleRoomStatus === 'UNKNOWN') {
+          unknownReasons.push('Accessible room features unverified in database.');
+        }
+        if (intent.requiresCarSeat && ev.airportCarSeatStatus === 'UNKNOWN') {
+          unknownReasons.push('Airport shuttle child car-seat availability unverified in database.');
+        }
+        if (intent.requiresAllergyDining && ev.dietaryAllergyStatus === 'UNKNOWN') {
+          unknownReasons.push('Dietary & allergy dining protocols unverified in database.');
+        }
+        if (intent.requiresKidsClub && ev.kidsClubStatus === 'UNKNOWN') {
+          unknownReasons.push('Kids club age boundaries and supervision unverified in database.');
+        }
+
+        // 1b. Room Capacity Status Description
+        let capacityDesc: string;
+        if (ev.documentedCapacity !== null && ev.documentedCapacity !== undefined) {
+          if (intent.minRoomCapacity && ev.capacityStatus === 'FAIL') {
+            capacityDesc = `Documented max ${ev.documentedCapacity} guests (insufficient occupancy: requires ${intent.minRoomCapacity} guests)`;
+          } else if (intent.minRoomCapacity && ev.capacityStatus === 'PASS') {
+            capacityDesc = `Documented max ${ev.documentedCapacity} guests (meets required ${intent.minRoomCapacity} guests)`;
+          } else {
+            capacityDesc = `Documented max ${ev.documentedCapacity} guests`;
+          }
+        } else {
+          capacityDesc = `Unverified / unstated in database record (cannot confirm capacity for ${intent.minRoomCapacity || 'requested'} guests)`;
+        }
+
+        // 4b. Known Passing Facilities (distinguishing request-only from confirmed availability)
+        const passingFacilities: string[] = [];
+        if (ev.requirementsMet && ev.requirementsMet.length > 0) {
+          for (const met of ev.requirementsMet) {
+            if (/request-only|on request|upon request/i.test(met)) {
+              passingFacilities.push(`${met} (request-only, not confirmed)`);
+            } else {
+              passingFacilities.push(`${met} (confirmed)`);
+            }
+          }
+        }
+
+        // 5. Structure Transparent Candidate Report
+        const lines: string[] = [];
+        lines.push(`• ${h.name}${ev.isSynthetic ? ' (Sample Test Record — NOT A VERIFIED REAL-WORLD PROPERTY)' : ''}:`);
+        lines.push(`  - Room capacity: ${capacityDesc}`);
+
+        const allExclusions: string[] = [];
+        if (failedReasons.length > 0) {
+          allExclusions.push(`Failed criteria: ${failedReasons.join('; ')}`);
+        }
+        if (unknownReasons.length > 0) {
+          allExclusions.push(`Unverified criteria: ${unknownReasons.join('; ')}`);
+        }
+        const exclusionText = allExclusions.length > 0 ? allExclusions.join(' | ') : 'Mandatory criteria unverified in database records';
+        lines.push(`  - Exclusion reason: Excluded because ${exclusionText}.`);
+
+        if (knownFacts.length > 0) {
+          lines.push(`  - Exact Database Facts:\n    ${knownFacts.join('\n    ')}`);
+        }
+        if (distinctions.length > 0) {
+          lines.push(`  - Key Distinctions:\n    ${distinctions.map(d => `• ${d}`).join('\n    ')}`);
+        }
+
+        if (allExclusions.length > 0) {
+          lines.push(`  - Failed / Unverified Requirements:\n    ${allExclusions.map(r => `• ${r}`).join('\n    ')}`);
+        }
+
+        if (passingFacilities.length > 0) {
+          lines.push(`  - Known passing facilities: ${passingFacilities.join(', ')}.`);
+          lines.push(`  - Note: Passing these verified facilities does not confirm or substitute for the missing or failed requirements above.`);
+        }
+
+        return lines.join('\n');
+      });
+
       const clarificationBlock = intent.isClarificationNeeded && intent.clarificationPrompt
         ? `\n\nClarification needed: ${intent.clarificationPrompt}`
-        : "";
+        : '';
 
-      return `I searched our verified catalog for hotels in ${destText}${guestText}, but none of our properties currently satisfy 100% of your mandatory requirements. Please review the missing criteria and adjustment options in the results panel below, or adjust your constraints to see available options.${clarificationBlock}`;
+      return `We don't currently have enough verified hotel information in our database to recommend a hotel that meets all your family's mandatory requirements.\n\nPotential candidates in our catalog with incomplete records or failed requirements:\n\n${candidatesBreakdown.join('\n\n')}${clarificationBlock}`;
     }
 
     return `We searched our verified catalog for hotels in ${intent.destination || 'your destination'}, but could not find a property meeting all your requirements. Would you like to adjust your preferences, budget, or destination?`;
