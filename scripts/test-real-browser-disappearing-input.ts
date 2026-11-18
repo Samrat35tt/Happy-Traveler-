@@ -454,6 +454,46 @@ async function runBrowserTest() {
     }
     console.log('✓ PASS: Exactly 1 user message exists in conversation (no duplicate messages generated)');
 
+    // 11. Step 8: Visual Hotel Card Rendering Verification
+    console.log('\n--- Step 8: Visual Hotel Card System Rendering Verification ---');
+    // Click 'New Chat' button
+    await evaluate(`(() => {
+      const newChatBtn = Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('New Chat'));
+      if (newChatBtn) newChatBtn.click();
+    })()`);
+    await sleep(500);
+
+    // Enter hotel search query using native HTMLInputElement setter
+    const cardSearchQuery = 'Find family resort in Orlando for 4';
+    await evaluate(`(() => {
+      const input = document.querySelector('input[type="text"]');
+      if (!input) throw new Error("Chat input not found in DOM for card test");
+      const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+      nativeSetter.call(input, ${JSON.stringify(cardSearchQuery)});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const sendBtn = document.querySelector('button[aria-label="Send message"]');
+      if (sendBtn) sendBtn.click();
+    })()`);
+
+    console.log('  - Submitted search query: "Find family resort in Orlando for 4"');
+    console.log('  - Waiting for visual hotel cards to render...');
+    let visualCardsFound = 0;
+    for (let i = 0; i < 40; i++) {
+      await sleep(500);
+      const isTyping = await evaluate(`Boolean(document.querySelector('.animate-bounce'))`);
+      const cardCount = await evaluate(`document.querySelectorAll('article[aria-label*="recommendation card"]').length`);
+      if (!isTyping && cardCount > 0) {
+        visualCardsFound = cardCount;
+        break;
+      }
+    }
+
+    console.log(`  - Visual hotel cards rendered in DOM: ${visualCardsFound}`);
+    if (visualCardsFound === 0) {
+      throw new Error('REGRESSION DETECTED: Visual hotel cards failed to render in the card system! Results rendered as plain text.');
+    }
+    console.log(`✓ PASS: Hotel recommendation cards rendered visually in card system (count: ${visualCardsFound})`);
+
     console.log('\n========================================================================');
     console.log('🎉 ALL REAL BROWSER AUTOMATION TESTS PASSED SUCCESSFULLY (100%)');
     console.log('========================================================================\n');

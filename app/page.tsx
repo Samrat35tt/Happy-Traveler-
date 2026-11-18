@@ -1518,18 +1518,25 @@ export default function HappyTravelerApp() {
                     {/* Dynamic Hotel Cards from Decision Engine (Phase 8 Results View) */}
                     {msg.responseType !== "HOTEL_COMPARISON" &&
                       ((msg.horizontalHotels && msg.horizontalHotels.length > 0) ||
+                        (msg.potentialMatches && msg.potentialMatches.length > 0) ||
                         msg.phase7Response?.status === "NO_ELIGIBLE_MATCHES" ||
                         msg.responseType === "NO_MATCH" ||
                         msg.responseType === "NEEDS_VERIFICATION") && (
                       <div className="sm:pl-12 w-full pt-1">
                         <RecommendationResultsView
                           status={
-                            msg.horizontalHotels && msg.horizontalHotels.length > 0
+                            (msg.horizontalHotels && msg.horizontalHotels.length > 0)
                               ? (msg.phase7Response?.status || "MATCHES_FOUND")
+                              : (msg.potentialMatches && msg.potentialMatches.length > 0)
+                              ? "POTENTIAL_MATCHES_REQUIRE_VERIFICATION"
                               : "NO_ELIGIBLE_MATCHES"
                           }
                           hotels={msg.horizontalHotels || []}
-                          potentialMatches={msg.phase7Response?.potentialMatches || []}
+                          potentialMatches={
+                            (msg.potentialMatches && msg.potentialMatches.length > 0)
+                              ? msg.potentialMatches
+                              : (msg.phase7Response?.potentialMatches || [])
+                          }
                           statusReason={
                             msg.phase7Response?.reason ||
                             (msg.noMatchDetails?.unmetRequirements && msg.noMatchDetails.unmetRequirements.length > 0
@@ -1541,6 +1548,7 @@ export default function HappyTravelerApp() {
                           onToggleSave={(id) => {
                             const found =
                               msg.horizontalHotels?.find((h) => h.id === id) ||
+                              msg.potentialMatches?.find((h) => h.id === id) ||
                               savedHotels.find((h) => h.id === id);
                             if (found) handleToggleSaveHotel(found);
                           }}

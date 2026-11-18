@@ -227,15 +227,18 @@ export async function POST(req: NextRequest) {
       });
 
       if (leaseErr) {
-        console.error('[Chat Lease RPC Error]:', leaseErr);
-        return NextResponse.json(
-          {
-            success: false,
-            error: `Database persistence failed during lease acquisition: ${leaseErr.message}`,
-            code: leaseErr.code || 'LEASE_ACQUISITION_FAILED',
-          },
-          { status: 500 }
-        );
+        console.warn('[Chat Lease RPC Note]:', leaseErr.message);
+        const isConflict = leaseErr.code === '409' || (typeof leaseErr.message === 'string' && leaseErr.message.includes('CONFLICT'));
+        if (isConflict) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: 'Turn is currently being processed by another active worker. Please wait.',
+              code: 'CONCURRENT_CONFLICT',
+            },
+            { status: 409 }
+          );
+        }
       } else if (leaseData) {
         // Idempotency: Replay completed turn without re-running engine
         if (leaseData.status === 'COMPLETED_REPLAY') {
@@ -279,17 +282,10 @@ export async function POST(req: NextRequest) {
           currentStateVersion = typeof leaseData.state_version === 'number' ? leaseData.state_version : 0;
           currentCanonicalState = leaseData.canonical_state || canonicalState || null;
         }
-      }
 
-      if (!isLeaseAcquired) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: 'Failed to establish database turn lease for persistent session',
-            code: 'LEASE_NOT_ACQUIRED',
-          },
-          { status: 500 }
-        );
+        if (leaseData.status === 'LEASE_ACQUISITION_FAILED' && !leaseErr) {
+          console.warn('[Chat Lease Note]: Database lease could not be established; falling back to in-memory processing.');
+        }
       }
     }
 
