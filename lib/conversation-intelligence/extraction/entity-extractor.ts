@@ -60,21 +60,47 @@ export function extractTripEntities(
   const result: ExtractedTripEntities = {};
 
   // 1. Destination Extraction
-  for (const [key, canonicalName] of Object.entries(KNOWN_DESTINATIONS)) {
-    const isAscii = /^[a-z0-9\s'-]+$/i.test(key);
-    const matches = isAscii
-      ? new RegExp(`\\b${key}\\b`, 'i').test(lower)
-      : lower.includes(key.toLowerCase());
-    if (matches) {
-      result.destination = {
-        value: canonicalName,
-        source_message_id: sourceMessageId,
-        source_type: 'explicit',
-        confidence: 0.98,
-        confirmation_status: 'confirmed',
-        updated_at: now,
-      };
-      break;
+  // Check for destination correction patterns first (e.g., "from Orlando to Miami", "change destination to Miami", "Miami instead of Orlando")
+  let targetDestName: string | null = null;
+  const fromToMatch = lower.match(
+    /(?:(?:change|update|switch|move|set)\s+(?:the\s+|our\s+)?destination\s+(?:from\s+[a-z\s'-]+\s+)?to\s+([a-z\s'-]+))|(?:from\s+[a-z\s'-]+\s+to\s+([a-z\s'-]+))|(?:to\s+([a-z\s'-]+)\s+(?:instead\s+of|rather\s+than)\s+[a-z\s'-]+)/i
+  );
+  if (fromToMatch) {
+    const rawTarget = (fromToMatch[1] || fromToMatch[2] || fromToMatch[3] || '').trim().toLowerCase();
+    for (const [key, canonicalName] of Object.entries(KNOWN_DESTINATIONS)) {
+      if (rawTarget.includes(key.toLowerCase())) {
+        targetDestName = canonicalName;
+        break;
+      }
+    }
+  }
+
+  if (targetDestName) {
+    result.destination = {
+      value: targetDestName,
+      source_message_id: sourceMessageId,
+      source_type: 'explicit',
+      confidence: 0.98,
+      confirmation_status: 'confirmed',
+      updated_at: now,
+    };
+  } else {
+    for (const [key, canonicalName] of Object.entries(KNOWN_DESTINATIONS)) {
+      const isAscii = /^[a-z0-9\s'-]+$/i.test(key);
+      const matches = isAscii
+        ? new RegExp(`\\b${key}\\b`, 'i').test(lower)
+        : lower.includes(key.toLowerCase());
+      if (matches) {
+        result.destination = {
+          value: canonicalName,
+          source_message_id: sourceMessageId,
+          source_type: 'explicit',
+          confidence: 0.98,
+          confirmation_status: 'confirmed',
+          updated_at: now,
+        };
+        break;
+      }
     }
   }
 
