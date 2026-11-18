@@ -188,8 +188,8 @@ async function runControlledConcurrencySuite() {
       p_expected_state_version: initialVersion,
     });
 
-    // Small delay to ensure Worker A enters row-level lock first
-    await new Promise((r) => setTimeout(r, 50));
+    // Delay to ensure Worker A enters row-level lock and completes commit before Worker B executes
+    await new Promise((r) => setTimeout(r, 250));
     const tBStart = Date.now();
 
     const commitPromiseB = clientB.rpc('commit_chat_turn', {

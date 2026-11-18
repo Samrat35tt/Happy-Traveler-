@@ -3,17 +3,27 @@
 -- Target: ISOLATED DEVELOPMENT / TEST DATABASE ONLY (mgbpywjgulsxudqityaq)
 -- DO NOT RUN ON PRODUCTION (qbhjfzagbczzmlpucyqu)
 --
--- LIMITATION & SAFETY NOTICE:
--- Pure SQL cannot natively establish cloud project identity across identical
--- database environments where database name and schemas match (e.g. Supabase 'postgres').
--- Standalone, un-parameterized execution of this file is therefore STRICTLY PROHIBITED
--- and blocked by the fail-closed safety block below.
+-- INTERNAL INSTALLER PAYLOAD ONLY — NOT STANDALONE AUTHENTICATION:
+-- This SQL file is an internal installer payload intended strictly for execution
+-- by the hardened TypeScript installer (scripts/setup-test-concurrency-harness.ts).
 --
--- Supported execution path:
--- The hardened TypeScript installer (scripts/setup-test-concurrency-harness.ts)
--- validates project credentials, ensures production reference cannot be targeted,
--- sets the session parameter `SET app.target_project_ref = 'mgbpywjgulsxudqityaq'`,
--- and installs the functions with restricted service_role permissions.
+-- LIMITATION & CALLER-CONTROL NOTICE:
+-- Pure SQL cannot establish cloud project identity across identical database
+-- environments where database names and schemas match (e.g. Supabase 'postgres').
+-- The session setting `app.target_project_ref` is caller-controlled and is NOT
+-- independent proof of physical or cloud project identity. The session setting does
+-- NOT independently secure production from manual or misdirected invocation.
+--
+-- SOLE SUPPORTED EXECUTION PATH:
+-- The hardened TypeScript installer (scripts/setup-test-concurrency-harness.ts) is
+-- the ONLY supported installation mechanism. The installer strictly parses and
+-- validates the target project URL host fail-closed BEFORE connecting or sending SQL,
+-- guarantees that production reference 'qbhjfzagbczzmlpucyqu' is blocked, sets the
+-- session parameter SET app.target_project_ref = 'mgbpywjgulsxudqityaq', transmits
+-- the payload across the validated connection, and enforces service_role execution.
+--
+-- Standalone, un-parameterized, or manual console execution of this file is STRICTLY
+-- PROHIBITED.
 -- ==============================================================================
 
 DO $$

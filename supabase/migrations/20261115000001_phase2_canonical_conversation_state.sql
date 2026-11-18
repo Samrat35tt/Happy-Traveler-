@@ -430,8 +430,31 @@ BEGIN
 END;
 $$;
 
--- Explicit Execution Privileges for commit_chat_turn
+-- ─── 4. PRODUCTION RPC PRIVILEGE HARDENING ──────────────────────────────────
+-- Enforce strict production privilege matrix:
+-- - PUBLIC: EXECUTE REVOKED
+-- - anon: EXECUTE REVOKED
+-- - authenticated: EXECUTE REVOKED
+-- - service_role: EXECUTE GRANTED (trusted server-side execution only)
+
+-- acquire_chat_turn_lease
+REVOKE ALL ON FUNCTION public.acquire_chat_turn_lease(UUID, UUID, TEXT, TEXT, TEXT, INTEGER, INTEGER, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.acquire_chat_turn_lease(UUID, UUID, TEXT, TEXT, TEXT, INTEGER, INTEGER, TEXT) TO service_role;
+
+-- commit_chat_turn (12-parameter overload with OCC & canonical state)
 REVOKE ALL ON FUNCTION public.commit_chat_turn(UUID, TEXT, INTEGER, UUID, UUID, TEXT, JSONB, JSONB, JSONB, TEXT, JSONB, INTEGER) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.commit_chat_turn(UUID, TEXT, INTEGER, UUID, UUID, TEXT, JSONB, JSONB, JSONB, TEXT, JSONB, INTEGER) TO service_role;
+
+-- commit_chat_turn (10-parameter legacy Phase 1 overload)
+REVOKE ALL ON FUNCTION public.commit_chat_turn(UUID, TEXT, INTEGER, UUID, UUID, TEXT, JSONB, JSONB, JSONB, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.commit_chat_turn(UUID, TEXT, INTEGER, UUID, UUID, TEXT, JSONB, JSONB, JSONB, TEXT) TO service_role;
+
+-- record_chat_turn_failure
+REVOKE ALL ON FUNCTION public.record_chat_turn_failure(TEXT, INTEGER, UUID, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.record_chat_turn_failure(TEXT, INTEGER, UUID, TEXT) TO service_role;
+
+-- migrate_guest_session
+REVOKE ALL ON FUNCTION public.migrate_guest_session(UUID, TEXT, UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.migrate_guest_session(UUID, TEXT, UUID) TO service_role;
 
 COMMIT;

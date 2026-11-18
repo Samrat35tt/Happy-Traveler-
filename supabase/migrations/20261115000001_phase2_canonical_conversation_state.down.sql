@@ -269,8 +269,17 @@ $$;
 DROP FUNCTION IF EXISTS public.commit_chat_turn(UUID, TEXT, INTEGER, UUID, UUID, TEXT, JSONB, JSONB, JSONB, TEXT, JSONB, INTEGER);
 
 -- 5. Restore Phase 1.1 function execution privileges
+REVOKE ALL ON FUNCTION public.acquire_chat_turn_lease(UUID, UUID, TEXT, TEXT, TEXT, INTEGER, INTEGER, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.acquire_chat_turn_lease(UUID, UUID, TEXT, TEXT, TEXT, INTEGER, INTEGER, TEXT) TO service_role;
+
 REVOKE ALL ON FUNCTION public.commit_chat_turn(UUID, TEXT, INTEGER, UUID, UUID, TEXT, JSONB, JSONB, JSONB, TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.commit_chat_turn(UUID, TEXT, INTEGER, UUID, UUID, TEXT, JSONB, JSONB, JSONB, TEXT) TO service_role;
+
+REVOKE ALL ON FUNCTION public.record_chat_turn_failure(TEXT, INTEGER, UUID, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.record_chat_turn_failure(TEXT, INTEGER, UUID, TEXT) TO service_role;
+
+REVOKE ALL ON FUNCTION public.migrate_guest_session(UUID, TEXT, UUID) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.migrate_guest_session(UUID, TEXT, UUID) TO service_role;
 
 -- 6. Cleanly drop test-only functions if installed in test environments
 DROP FUNCTION IF EXISTS public.test_commit_chat_turn_with_barrier(UUID, TEXT, INTEGER, UUID, UUID, TEXT, JSONB, JSONB, JSONB, TEXT, JSONB, INTEGER, INTEGER);
