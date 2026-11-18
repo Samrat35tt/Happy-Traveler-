@@ -13,6 +13,7 @@
     "test:phase5": "npx tsx scripts/verify-phase5-family-traveler.ts",
     "test:qa": "npx tsx scripts/automated-hotel-qa-and-regression.ts",
     "test:mandatory": "npx tsx scripts/verify-mandatory-matching.ts",
+    "test:user-flow": "npx tsx scripts/test-live-user-flow.ts",
     "test:e2e": "node scripts/test-runner.js"
   },
   "dependencies": {
