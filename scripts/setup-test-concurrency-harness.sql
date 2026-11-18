@@ -2,18 +2,54 @@
 -- HappyTraveler — Isolated Test Concurrency & Barrier Test Harness
 -- Target: ISOLATED DEVELOPMENT / TEST DATABASE ONLY (mgbpywjgulsxudqityaq)
 -- DO NOT RUN ON PRODUCTION (qbhjfzagbczzmlpucyqu)
+--
+-- LIMITATION & SAFETY NOTICE:
+-- Pure SQL cannot natively establish cloud project identity across identical
+-- database environments where database name and schemas match (e.g. Supabase 'postgres').
+-- Standalone, un-parameterized execution of this file is therefore STRICTLY PROHIBITED
+-- and blocked by the fail-closed safety block below.
+--
+-- Supported execution path:
+-- The hardened TypeScript installer (scripts/setup-test-concurrency-harness.ts)
+-- validates project credentials, ensures production reference cannot be targeted,
+-- sets the session parameter `SET app.target_project_ref = 'mgbpywjgulsxudqityaq'`,
+-- and installs the functions with restricted service_role permissions.
 -- ==============================================================================
 
 DO $$
+DECLARE
+  v_jwt_claims jsonb;
+  v_iss text;
+  v_app_ref text;
+  v_is_dev boolean := false;
 BEGIN
-  -- Strict Production Safeguard: Abort if executed in a production database
-  IF current_database() = 'postgres' AND EXISTS (
-    SELECT 1 FROM pg_tables WHERE schemaname = 'public' AND tablename = 'hotels'
-  ) THEN
-    -- Check if project ref matches production
-    IF current_setting('request.jwt.claims', true)::jsonb->>'iss' LIKE '%qbhjfzagbczzmlpucyqu%' THEN
-      RAISE EXCEPTION 'FATAL SECURITY ERROR: Cannot install test harness on production database (qbhjfzagbczzmlpucyqu)';
-    END IF;
+  -- Retrieve explicit session setting injected by the hardened TypeScript installer
+  v_app_ref := current_setting('app.target_project_ref', true);
+
+  -- Safely inspect JWT claims if present
+  BEGIN
+    v_jwt_claims := current_setting('request.jwt.claims', true)::jsonb;
+    v_iss := v_jwt_claims->>'iss';
+  EXCEPTION WHEN OTHERS THEN
+    v_jwt_claims := null;
+    v_iss := null;
+  END;
+
+  -- 1. Hard fail on production project reference in any context
+  IF v_iss LIKE '%qbhjfzagbczzmlpucyqu%' OR v_app_ref = 'qbhjfzagbczzmlpucyqu' THEN
+    RAISE EXCEPTION 'FATAL SECURITY ERROR: Attempted execution on PRODUCTION project (qbhjfzagbczzmlpucyqu)';
+  END IF;
+
+  -- 2. Fail-Closed Positive Identification Check:
+  -- The execution environment MUST positively identify itself as isolated dev project mgbpywjgulsxudqityaq
+  IF v_app_ref = 'mgbpywjgulsxudqityaq' THEN
+    v_is_dev := true;
+  ELSIF v_iss LIKE '%mgbpywjgulsxudqityaq%' OR (v_jwt_claims->>'ref') = 'mgbpywjgulsxudqityaq' THEN
+    v_is_dev := true;
+  END IF;
+
+  IF NOT v_is_dev THEN
+    RAISE EXCEPTION 'FATAL SECURITY ERROR: Pure SQL cannot establish cloud project identity across identical database environments. Unidentified execution aborted. Execution is only permitted through the hardened TypeScript installer with explicit verified target project identity (app.target_project_ref = ''mgbpywjgulsxudqityaq'').';
   END IF;
 END $$;
 
@@ -221,7 +257,8 @@ RETURNS TABLE (
   blocking_pid INTEGER,
   wait_event_type TEXT,
   wait_event TEXT,
-  query_start TIMESTAMPTZ
+  query_start TIMESTAMPTZ,
+  waiting_state TEXT
 )
 LANGUAGE sql
 SECURITY DEFINER
@@ -232,7 +269,8 @@ AS $$
     blocking_locks.pid    AS blocking_pid,
     blocked_activity.wait_event_type,
     blocked_activity.wait_event,
-    blocked_activity.query_start
+    blocked_activity.query_start,
+    blocked_activity.state AS waiting_state
   FROM  pg_catalog.pg_locks         blocked_locks
   JOIN pg_catalog.pg_stat_activity blocked_activity ON blocked_activity.pid = blocked_locks.pid
   JOIN pg_catalog.pg_locks         blocking_locks 
