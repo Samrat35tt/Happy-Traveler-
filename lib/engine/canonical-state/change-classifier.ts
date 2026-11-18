@@ -89,7 +89,7 @@ export function classifyContextChange(
 
   // ─── 1. REMOVAL / RETRACTION DETECTION ────────────────────────────────────────
   // Kitchen removal
-  if (/\b(?:no\s+longer\s+need|don'?t\s+need|cancel|remove|drop|skip|forget)\s+(?:the\s+|a\s+)?(?:proper\s+|full\s+)?(?:kitchen|cooking)\b/i.test(lower) ||
+  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget)\s+(?:the\s+|a\s+)?(?:proper\s+|full\s+)?(?:kitchen|cooking)\b/i.test(lower) ||
       /\b(?:without|no)\s+kitchen\b/i.test(lower)) {
     signals.push({
       changeType: 'REMOVAL',
@@ -820,6 +820,40 @@ export function classifyContextChange(
       isGeographicallyAmbiguous = true;
       geographicAmbiguityReason = 'Orlando is an inland destination without an ocean coastline.';
       suggestedClarificationQuestion = 'Orlando is an inland city without ocean beaches. Did you mean a waterfront accommodation in Orlando (such as a lakeside resort or pool lagoon), or are you looking for a genuine beach destination on the coast?';
+    }
+  }
+
+  // ─── 8. WATERFRONT / LAKE CLARIFICATION (Resolves Beachfront in Inland Destinations) ───
+  if (/\b(?:waterfront|lake|lakefront|pool\s*lagoon|lakeside)\b/i.test(lower)) {
+    const existingBeachfront = getActiveRequirementForField(state, 'beachfront');
+    if (existingBeachfront) {
+      signals.push({
+        changeType: 'CORRECTION',
+        field: 'beachfront',
+        value: 'waterfront',
+        priority: 'PREFERRED',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Customer clarified beachfront preference to inland waterfront/lake accommodation.',
+        isCorrection: true,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: false,
+      });
+    } else {
+      signals.push({
+        changeType: 'ADDITION',
+        field: 'beachfront',
+        value: 'waterfront',
+        priority: 'PREFERRED',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Customer requested waterfront / lake accommodation preference.',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: false,
+      });
     }
   }
 

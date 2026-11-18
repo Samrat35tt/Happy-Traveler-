@@ -265,4 +265,15 @@ BEGIN
 END;
 $$;
 
+-- 4. Drop Phase 2 12-parameter commit_chat_turn overload
+DROP FUNCTION IF EXISTS public.commit_chat_turn(UUID, TEXT, INTEGER, UUID, UUID, TEXT, JSONB, JSONB, JSONB, TEXT, JSONB, INTEGER);
+
+-- 5. Restore Phase 1.1 function execution privileges
+REVOKE ALL ON FUNCTION public.commit_chat_turn(UUID, TEXT, INTEGER, UUID, UUID, TEXT, JSONB, JSONB, JSONB, TEXT) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.commit_chat_turn(UUID, TEXT, INTEGER, UUID, UUID, TEXT, JSONB, JSONB, JSONB, TEXT) TO service_role;
+
+-- 6. Cleanly drop test-only functions if installed in test environments
+DROP FUNCTION IF EXISTS public.test_commit_chat_turn_with_barrier(UUID, TEXT, INTEGER, UUID, UUID, TEXT, JSONB, JSONB, JSONB, TEXT, JSONB, INTEGER, INTEGER);
+DROP FUNCTION IF EXISTS public.get_active_session_lock_waiters();
+
 COMMIT;
