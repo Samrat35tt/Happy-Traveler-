@@ -73,6 +73,7 @@ export interface StructuredDates {
   check_out: string;
   duration_nights?: number;
   is_flexible?: boolean;
+  is_contradictory?: boolean;
 }
 
 export interface StructuredBudget {

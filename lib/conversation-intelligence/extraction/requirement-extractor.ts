@@ -35,7 +35,7 @@ export function extractRequirementsFromMessage(
   }
 
   // 1. Kitchen Facilities
-  if (/\b(?:full\s*kitchen|cooking\s*facilities|kitchenette|kitchen|stove|oven)\b/i.test(lower)) {
+  if (/\b(?:full\s*kitchen|cooking\s*facilities|kitchenette|kitchen|stove|oven)\b|কিচেন|রান্নাঘর/i.test(lower)) {
     const isFull = /\bfull\s*kitchen\b/i.test(lower);
     const isKitchenette = /\bkitchenette\b/i.test(lower);
     const priority = determinePriority(lower);

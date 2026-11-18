@@ -111,6 +111,9 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
   }
 
   // Check for conflicts
+  if (mergedEntities.travel_dates?.value.is_contradictory) {
+    conflicts.push('Check-out date precedes check-in date');
+  }
   let readinessStatus: ReadinessEvaluation['status'] = 'READY';
   let canProceed = true;
 

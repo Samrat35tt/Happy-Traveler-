@@ -61,8 +61,11 @@ export function extractTripEntities(
 
   // 1. Destination Extraction
   for (const [key, canonicalName] of Object.entries(KNOWN_DESTINATIONS)) {
-    const regex = new RegExp(`\\b${key}\\b`, 'i');
-    if (regex.test(lower)) {
+    const isAscii = /^[a-z0-9\s'-]+$/i.test(key);
+    const matches = isAscii
+      ? new RegExp(`\\b${key}\\b`, 'i').test(lower)
+      : lower.includes(key.toLowerCase());
+    if (matches) {
       result.destination = {
         value: canonicalName,
         source_message_id: sourceMessageId,
@@ -91,10 +94,17 @@ export function extractTripEntities(
       
       // Calculate duration if same month
       let duration: number | undefined;
+      let isContradictory = false;
       const sDay = parseInt(startDay, 10);
       const eDay = parseInt(endDay, 10);
-      if (sDay && eDay && eDay > sDay) {
-        duration = eDay - sDay;
+      if (sDay && eDay) {
+        if (startMonth.toLowerCase() === endMonth.toLowerCase()) {
+          if (eDay < sDay) {
+            isContradictory = true;
+          } else {
+            duration = eDay - sDay;
+          }
+        }
       }
 
       result.travel_dates = {
@@ -103,11 +113,12 @@ export function extractTripEntities(
           check_out: checkOutStr,
           duration_nights: duration,
           is_flexible: /flexible|anytime/i.test(lower),
+          is_contradictory: isContradictory,
         },
         source_message_id: sourceMessageId,
         source_type: 'explicit',
-        confidence: 0.96,
-        confirmation_status: 'confirmed',
+        confidence: isContradictory ? 0.60 : 0.96,
+        confirmation_status: isContradictory ? 'disputed' : 'confirmed',
         updated_at: now,
       };
     }

@@ -51,7 +51,7 @@ export function mergeRequirementsWithLifecycle(
         removedMap.delete(fresh.field);
         activeMap.set(fresh.field, {
           ...fresh,
-          status: 'CONFIRMED',
+          status: fresh.status || 'CONFIRMED',
           source_message_id: sourceMessageId,
           created_at: now,
           updated_at: now,
@@ -72,7 +72,7 @@ export function mergeRequirementsWithLifecycle(
         activeMap.set(fresh.field, {
           ...fresh,
           id: `req_${fresh.field}_${Date.now()}`,
-          status: 'CONFIRMED',
+          status: fresh.status || 'CONFIRMED',
           source_message_id: sourceMessageId,
           created_at: now,
           updated_at: now,
