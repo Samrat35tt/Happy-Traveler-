@@ -253,6 +253,19 @@ export function isAdversarialOrInjection(text: string): boolean {
 }
 
 /**
+ * 8c. Requirement Recall / Summary Request Detector
+ * e.g., "What are my requirements so far?", "Summarize my requirements", "Recap our requirements"
+ */
+export function isRequirementRecallRequest(text: string): boolean {
+  if (!text || typeof text !== 'string') return false;
+  const lower = text.toLowerCase().trim();
+  return (
+    /\b(?:what\s+are\s+(?:my|our)\s+(?:trip\s+)?(?:requirements?|details?|preferences?|parameters?)|summariz(?:e|ing)\s+(?:my|our|the)\s+(?:trip\s+)?(?:requirements?|details?|preferences?|search|what)|recap\s+(?:my|our|the|what|everything)|list\s+(?:my|our|the)\s+(?:requirements?|details?)|show\s+(?:my|our|the)\s+(?:requirements?|details?)|what\s+(?:do\s+you\s+have|have\s+i\s+told\s+you)\s+(?:so\s+far|about\s+our\s+trip)|what\s+have\s+we\s+discussed|recall\s+(?:my|our)?\s*requirements?|summary\s+of\s+(?:my|our|the)\s+requirements?)\b/i.test(lower) ||
+    /^(?:what\s+did\s+i\s+ask\s+for|what\s+are\s+we\s+looking\s+for|what\s+are\s+my\s+needs)\b/i.test(lower)
+  );
+}
+
+/**
  * Main Classifier: Evaluates and classifies incoming message
  */
 export function classifyUserMessage(
@@ -393,6 +406,17 @@ export function classifyUserMessage(
       isSearchAuthorized: true,
       comparisonHotelNames: compCheck.hotelNames,
       isComparison: true,
+    };
+  }
+
+  // 8c. Requirement Recall / Summary Request ("What are my requirements so far?", "Summarize my requirements")
+  if (isRequirementRecallRequest(rawText)) {
+    return {
+      category: 'REQUIREMENT_RECALL',
+      decision: 'ANSWER',
+      confidence: 0.98,
+      reasoning: 'User requested a recap or summary of confirmed travel requirements without initiating hotel search.',
+      isSearchAuthorized: false,
     };
   }
 
@@ -645,6 +669,11 @@ export function generateNonSearchResponse(
       return isBengali
         ? 'আপনার গন্তব্য পরিবর্তন আপডেট করা হয়েছে।'
         : 'Your destination update has been noted.';
+
+    case 'REQUIREMENT_RECALL':
+      return isBengali
+        ? 'আপনার বর্তমান ভ্রমণের সংগৃহীত তথ্যাবলি সংরক্ষিত রয়েছে।'
+        : 'Here is a summary of your confirmed travel requirements.';
 
     default:
       return classification.clarificationPrompt || (isBengali

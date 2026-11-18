@@ -13,7 +13,7 @@ if (fs.existsSync(envPath)) {
 // Allow synthetic test records exclusively for this benchmark test suite
 process.env.HAPPYTRAVELER_ALLOW_SYNTHETIC_TEST_DATA = 'true';
 
-import { runHappyTravelerEngine, rankHotelsForFamily, fetchHotelsFromDatabase } from '../lib/engine/decision-engine';
+import { runHappyTravelerEngine, rankHotelsForFamily, fetchHotelsFromDatabase, syncUploadedHotels } from '../lib/engine/decision-engine';
 import {
   classifyKitchen,
   classifyLaundry,
@@ -48,6 +48,106 @@ async function runRegressionSuite() {
   // "Find hotels in San Diego, California, that can accommodate a family of 6 and offer a kitchen and laundry facilities."
   // ---------------------------------------------------------------------------
   console.log('\n--- Scenario 1: San Diego Benchmark Query (Family of 6, Kitchen, Laundry) ---');
+
+  // Seed benchmark hotels into registry for deterministic offline/CI evaluation
+  syncUploadedHotels([
+    {
+      id: 'HT-2011',
+      name: 'Suntrail San Diego Residence 01',
+      destination: 'San Diego, CA',
+      location: 'San Diego',
+      category: 'Hotel',
+      rating: 4.5,
+      review_count: 0,
+      starting_price: 220,
+      kids_club_age_range: '4-12',
+      infant_care_status: 'Available',
+      connecting_rooms_status: 'Available',
+      image_url: '',
+      room_setup: 'One-bedroom suite; synthetic capacity 5',
+      kitchen_type: 'No kitchen (synthetic test value)',
+      laundry_type: 'Shared guest laundry (synthetic test value)',
+      status: 'Active',
+      isSynthetic: true,
+    },
+    {
+      id: 'HT-2012',
+      name: 'Oceanview San Diego Inn 02',
+      destination: 'San Diego, CA',
+      location: 'San Diego',
+      category: 'Hotel',
+      rating: 4.2,
+      review_count: 0,
+      starting_price: 180,
+      kids_club_age_range: '4-12',
+      infant_care_status: 'Available',
+      connecting_rooms_status: 'Available',
+      image_url: '',
+      room_setup: 'Standard room; synthetic capacity 2',
+      kitchen_type: 'Unknown',
+      laundry_type: 'No laundry facilities',
+      status: 'Active',
+      isSynthetic: true,
+    },
+    {
+      id: 'HT-2013',
+      name: 'Bayside San Diego Suites 03',
+      destination: 'San Diego, CA',
+      location: 'San Diego',
+      category: 'Hotel',
+      rating: 4.3,
+      review_count: 0,
+      starting_price: 210,
+      kids_club_age_range: '4-12',
+      infant_care_status: 'Available',
+      connecting_rooms_status: 'Available',
+      image_url: '',
+      room_setup: 'Double suite; synthetic capacity 4',
+      kitchen_type: 'Mini-fridge only',
+      laundry_type: 'Unknown',
+      status: 'Active',
+      isSynthetic: true,
+    },
+    {
+      id: 'HT-2014',
+      name: 'Northstar San Diego Hotel 04',
+      destination: 'San Diego, CA',
+      location: 'San Diego',
+      category: 'Hotel',
+      rating: 4.7,
+      review_count: 0,
+      starting_price: 250,
+      kids_club_age_range: '4-12',
+      infant_care_status: 'Available',
+      connecting_rooms_status: 'Available',
+      image_url: '',
+      room_setup: 'Family suite; synthetic capacity 4; 1 king + sofa bed',
+      kitchen_type: 'Full kitchen in selected suites (synthetic test value)',
+      laundry_type: 'Laundry service; fees and hours not verified',
+      status: 'Active',
+      isSynthetic: true,
+    },
+    {
+      id: 'HT-2015',
+      name: 'Palm Haven San Diego Beach Resort 05',
+      destination: 'San Diego, CA',
+      location: 'Mission Beach',
+      category: 'Resort',
+      rating: 4.7,
+      review_count: 0,
+      starting_price: 250,
+      kids_club_age_range: '4-12',
+      infant_care_status: 'Available',
+      connecting_rooms_status: 'Available',
+      image_url: '',
+      room_setup: 'Two-bedroom family unit; synthetic capacity 6',
+      kitchen_type: 'Kitchenette with mini-fridge and microwave (synthetic test value)',
+      laundry_type: 'In-suite washer and dryer (synthetic test value)',
+      status: 'Active',
+      isSynthetic: true,
+    },
+  ]);
+
   const benchmarkPrompt = 'Find hotels in San Diego, California, that can accommodate a family of 6 and offer a kitchen and laundry facilities.';
   const benchmarkResult = await runHappyTravelerEngine(benchmarkPrompt);
 

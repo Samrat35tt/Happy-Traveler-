@@ -61,6 +61,7 @@ export interface HotelData {
     laundryStatus?: string;
     classifiedLaundry?: string;
     laundryNotes?: string;
+    overallEligibilityStatus?: string;
     overallQualified?: boolean;
     requirementsMet?: string[];
     requirementsNotMet?: string[];

@@ -80,17 +80,25 @@ export function mapCanonicalStateToParsedIntent(
     }
   }
 
+  const hasMandatoryBudget = Boolean(budgetReq && (budgetReq.priority === 'MUST_HAVE' || typeof budgetReq.value === 'number'));
+  const hasMandatoryCapacity = Boolean((adultsReq && adultsReq.priority === 'MUST_HAVE') || (childrenReq && childrenReq.priority === 'MUST_HAVE'));
+
   return {
     destination: destinationReq?.value || null,
     maxBudgetPerNight: typeof budgetReq?.value === 'number' ? budgetReq.value : null,
+    hasMandatoryBudget,
+    hasMandatoryCapacity,
+    minRoomCapacity: typeof adultsReq?.value === 'number' ? adultsReq.value + (typeof childrenReq?.value === 'number' ? childrenReq.value : 0) : undefined,
     minRating: null,
     adultsCount: typeof adultsReq?.value === 'number' ? adultsReq.value : 2,
     childrenCount: typeof childrenReq?.value === 'number' ? childrenReq.value : 0,
     kidsAges: Array.isArray(kidsAgesReq?.value) ? kidsAgesReq.value : [],
     requiresInfantCare: Boolean(infantCareReq?.value),
     requiresConnectingRooms: Boolean(connectingReq?.value),
+    requiresGuaranteedConnectingRooms: Boolean(connectingReq?.value && connectingReq.priority === 'MUST_HAVE'),
     requiresKitchen: Boolean(kitchenReq?.value),
-    requiresFullKitchen: Boolean(kitchenReq?.value),
+    requiresFullKitchen: Boolean(kitchenReq?.value === 'FULL_KITCHEN' || kitchenReq?.value === 'full_kitchen'),
+    requiresKitchenetteOrFull: Boolean(kitchenReq?.value),
     requiresLaundry: Boolean(laundryReq?.value),
     requiresPool: Boolean(poolReq?.value),
     preferredCategory: null,

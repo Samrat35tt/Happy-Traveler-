@@ -414,6 +414,70 @@ export function classifyContextChange(
     }
   }
 
+  // Children ages detection (e.g. "ages 5 and 8", "kids ages: 5, 8", "(ages 5 and 8)")
+  const ageMatch =
+    lower.match(/(?:ages?|aged)\s*(?:of|is|are)?\s*:?\s*([0-9\s,and&]+)/i) ||
+    lower.match(/\b([0-9]{1,2})\s*(?:and|,)\s*([0-9]{1,2})\s*(?:years?\s*old|yo)\b/i) ||
+    lower.match(/(?:children|kids?)\s*\(\s*(?:ages?|aged)?\s*([0-9\s,and&]+)\s*\)/i);
+
+  if (ageMatch) {
+    const rawAgeStr = ageMatch[1] || `${ageMatch[1]} and ${ageMatch[2]}`;
+    const numbers = (rawAgeStr.match(/\b([0-9]{1,2})\b/g) || [])
+      .map(n => parseInt(n, 10))
+      .filter(n => n >= 0 && n <= 17);
+
+    if (numbers.length > 0) {
+      const existingAges = getActiveRequirementForField(state, 'kids_ages');
+      const isSame = existingAges && Array.isArray(existingAges.value) &&
+        existingAges.value.length === numbers.length &&
+        existingAges.value.every((v: number, idx: number) => v === numbers[idx]);
+
+      if (isSame) {
+        signals.push({
+          changeType: 'EXISTING_INFORMATION',
+          field: 'kids_ages',
+          value: numbers,
+          priority: 'MUST_HAVE',
+          provenance: 'EXPLICIT',
+          confidence: 1.0,
+          reason: 'Kids ages match existing active state',
+          isCorrection: false,
+          isRemoval: false,
+          isConfirmation: true,
+          isReaddition: false,
+        });
+      } else if (existingAges) {
+        signals.push({
+          changeType: 'CORRECTION',
+          field: 'kids_ages',
+          value: numbers,
+          priority: 'MUST_HAVE',
+          provenance: 'EXPLICIT',
+          confidence: 1.0,
+          reason: `Kids ages updated to ${numbers.join(', ')}`,
+          isCorrection: true,
+          isRemoval: false,
+          isConfirmation: false,
+          isReaddition: false,
+        });
+      } else {
+        signals.push({
+          changeType: state.turn_count === 0 ? 'NEW_INFORMATION' : 'FOLLOW_UP_ANSWER',
+          field: 'kids_ages',
+          value: numbers,
+          priority: 'MUST_HAVE',
+          provenance: 'EXPLICIT',
+          confidence: 1.0,
+          reason: 'Customer provided children ages',
+          isCorrection: false,
+          isRemoval: false,
+          isConfirmation: false,
+          isReaddition: false,
+        });
+      }
+    }
+  }
+
   // ─── 4. AMENITY ADDITIONS & RE-ADDITIONS ──────────────────────────────────────
   // Pool addition/re-addition
   const poolMentioned = /\b(?:pool|swimming\s*pool|heated\s*pool)\b/i.test(lower);
@@ -487,7 +551,10 @@ export function classifyContextChange(
   }
 
   // Connecting rooms addition
-  const connectingMentioned = /\bconnecting\s*rooms?\b/i.test(lower);
+  const connectingMentioned =
+    /\b(?:(?:two|2)\s+(?:separate\s+)?)?connecting\s*rooms?\b/i.test(lower) ||
+    /\b(?:connected|adjoining)\s*rooms?\b/i.test(lower) ||
+    /\bseparate\s+connecting\s*rooms?\b/i.test(lower);
   const isConnectingRetracted = signals.some((s) => s.field === 'connecting_rooms' && s.isRemoval);
 
   if (connectingMentioned && !isConnectingRetracted) {
@@ -639,8 +706,10 @@ export function classifyContextChange(
   }
 
   // Budget addition / re-addition / correction
-  const budgetMatch = lower.match(/(?:budget|cap|limit|under|max|around|up\s+to|nightly)\s*(?:is|of|at|back\s+to)?\s*\$?([0-9]{2,5})\s*(?:per\s*night|\/night|dollars)?/i) ||
-                      lower.match(/\$([0-9]{2,5})\s*(?:per\s*night|\/night|budget)/i);
+  const budgetMatch =
+    lower.match(/(?:budget|cap|limit|under|max|around|up\s+to|nightly)\s*(?:is|of|at|back\s+to)?\s*\$?([0-9]{2,5})\s*(?:per\s*night|\/night|dollars)?/i) ||
+    lower.match(/\$([0-9]{2,5})\s*(?:per\s*night|\/night|budget|\/nt)/i) ||
+    lower.match(/\b([0-9]{2,5})\s*(?:\/night|per\s*night)\b/i);
   const isBudgetRetracted = signals.some((s) => s.field === 'budget' && s.isRemoval);
   if (budgetMatch && budgetMatch[1] && !isBudgetRetracted) {
     const budgetVal = parseInt(budgetMatch[1], 10);
