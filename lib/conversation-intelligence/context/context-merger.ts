@@ -133,7 +133,7 @@ export function mergeContextEntities(
         // If fresh only has children or only adults, merge sensibly
         const mergedAdults = fT.adults > 0 ? fT.adults : eT.adults;
         const mergedChildren = fT.children.length > 0 ? fT.children : eT.children;
-        const mergedCount = fT.children_count > 0 ? fT.children_count : eT.children_count;
+        const mergedCount = fT.children_count > 0 ? fT.children_count : (fT.children.length > 0 ? fT.children.length : eT.children_count);
 
         travelers = {
           value: {
@@ -166,28 +166,60 @@ export function mergeContextEntities(
   let budget = existing.budget;
   if (fresh.budget) {
     if (!existing.budget) {
-      budget = fresh.budget;
+      const duration = travel_dates?.value.duration_nights;
+      const calculatedPerNight = fresh.budget.value.scope === 'total_stay' && duration && duration > 0
+        ? Math.round(fresh.budget.value.amount / duration)
+        : fresh.budget.value.calculated_per_night;
+
+      budget = {
+        ...fresh.budget,
+        value: {
+          ...fresh.budget.value,
+          calculated_per_night: calculatedPerNight,
+        },
+      };
       changes.push('BUDGET_ADDED');
       historyEntries.push({
         event_id: genId(),
         field: 'budget',
         event: 'DETECTED',
-        new_value: fresh.budget.value,
+        new_value: budget.value,
         occurred_at: now,
         source_message_id: turnMessageId,
       });
     } else {
       const eB = existing.budget.value;
       const fB = fresh.budget.value;
-      if (eB.amount !== fB.amount || eB.scope !== fB.scope) {
-        budget = fresh.budget;
+      // Budget corrections must preserve the original scope unless explicitly overridden
+      const resolvedScope = eB.scope || fB.scope;
+      const resolvedDuration = travel_dates?.value.duration_nights;
+      const calculatedPerNight = resolvedScope === 'total_stay' && resolvedDuration && resolvedDuration > 0
+        ? Math.round(fB.amount / resolvedDuration)
+        : (fB.calculated_per_night || fB.amount);
+
+      const mergedBudgetValue: StructuredBudget = {
+        amount: fB.amount,
+        currency: fB.currency || eB.currency || 'USD',
+        scope: resolvedScope,
+        calculated_per_night: calculatedPerNight,
+      };
+
+      if (eB.amount !== fB.amount || eB.scope !== resolvedScope) {
+        budget = {
+          value: mergedBudgetValue,
+          source_message_id: turnMessageId,
+          source_type: 'explicit',
+          confidence: 0.98,
+          confirmation_status: 'confirmed',
+          updated_at: now,
+        };
         changes.push('BUDGET_UPDATED');
         historyEntries.push({
           event_id: genId(),
           field: 'budget',
           event: 'VALUE_CHANGED',
           previous_value: eB,
-          new_value: fB,
+          new_value: mergedBudgetValue,
           occurred_at: now,
           source_message_id: turnMessageId,
         });

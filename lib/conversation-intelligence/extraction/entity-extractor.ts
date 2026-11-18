@@ -60,21 +60,47 @@ export function extractTripEntities(
   const result: ExtractedTripEntities = {};
 
   // 1. Destination Extraction
-  for (const [key, canonicalName] of Object.entries(KNOWN_DESTINATIONS)) {
-    const isAscii = /^[a-z0-9\s'-]+$/i.test(key);
-    const matches = isAscii
-      ? new RegExp(`\\b${key}\\b`, 'i').test(lower)
-      : lower.includes(key.toLowerCase());
-    if (matches) {
-      result.destination = {
-        value: canonicalName,
-        source_message_id: sourceMessageId,
-        source_type: 'explicit',
-        confidence: 0.98,
-        confirmation_status: 'confirmed',
-        updated_at: now,
-      };
-      break;
+  // Check for destination correction patterns first (e.g., "from Orlando to Miami", "change destination to Miami", "Miami instead of Orlando")
+  let targetDestName: string | null = null;
+  const fromToMatch = lower.match(
+    /(?:(?:change|update|switch|move|set)\s+(?:the\s+|our\s+)?destination\s+(?:from\s+[a-z\s'-]+\s+)?to\s+([a-z\s'-]+))|(?:from\s+[a-z\s'-]+\s+to\s+([a-z\s'-]+))|(?:to\s+([a-z\s'-]+)\s+(?:instead\s+of|rather\s+than)\s+[a-z\s'-]+)/i
+  );
+  if (fromToMatch) {
+    const rawTarget = (fromToMatch[1] || fromToMatch[2] || fromToMatch[3] || '').trim().toLowerCase();
+    for (const [key, canonicalName] of Object.entries(KNOWN_DESTINATIONS)) {
+      if (rawTarget.includes(key.toLowerCase())) {
+        targetDestName = canonicalName;
+        break;
+      }
+    }
+  }
+
+  if (targetDestName) {
+    result.destination = {
+      value: targetDestName,
+      source_message_id: sourceMessageId,
+      source_type: 'explicit',
+      confidence: 0.98,
+      confirmation_status: 'confirmed',
+      updated_at: now,
+    };
+  } else {
+    for (const [key, canonicalName] of Object.entries(KNOWN_DESTINATIONS)) {
+      const isAscii = /^[a-z0-9\s'-]+$/i.test(key);
+      const matches = isAscii
+        ? new RegExp(`\\b${key}\\b`, 'i').test(lower)
+        : lower.includes(key.toLowerCase());
+      if (matches) {
+        result.destination = {
+          value: canonicalName,
+          source_message_id: sourceMessageId,
+          source_type: 'explicit',
+          confidence: 0.98,
+          confirmation_status: 'confirmed',
+          updated_at: now,
+        };
+        break;
+      }
     }
   }
 
@@ -145,7 +171,7 @@ export function extractTripEntities(
   }
 
   // 3. Travelers (Adults & Children)
-  let adults = 2; // sensible family default if unspecified
+  let adults = 0;
   let adultsFound = false;
   let children: ChildTravelerSpec[] = [];
   let childrenFound = false;
@@ -166,22 +192,31 @@ export function extractTripEntities(
     adultsFound = true;
   }
 
-  // Children count & ages
-  const childrenMatch = lower.match(/\b([0-9]+)\s*(?:kids?|children)\b|\b(?:two|three|four)\s*(?:kids?|children)\b/);
+  // Children count & ages detection
+  // Guard against "kids are 4 and 9" being treated as count = 4
+  const isAgesList = /(?:(?:the\s+)?(?:kids?|children)\s+(?:are|is)|ages?|aged?)\s*([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)/i.test(lower);
   let childCount = 0;
-  if (childrenMatch) {
-    childrenFound = true;
-    if (/\btwo\b/.test(childrenMatch[0])) childCount = 2;
-    else if (/\bthree\b/.test(childrenMatch[0])) childCount = 3;
-    else if (/\bfour\b/.test(childrenMatch[0])) childCount = 4;
-    else if (childrenMatch[1]) childCount = parseInt(childrenMatch[1], 10);
+
+  if (!isAgesList) {
+    const childrenMatch = lower.match(/\b([0-9]+)\s*(?:kids?|children)\b|\b(?:two|three|four)\s*(?:kids?|children)\b/);
+    if (childrenMatch) {
+      childrenFound = true;
+      if (/\btwo\b/.test(childrenMatch[0])) childCount = 2;
+      else if (/\bthree\b/.test(childrenMatch[0])) childCount = 3;
+      else if (/\bfour\b/.test(childrenMatch[0])) childCount = 4;
+      else if (childrenMatch[1]) childCount = parseInt(childrenMatch[1], 10);
+    }
   }
 
-  // Ages e.g. "ages 4 and 9", "age 5, 8", "4 and 9 years old"
-  const agesMatch = lower.match(/(?:ages?|aged?)\s*([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)/i);
-  if (agesMatch && agesMatch[1]) {
-    const rawAges = agesMatch[1].match(/[0-9]+/g);
-    if (rawAges) {
+  // Ages e.g. "ages 4 and 9", "age 5, 8", "4 and 9 years old", "the kids are 4 and 9", "they are 4 and 9"
+  const agesMatch =
+    lower.match(/(?:(?:the\s+)?(?:kids?|children|they)\s+(?:are|is)|ages?|aged?)\s*([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)/i) ||
+    lower.match(/\b([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)\s*(?:years?\s*old|yo)\b/i);
+
+  if (agesMatch) {
+    const matchedSegment = agesMatch[1] || agesMatch[0];
+    const rawAges = matchedSegment.match(/[0-9]+/g);
+    if (rawAges && rawAges.length > 0) {
       children = rawAges.map(a => {
         const parsed = parseInt(a, 10);
         return {
@@ -215,7 +250,7 @@ export function extractTripEntities(
   if (adultsFound || childrenFound) {
     result.travelers = {
       value: {
-        adults,
+        adults: adultsFound ? adults : (childrenFound ? 0 : 2),
         children_count: childCount,
         children,
       },
@@ -228,16 +263,30 @@ export function extractTripEntities(
   }
 
   // 4. Budget Extraction
-  // Matches "$1,500 total", "$250/night", "budget is $1500"
-  const budgetRegex = /\$([0-9,]+)(?:\s*(?:\/|per)\s*night|\s*(?:a\s*night|nightly))?|\b(?:budget\s*(?:is|of)?\s*\$?([0-9,]+))\b/i;
-  const budgetMatch = raw.match(budgetRegex);
-  if (budgetMatch) {
-    const rawVal = budgetMatch[1] || budgetMatch[2];
+  // Matches "$1,500 total", "$250/night", "budget is $1500", "from $1,500 to $1,800"
+  let rawVal: string | undefined;
+  const correctionMatch = lower.match(/(?:from\s+\$?([0-9,]+)\s+to\s+\$?([0-9,]+))|(?:to\s+\$?([0-9,]+)\s+from\s+\$?([0-9,]+))/i);
+  if (correctionMatch) {
+    rawVal = correctionMatch[2] || correctionMatch[3];
+  } else {
+    const updateMatch = lower.match(/(?:update|change|increase|decrease|raise|make)\s+(?:the\s+)?budget\s+to\s+\$?([0-9,]+)/i);
+    if (updateMatch) {
+      rawVal = updateMatch[1];
+    } else {
+      const budgetRegex = /\$([0-9,]+)(?:\s*(?:\/|per)\s*night|\s*(?:a\s*night|nightly))?|\b(?:budget\s*(?:is|of)?\s*\$?([0-9,]+))\b/i;
+      const budgetMatch = raw.match(budgetRegex);
+      if (budgetMatch) {
+        rawVal = budgetMatch[1] || budgetMatch[2];
+      }
+    }
+  }
+
+  if (rawVal) {
     const amount = parseInt(rawVal.replace(/,/g, ''), 10);
     
     // Determine scope
     const isPerNight = /\b(?:per\s*night|\/night|a\s*night|nightly)\b/i.test(lower);
-    const isTotal = /\b(?:total|entire\s*stay|total\s*budget|all\s*together)\b/i.test(lower);
+    const isTotal = /\b(?:total|entire\s*stay|total\s*budget|all\s*together|total\s+accommodation\s+budget)\b/i.test(lower);
     const scope: 'total_stay' | 'per_night' = isPerNight ? 'per_night' : isTotal ? 'total_stay' : (amount > 600 ? 'total_stay' : 'per_night');
 
     let calculatedPerNight: number | undefined;

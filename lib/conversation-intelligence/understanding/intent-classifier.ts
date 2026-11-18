@@ -66,7 +66,7 @@ export function classifyConversationIntent(
 
   // 4. Requirement Recall / Summary
   if (
-    /what\s+are\s+my\s+requirements|summarize\s+(?:our|my)\s+(?:trip\s+)?requirements|what\s+did\s+i\s+(?:ask|say)|review\s+requirements/i.test(lower)
+    /what\s+are\s+(?:our|my)\s+(?:confirmed\s+|current\s+)?(?:trip\s+)?requirements(?:\s+so\s+far)?|summarize\s+(?:our|my|the)\s+(?:trip\s+)?requirements|what\s+did\s+i\s+(?:ask|say)|review\s+requirements|what\s+(?:do\s+you\s+have|have\s+i\s+told\s+you)\s+(?:so\s+far|recorded)|recap\s+(?:our|my|the)\s+requirements/i.test(lower)
   ) {
     return {
       primary: 'CONTEXT_RECALL',

@@ -18,8 +18,8 @@ export function extractRequirementsFromMessage(
   const requirements: ExtractedRequirementItem[] = [];
 
   function determinePriority(clause: string): RequirementClassification {
-    if (/\b(?:must\s+have|absolutely|need|required|mandatory|essential|only|have\s+to|definitely|strictly)\b/i.test(clause)) {
-      return 'MUST_HAVE';
+    if (/\b(?:might\s*(?:be|need|want)|thinking\s+about|maybe|could\s+use|not\s+sure|undecided|still\s+deciding|tentative)\b/i.test(clause)) {
+      return 'UNDECIDED';
     }
     if (/\b(?:would\s+be\s+nice|preferred|prefer|if\s+possible|bonus|ideally|optional|like\s+to\s+have)\b/i.test(clause)) {
       return 'PREFERRED';
@@ -27,8 +27,8 @@ export function extractRequirementsFromMessage(
     if (/\b(?:does\s+it\s+have|is\s+there|do\s+they\s+offer)\b/i.test(clause)) {
       return 'INFORMATIONAL';
     }
-    if (/\b(?:might\s+be|thinking\s+about|maybe|could\s+use)\b/i.test(clause)) {
-      return 'UNDECIDED';
+    if (/\b(?:must\s+have|absolutely|need|required|mandatory|essential|only|have\s+to|definitely|strictly)\b/i.test(clause)) {
+      return 'MUST_HAVE';
     }
     // Default to MUST_HAVE if stated declaratively ("We need ...")
     return 'MUST_HAVE';
@@ -38,7 +38,8 @@ export function extractRequirementsFromMessage(
   if (/\b(?:full\s*kitchen|cooking\s*facilities|kitchenette|kitchen|stove|oven)\b|কিচেন|রান্নাঘর/i.test(lower)) {
     const isFull = /\bfull\s*kitchen\b/i.test(lower);
     const isKitchenette = /\bkitchenette\b/i.test(lower);
-    const priority = determinePriority(lower);
+    const kitchenClauseMatch = lower.match(/([^.,;!?]*(?:kitchen|cooking)[^.,;!?]*)/i);
+    const priority = determinePriority(kitchenClauseMatch ? kitchenClauseMatch[1] : lower);
 
     requirements.push({
       name: isFull ? 'full_kitchen' : isKitchenette ? 'kitchenette' : 'cooking_facilities',
@@ -57,7 +58,8 @@ export function extractRequirementsFromMessage(
   // 2. Free Parking
   if (/\b(?:free\s*parking|parking|garage|valet)\b/i.test(lower)) {
     const isFree = /\bfree\s*parking\b/i.test(lower);
-    const priority = determinePriority(lower);
+    const parkingClauseMatch = lower.match(/([^.,;!?]*(?:parking|garage|valet)[^.,;!?]*)/i);
+    const priority = determinePriority(parkingClauseMatch ? parkingClauseMatch[1] : lower);
 
     requirements.push({
       name: isFree ? 'free_parking' : 'parking',
@@ -74,14 +76,28 @@ export function extractRequirementsFromMessage(
   }
 
   // 3. Laundry Facilities
-  if (/\b(?:in[- ]suite\s*(?:washer|laundry)|washer\s*(?:and|&)\s*dryer|laundry|guest\s*laundry)\b/i.test(lower)) {
-    const isInSuite = /\bin[- ]suite|in[- ]room|inside\s+the\s+room\b/i.test(lower);
-    const priority = determinePriority(lower);
+  if (/\b(?:in[- ]suite\s*(?:washer|laundry|washer\s*(?:and|&)\s*dryer)|washer\s*(?:and|&)\s*dryer|laundry|guest\s*laundry|dry\s*cleaning|valet\s*laundry)\b/i.test(lower)) {
+    let laundryType: 'IN_SUITE_WASHER_DRYER' | 'SHARED_GUEST_LAUNDRY' | 'LAUNDRY_SERVICE' | 'UNKNOWN_LAUNDRY_TYPE' = 'UNKNOWN_LAUNDRY_TYPE';
+    let reqName = 'laundry_facility';
+
+    if (/\b(?:in[- ]suite|in[- ]room|inside\s+the\s+(?:room|suite|unit)|private\s*(?:washer|dryer|laundry))\b/i.test(lower)) {
+      laundryType = 'IN_SUITE_WASHER_DRYER';
+      reqName = 'in_suite_laundry';
+    } else if (/\b(?:shared\s*(?:guest\s*)?laundry|communal\s*laundry|guest\s*laundry(?:\s*facilities)?|coin[- ](?:op|operated)\s*laundry|on[- ]site\s*laundry(?:\s*room|\s*facilities)?)\b/i.test(lower)) {
+      laundryType = 'SHARED_GUEST_LAUNDRY';
+      reqName = 'shared_guest_laundry';
+    } else if (/\b(?:laundry\s*service|valet\s*laundry|dry\s*cleaning|wash\s*(?:and|&)\s*fold)\b/i.test(lower)) {
+      laundryType = 'LAUNDRY_SERVICE';
+      reqName = 'laundry_service';
+    }
+
+    const laundryClauseMatch = lower.match(/([^.,;!?]*(?:laundry|washer|dryer)[^.,;!?]*)/i);
+    const priority = determinePriority(laundryClauseMatch ? laundryClauseMatch[1] : lower);
 
     requirements.push({
-      name: isInSuite ? 'in_suite_laundry' : 'guest_laundry',
+      name: reqName,
       field: 'laundry',
-      value: isInSuite ? 'IN_SUITE_WASHER_DRYER' : 'GUEST_LAUNDRY',
+      value: laundryType,
       classification: priority,
       source_type: 'explicit',
       status: 'CONFIRMED',

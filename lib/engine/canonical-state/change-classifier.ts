@@ -150,6 +150,23 @@ export function classifyContextChange(
     });
   }
 
+  // Parking removal
+  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|without)\s+(?:the\s+|a\s+)?(?:free\s+)?parking\b/i.test(lower)) {
+    signals.push({
+      changeType: 'REMOVAL',
+      field: 'parking',
+      value: false,
+      priority: 'INFORMATIONAL',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: 'Customer explicitly retracted parking requirement',
+      isCorrection: false,
+      isRemoval: true,
+      isConfirmation: false,
+      isReaddition: false,
+    });
+  }
+
   // Connecting rooms removal
   if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|without)\s+(?:the\s+|a\s+)?connecting\s*rooms?\b/i.test(lower)) {
     signals.push({
@@ -373,63 +390,68 @@ export function classifyContextChange(
     }
   }
 
-  // Children count detection
-  const kidsMatch =
-    lower.match(/(?:kids?|children|child)\s*(?::|=|is|are)?\s*([0-9]|zero|none|one|two|three|four|five|six|seven|eight)/i) ||
-    lower.match(/\b([0-9]|zero|none|one|two|three|four|five|six|seven|eight)\s+(?:kids?|children|child)\b/i);
-  if (kidsMatch && kidsMatch[1]) {
-    const wordMap: Record<string, number> = { zero: 0, none: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
-    const num = wordMap[kidsMatch[1].toLowerCase()] ?? parseInt(kidsMatch[1], 10);
-    const existingKids = getActiveRequirementForField(state, 'children_count');
+  // Check if text has ages list like "kids are 4 and 9", "ages 4 and 9", "they are 4 and 9"
+  const isAgesList = /(?:(?:the\s+)?(?:kids?|children|they)\s+(?:are|is)|ages?|aged?)\s*([0-9]{1,2}(?:\s*(?:and|,)\s*[0-9]{1,2})+)/i.test(lower);
 
-    if (existingKids && existingKids.value === num) {
-      signals.push({
-        changeType: 'EXISTING_INFORMATION',
-        field: 'children_count',
-        value: num,
-        priority: 'MUST_HAVE',
-        provenance: 'EXPLICIT',
-        confidence: 1.0,
-        reason: 'Children count matches existing active state',
-        isCorrection: false,
-        isRemoval: false,
-        isConfirmation: true,
-        isReaddition: false,
-      });
-    } else if (existingKids && existingKids.value !== num) {
-      signals.push({
-        changeType: 'CORRECTION',
-        field: 'children_count',
-        value: num,
-        priority: 'MUST_HAVE',
-        provenance: 'EXPLICIT',
-        confidence: 1.0,
-        reason: `Children count corrected from ${existingKids.value} to ${num}`,
-        isCorrection: true,
-        isRemoval: false,
-        isConfirmation: false,
-        isReaddition: false,
-      });
-    } else {
-      signals.push({
-        changeType: state.turn_count === 0 ? 'NEW_INFORMATION' : 'FOLLOW_UP_ANSWER',
-        field: 'children_count',
-        value: num,
-        priority: 'MUST_HAVE',
-        provenance: 'EXPLICIT',
-        confidence: 1.0,
-        reason: 'Customer provided children count',
-        isCorrection: false,
-        isRemoval: false,
-        isConfirmation: false,
-        isReaddition: false,
-      });
+  // Children count detection
+  if (!isAgesList) {
+    const kidsMatch =
+      lower.match(/(?:kids?|children|child)\s*(?::|=|is|are)?\s*([0-9]|zero|none|one|two|three|four|five|six|seven|eight)/i) ||
+      lower.match(/\b([0-9]|zero|none|one|two|three|four|five|six|seven|eight)\s+(?:kids?|children|child)\b/i);
+    if (kidsMatch && kidsMatch[1]) {
+      const wordMap: Record<string, number> = { zero: 0, none: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
+      const num = wordMap[kidsMatch[1].toLowerCase()] ?? parseInt(kidsMatch[1], 10);
+      const existingKids = getActiveRequirementForField(state, 'children_count');
+
+      if (existingKids && existingKids.value === num) {
+        signals.push({
+          changeType: 'EXISTING_INFORMATION',
+          field: 'children_count',
+          value: num,
+          priority: 'MUST_HAVE',
+          provenance: 'EXPLICIT',
+          confidence: 1.0,
+          reason: 'Children count matches existing active state',
+          isCorrection: false,
+          isRemoval: false,
+          isConfirmation: true,
+          isReaddition: false,
+        });
+      } else if (existingKids && existingKids.value !== num) {
+        signals.push({
+          changeType: 'CORRECTION',
+          field: 'children_count',
+          value: num,
+          priority: 'MUST_HAVE',
+          provenance: 'EXPLICIT',
+          confidence: 1.0,
+          reason: `Children count corrected from ${existingKids.value} to ${num}`,
+          isCorrection: true,
+          isRemoval: false,
+          isConfirmation: false,
+          isReaddition: false,
+        });
+      } else {
+        signals.push({
+          changeType: state.turn_count === 0 ? 'NEW_INFORMATION' : 'FOLLOW_UP_ANSWER',
+          field: 'children_count',
+          value: num,
+          priority: 'MUST_HAVE',
+          provenance: 'EXPLICIT',
+          confidence: 1.0,
+          reason: 'Customer provided children count',
+          isCorrection: false,
+          isRemoval: false,
+          isConfirmation: false,
+          isReaddition: false,
+        });
+      }
     }
   }
 
-  // Children ages detection (e.g. "ages 5 and 8", "kids ages: 5, 8", "(ages 5 and 8)")
+  // Children ages detection (e.g. "ages 5 and 8", "kids ages: 5, 8", "(ages 5 and 8)", "the kids are 4 and 9")
   const ageMatch =
-    lower.match(/(?:ages?|aged)\s*(?:of|is|are)?\s*:?\s*([0-9\s,and&]+)/i) ||
+    lower.match(/(?:(?:the\s+)?(?:kids?|children|they)\s+(?:are|is)|ages?|aged?)\s*(?:of|is|are)?\s*:?\s*([0-9\s,and&]+)/i) ||
     lower.match(/\b([0-9]{1,2})\s*(?:and|,)\s*([0-9]{1,2})\s*(?:years?\s*old|yo)\b/i) ||
     lower.match(/(?:children|kids?)\s*\(\s*(?:ages?|aged)?\s*([0-9\s,and&]+)\s*\)/i);
 
@@ -440,6 +462,23 @@ export function classifyContextChange(
       .filter(n => n >= 0 && n <= 17);
 
     if (numbers.length > 0) {
+      // Keep children_count synchronized with identified children ages if not already explicitly set
+      const existingKidsCount = getActiveRequirementForField(state, 'children_count');
+      if (!existingKidsCount || existingKidsCount.value !== numbers.length) {
+        signals.push({
+          changeType: existingKidsCount ? 'CORRECTION' : (state.turn_count === 0 ? 'NEW_INFORMATION' : 'FOLLOW_UP_ANSWER'),
+          field: 'children_count',
+          value: numbers.length,
+          priority: 'MUST_HAVE',
+          provenance: 'EXPLICIT',
+          confidence: 1.0,
+          reason: `Inferred children count (${numbers.length}) from specified ages (${numbers.join(', ')})`,
+          isCorrection: Boolean(existingKidsCount),
+          isRemoval: false,
+          isConfirmation: false,
+          isReaddition: false,
+        });
+      }
       const existingAges = getActiveRequirementForField(state, 'kids_ages');
       const isSame = existingAges && Array.isArray(existingAges.value) &&
         existingAges.value.length === numbers.length &&
@@ -681,13 +720,15 @@ export function classifyContextChange(
   if (kitchenMentioned && !isKitchenRetracted) {
     const existingKitchen = getActiveRequirementForField(state, 'kitchen');
     const removedKitchen = getRemovedRequirementForField(state, 'kitchen');
+    const isKitchenTentative = /\b(?:might\s*(?:be|need|want)|thinking\s+about|maybe|could\s+use|not\s+sure|undecided|still\s+deciding)\b/i.test(lower);
+    const kitchenPriority = isKitchenTentative ? 'UNDECIDED' : 'MUST_HAVE';
 
     if (existingKitchen) {
       signals.push({
         changeType: 'EXISTING_INFORMATION',
         field: 'kitchen',
         value: true,
-        priority: 'MUST_HAVE',
+        priority: kitchenPriority,
         provenance: 'EXPLICIT',
         confidence: 1.0,
         reason: 'Kitchen already active',
@@ -701,7 +742,7 @@ export function classifyContextChange(
         changeType: 'ADDITION',
         field: 'kitchen',
         value: true,
-        priority: 'MUST_HAVE',
+        priority: kitchenPriority,
         provenance: 'EXPLICIT',
         confidence: 1.0,
         reason: removedKitchen ? 'Re-added kitchen requirement after prior retraction' : 'Customer requested kitchen',
@@ -714,20 +755,69 @@ export function classifyContextChange(
   }
 
   // Laundry addition/re-addition
-  const laundryMentioned = /\b(?:laundry|washer|dryer|washing\s*machine)\b/i.test(lower);
+  const laundryMentioned = /\b(?:laundry|washer|dryer|washing\s*machine|valet\s*laundry)\b/i.test(lower);
   const isLaundryRetracted = signals.some((s) => s.field === 'laundry' && s.isRemoval);
   if (laundryMentioned && !isLaundryRetracted) {
+    let laundryType: 'IN_SUITE_WASHER_DRYER' | 'SHARED_GUEST_LAUNDRY' | 'LAUNDRY_SERVICE' | 'UNKNOWN_LAUNDRY_TYPE' = 'UNKNOWN_LAUNDRY_TYPE';
+    if (/\b(?:in[- ]suite|in[- ]room|inside\s+the\s+(?:room|suite|unit)|private\s*(?:washer|dryer|laundry))\b/i.test(lower)) {
+      laundryType = 'IN_SUITE_WASHER_DRYER';
+    } else if (/\b(?:shared\s*(?:guest\s*)?laundry|communal\s*laundry|guest\s*laundry(?:\s*facilities)?|coin[- ](?:op|operated)\s*laundry|on[- ]site\s*laundry(?:\s*room|\s*facilities)?)\b/i.test(lower)) {
+      laundryType = 'SHARED_GUEST_LAUNDRY';
+    } else if (/\b(?:laundry\s*service|valet\s*laundry|dry\s*cleaning|wash\s*(?:and|&)\s*fold)\b/i.test(lower)) {
+      laundryType = 'LAUNDRY_SERVICE';
+    }
+
     const existingLaundry = getActiveRequirementForField(state, 'laundry');
     const removedLaundry = getRemovedRequirementForField(state, 'laundry');
     if (existingLaundry) {
+      const isDiffType = existingLaundry.value !== laundryType && laundryType !== 'UNKNOWN_LAUNDRY_TYPE';
       signals.push({
-        changeType: 'EXISTING_INFORMATION',
+        changeType: isDiffType ? 'CORRECTION' : 'EXISTING_INFORMATION',
         field: 'laundry',
-        value: true,
+        value: isDiffType ? laundryType : existingLaundry.value,
         priority: 'MUST_HAVE',
         provenance: 'EXPLICIT',
         confidence: 1.0,
-        reason: 'Laundry already active',
+        reason: isDiffType ? `Customer updated laundry requirement to ${laundryType}` : 'Laundry already active',
+        isCorrection: isDiffType,
+        isRemoval: false,
+        isConfirmation: !isDiffType,
+        isReaddition: false,
+      });
+    } else {
+      signals.push({
+        changeType: 'ADDITION',
+        field: 'laundry',
+        value: laundryType,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: removedLaundry ? 'Re-added laundry requirement after prior retraction' : `Customer requested ${laundryType}`,
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: Boolean(removedLaundry),
+      });
+    }
+  }
+
+  // Parking addition/re-addition
+  const parkingMentioned = /\b(?:free\s*parking|parking|garage|valet)\b/i.test(lower);
+  const isParkingRetracted = signals.some((s) => s.field === 'parking' && s.isRemoval);
+  if (parkingMentioned && !isParkingRetracted) {
+    const existingParking = getActiveRequirementForField(state, 'parking');
+    const removedParking = getRemovedRequirementForField(state, 'parking');
+    const isParkingTentative = /\b(?:might|maybe|could\s+use|not\s+sure)\b/i.test(lower);
+    const parkingPriority = isParkingTentative ? 'UNDECIDED' : 'MUST_HAVE';
+    if (existingParking) {
+      signals.push({
+        changeType: 'EXISTING_INFORMATION',
+        field: 'parking',
+        value: true,
+        priority: parkingPriority,
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Parking already active',
         isCorrection: false,
         isRemoval: false,
         isConfirmation: true,
@@ -736,16 +826,16 @@ export function classifyContextChange(
     } else {
       signals.push({
         changeType: 'ADDITION',
-        field: 'laundry',
+        field: 'parking',
         value: true,
-        priority: 'MUST_HAVE',
+        priority: parkingPriority,
         provenance: 'EXPLICIT',
         confidence: 1.0,
-        reason: removedLaundry ? 'Re-added laundry requirement after prior retraction' : 'Customer requested laundry facilities',
+        reason: removedParking ? 'Re-added parking requirement after prior retraction' : 'Customer requested parking',
         isCorrection: false,
         isRemoval: false,
         isConfirmation: false,
-        isReaddition: Boolean(removedLaundry),
+        isReaddition: Boolean(removedParking),
       });
     }
   }
@@ -788,13 +878,28 @@ export function classifyContextChange(
   }
 
   // Budget addition / re-addition / correction
-  const budgetMatch =
-    lower.match(/(?:budget|cap|limit|under|max|around|up\s+to|nightly)\s*(?:is|of|at|back\s+to)?\s*(?::|=)?\s*\$?([0-9]{2,5})\s*(?:per\s*night|\/night|dollars)?/i) ||
-    lower.match(/\$([0-9]{2,5})\s*(?:per\s*night|\/night|budget|\/nt)/i) ||
-    lower.match(/\b([0-9]{2,5})\s*(?:\/night|per\s*night)\b/i);
+  let budgetVal: number | null = null;
+  const budgetCorrectionMatch =
+    lower.match(/(?:from\s+\$?([0-9,]+)\s+to\s+\$?([0-9,]+))|(?:to\s+\$?([0-9,]+)\s+from\s+\$?([0-9,]+))/i);
+  if (budgetCorrectionMatch) {
+    const rawNum = budgetCorrectionMatch[2] || budgetCorrectionMatch[3];
+    budgetVal = parseInt(rawNum.replace(/,/g, ''), 10);
+  } else {
+    const updateBudgetMatch = lower.match(/(?:update|change|increase|decrease|raise|make)\s+(?:the\s+)?budget\s+to\s+\$?([0-9,]+)/i);
+    if (updateBudgetMatch) {
+      budgetVal = parseInt(updateBudgetMatch[1].replace(/,/g, ''), 10);
+    } else {
+      const budgetMatch =
+        lower.match(/(?:budget|cap|limit|under|max|around|up\s+to|nightly)\s*(?:is|of|at|back\s+to)?\s*(?::|=)?\s*\$?([0-9]{2,5})\s*(?:per\s*night|\/night|dollars)?/i) ||
+        lower.match(/\$([0-9]{2,5})\s*(?:per\s*night|\/night|budget|\/nt)/i) ||
+        lower.match(/\b([0-9]{2,5})\s*(?:\/night|per\s*night)\b/i);
+      if (budgetMatch && budgetMatch[1]) {
+        budgetVal = parseInt(budgetMatch[1].replace(/,/g, ''), 10);
+      }
+    }
+  }
   const isBudgetRetracted = signals.some((s) => s.field === 'budget' && s.isRemoval);
-  if (budgetMatch && budgetMatch[1] && !isBudgetRetracted) {
-    const budgetVal = parseInt(budgetMatch[1], 10);
+  if (budgetVal !== null && !isNaN(budgetVal) && !isBudgetRetracted) {
     const existingBudget = getActiveRequirementForField(state, 'budget');
     const removedBudget = getRemovedRequirementForField(state, 'budget');
     if (existingBudget && existingBudget.value === budgetVal) {
