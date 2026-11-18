@@ -35,6 +35,7 @@ export default function AdminLoginPage() {
       if (data.user?.email) {
         try {
           localStorage.setItem('admin_user_email', data.user.email);
+          localStorage.setItem('happytraveler_admin_active_tab', 'Dashboard');
         } catch (e) {}
       }
 

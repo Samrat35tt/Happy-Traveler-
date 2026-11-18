@@ -39,15 +39,60 @@ export type AdminMenuOption =
   | "Data Upload"
   | "System Settings";
 
+const VALID_ADMIN_MENUS: AdminMenuOption[] = [
+  "Dashboard",
+  "Hotels",
+  "Reports",
+  "Intelligence",
+  "Operations",
+  "Data Upload",
+  "System Settings",
+];
+
 export default function AdminPortalPage() {
-  // STRICTLY 5 NAVIGATION OPTIONS:
-  // 1. Dashboard, 2. Hotels, 3. Reports, 4. Data Upload, 5. System Settings
-  const [activeMenu, setActiveMenu] = useState<AdminMenuOption>("Data Upload");
+  const [activeMenu, setActiveMenu] = useState<AdminMenuOption>("Dashboard");
   const [adminEmail, setAdminEmail] = useState<string>("info@salesoxe.com");
   const [searchQuery, setSearchQuery] = useState("");
   const [isCsvModalOpen, setIsCsvModalOpen] = useState(false);
   const [isAddHotelModalOpen, setIsAddHotelModalOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Restore and synchronize active tab across page refreshes
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const tabParam = params.get("tab");
+      if (tabParam) {
+        const matched = VALID_ADMIN_MENUS.find(
+          (m) =>
+            m.toLowerCase().replace(/\s+/g, "-") === tabParam.toLowerCase() ||
+            m.toLowerCase() === tabParam.toLowerCase()
+        );
+        if (matched) {
+          setActiveMenu(matched);
+          localStorage.setItem("happytraveler_admin_active_tab", matched);
+          return;
+        }
+      }
+
+      const savedTab = localStorage.getItem("happytraveler_admin_active_tab") as AdminMenuOption | null;
+      if (savedTab && VALID_ADMIN_MENUS.includes(savedTab)) {
+        setActiveMenu(savedTab);
+      } else {
+        setActiveMenu("Dashboard");
+      }
+    } catch (e) {}
+  }, []);
+
+  const handleSelectMenu = (menu: AdminMenuOption) => {
+    setActiveMenu(menu);
+    try {
+      localStorage.setItem("happytraveler_admin_active_tab", menu);
+      const url = new URL(window.location.href);
+      url.searchParams.set("tab", menu.toLowerCase().replace(/\s+/g, "-"));
+      window.history.replaceState(null, "", url.toString());
+    } catch (e) {}
+  };
 
   useEffect(() => {
     try {
@@ -115,6 +160,7 @@ export default function AdminPortalPage() {
     try {
       await fetch('/api/admin/auth', { method: 'DELETE' });
       localStorage.removeItem('admin_user_email');
+      localStorage.removeItem('happytraveler_admin_active_tab');
       const supabase = createClient();
       await supabase.auth.signOut();
     } catch (e) {
@@ -150,7 +196,7 @@ export default function AdminPortalPage() {
           <nav className="mt-4 space-y-1.5">
             {/* 1. Dashboard */}
             <button
-              onClick={() => setActiveMenu("Dashboard")}
+              onClick={() => handleSelectMenu("Dashboard")}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
                 activeMenu === "Dashboard"
                   ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
@@ -163,7 +209,7 @@ export default function AdminPortalPage() {
 
             {/* 2. Hotels */}
             <button
-              onClick={() => setActiveMenu("Hotels")}
+              onClick={() => handleSelectMenu("Hotels")}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
                 activeMenu === "Hotels"
                   ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
@@ -176,7 +222,7 @@ export default function AdminPortalPage() {
 
             {/* 3. Reports & Analytics */}
             <button
-              onClick={() => setActiveMenu("Reports")}
+              onClick={() => handleSelectMenu("Reports")}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
                 activeMenu === "Reports"
                   ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
@@ -189,7 +235,7 @@ export default function AdminPortalPage() {
 
             {/* 4. Product Intelligence & Improvement (Phase 9) */}
             <button
-              onClick={() => setActiveMenu("Intelligence")}
+              onClick={() => handleSelectMenu("Intelligence")}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
                 activeMenu === "Intelligence"
                   ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
@@ -202,7 +248,7 @@ export default function AdminPortalPage() {
 
             {/* 5. Post-Launch Operations (Phase 11) */}
             <button
-              onClick={() => setActiveMenu("Operations")}
+              onClick={() => handleSelectMenu("Operations")}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
                 activeMenu === "Operations"
                   ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
@@ -215,7 +261,7 @@ export default function AdminPortalPage() {
 
             {/* 4. Data Upload (CSV) */}
             <button
-              onClick={() => setActiveMenu("Data Upload")}
+              onClick={() => handleSelectMenu("Data Upload")}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
                 activeMenu === "Data Upload"
                   ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
@@ -228,7 +274,7 @@ export default function AdminPortalPage() {
 
             {/* 5. System Settings */}
             <button
-              onClick={() => setActiveMenu("System Settings")}
+              onClick={() => handleSelectMenu("System Settings")}
               className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
                 activeMenu === "System Settings"
                   ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
@@ -327,11 +373,11 @@ export default function AdminPortalPage() {
         <div className="p-6 sm:p-8 space-y-6 max-w-[1600px] w-full">
           {activeMenu === "Dashboard" && (
             <AdminDashboardView
-              onNavigateToHotels={() => setActiveMenu("Hotels")}
-              onNavigateToUsers={() => setActiveMenu("System Settings")}
-              onNavigateToUpload={() => setActiveMenu("Data Upload")}
+              onNavigateToHotels={() => handleSelectMenu("Hotels")}
+              onNavigateToUsers={() => handleSelectMenu("System Settings")}
+              onNavigateToUpload={() => handleSelectMenu("Data Upload")}
               onAddNewHotel={() => setIsAddHotelModalOpen(true)}
-              onAddNewUser={() => setActiveMenu("System Settings")}
+              onAddNewUser={() => handleSelectMenu("System Settings")}
               onShowToast={showToast}
             />
           )}
