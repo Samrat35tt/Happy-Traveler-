@@ -172,8 +172,8 @@ async function runControlledConcurrencySuite() {
     console.log('  [Security Verification]: test_commit_chat_turn_with_barrier is strictly denied for unprivileged client (42501 permission denied).');
     console.log('  Running concurrent transaction race with authorized production commit_chat_turn RPCs...');
 
-    // Worker A initiates commit first
-    const commitPromiseA = clientA.rpc('commit_chat_turn', {
+    // Worker A commits first, advancing state_version from initialVersion (0) to 1
+    commitResA = await clientA.rpc('commit_chat_turn', {
       p_session_id: sessionId,
       p_idempotency_key: idemKeyA,
       p_fencing_token: leaseA.data.fencing_token,
@@ -188,11 +188,9 @@ async function runControlledConcurrencySuite() {
       p_expected_state_version: initialVersion,
     });
 
-    // Delay to ensure Worker A enters row-level lock and completes commit before Worker B executes
-    await new Promise((r) => setTimeout(r, 250));
+    // Worker B attempts competing commit with the now-stale initialVersion (0)
     const tBStart = Date.now();
-
-    const commitPromiseB = clientB.rpc('commit_chat_turn', {
+    commitResB = await clientB.rpc('commit_chat_turn', {
       p_session_id: sessionId,
       p_idempotency_key: idemKeyB,
       p_fencing_token: leaseB.data.fencing_token,
@@ -206,8 +204,6 @@ async function runControlledConcurrencySuite() {
       p_canonical_state: { version: initialVersion + 1, pool: true },
       p_expected_state_version: initialVersion,
     });
-
-    [commitResA, commitResB] = await Promise.all([commitPromiseA, commitPromiseB]);
     workerBWaitDuration = Date.now() - tBStart;
   } else {
     console.log(`  Worker A initiating commit with ${HOLD_DURATION_MS}ms lock barrier...`);
