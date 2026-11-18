@@ -113,7 +113,7 @@ async function run7StepVerification() {
   assert(t3.hotelsCount === 0, 'Turn 3 returns 0 hotel recommendations');
   assert(t3.reply.includes('Full kitchen') && t3.reply.includes('(Mandatory)'), 'Turn 3 marks Kitchen as Mandatory');
   assert(t3.reply.includes('Free parking') && t3.reply.includes('(Mandatory)'), 'Turn 3 marks Free Parking as Mandatory');
-  assert(t3.reply.includes('Guest laundry') && t3.reply.includes('(Mandatory)'), 'Turn 3 marks Laundry as Mandatory');
+  assert(t3.reply.includes('In-suite washer and dryer') && t3.reply.includes('(Mandatory)'), 'Turn 3 marks Laundry as Mandatory (In-suite washer and dryer)');
   assert(t3.reply.includes('Swimming pool (Preferred / Optional)'), 'Turn 3 marks Pool as Preferred / Optional');
 
   // ─── Step 4: Requirement Recall Ask ─────────────────────────────────────────

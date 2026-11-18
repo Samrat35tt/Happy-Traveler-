@@ -2,7 +2,8 @@ import assert from 'node:assert';
 import { POST } from '../app/api/chat/route';
 import { NextRequest } from 'next/server';
 import { extractRequirementsFromMessage } from '../lib/conversation-intelligence/extraction/requirement-extractor';
-import { processCanonicalConversationTurn, createEmptyCanonicalState } from '../lib/engine/canonical-state/canonical-state-engine';
+import { processCanonicalConversationTurn } from '../lib/engine/canonical-state/canonical-state-engine';
+import { createEmptyCanonicalState } from '../lib/engine/canonical-state/lifecycle-engine';
 
 async function sendChat(message: string, sessionId: string, canonicalState?: any) {
   const req = new NextRequest('http://localhost:3000/api/chat', {
@@ -107,6 +108,7 @@ async function runTests() {
   console.log('✓ PASS: Response accurately acknowledges recording requirements without claiming hotel verification');
 
   console.log('\n=== ALL 7 LAUNDRY SEMANTICS AND RESPONSE ACCURACY TESTS PASSED (100%) ===\n');
+  process.exit(0);
 }
 
 runTests().catch((err) => {
