@@ -899,9 +899,13 @@ export async function runHappyTravelerEngine(
     /^(?:find\s+hotels?|search\s+hotels?|recommend\s+hotels?|show\s+hotels?|find\s+matching\s+hotels|hotels?\b)/i.test(userMessage.trim()) ||
     /(?:হোটেল\s*(?:খুঁজুন|দেখান|সার্চ|লিস্ট)|কোথায়\s*থাকব)/.test(userMessage);
 
+  const isCorrection =
+    /\b(?:actually|instead|rather|update|change|increase|decrease|switch|make\s+it|from\s+\$?[0-9,]+\s+to|from\s+[a-z\s'-]+\s+to)\b/i.test(userMessage);
+
   const hasSpecificConstraintsOrContext =
-    /\b(?:kitchen|cooking|laundry|washer|dryer|parking|garage|valet|budget|destination|adults?|kids?|children|dates?|planning\s+a\s+family\s+vacation|planning\s+a\s+trip|might\s+need|would\s+be\s+nice|optional)\b/i.test(userMessage) ||
-    isRequirementRecallRequest(userMessage);
+    isCorrection ||
+    isRequirementRecallRequest(userMessage) ||
+    /\b(?:kitchen|cooking|laundry|washer|dryer|parking|garage|valet|total\s+(?:accommodation\s+)?budget|planning\s+a\s+(?:family\s+)?(?:vacation|trip)|might\s+need|would\s+be\s+nice|optional)\b/i.test(userMessage);
 
   const isPureContextUpdate = hasSpecificConstraintsOrContext && !hasSearchVerbs;
 
