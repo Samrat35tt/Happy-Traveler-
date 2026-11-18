@@ -36,7 +36,7 @@ import {
 } from './hotel-registry';
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { processCanonicalConversationTurn } from './canonical-state/canonical-state-engine';
-import { createEmptyCanonicalState } from './canonical-state/lifecycle-engine';
+import { createEmptyCanonicalState, getActiveRequirementForField } from './canonical-state/lifecycle-engine';
 import { applyGenericTombstoneSuppression } from './canonical-state/tombstone-enforcer';
 import type { CanonicalConversationState } from './canonical-state/types';
 
@@ -415,7 +415,10 @@ export async function runHappyTravelerEngine(
   // Phase 6: Requirement Understanding Pipeline
   const orchestration = await understandTravelRequirements({
     userMessage,
-    familyContext,
+    familyContext: {
+      ...familyContext,
+      canonicalState: activeCanonicalState,
+    },
     conversationHistory: history,
   });
 
@@ -437,22 +440,38 @@ export async function runHappyTravelerEngine(
     (preClassification.category === 'TRAVEL_INFORMATION' && !preClassification.isSearchAuthorized)
   ) {
     if (preClassification.category === 'REQUIREMENT_RECALL') {
-      const activeReqs = activeCanonicalState.active_requirements || {};
-      const dest = activeReqs.destination?.value || turnResult.parsedIntent?.destination || 'Not specified';
-      const adults = activeReqs.adults_count?.value ?? turnResult.parsedIntent?.adultsCount ?? 2;
-      const children = activeReqs.children_count?.value ?? turnResult.parsedIntent?.childrenCount ?? 0;
-      const kidsAges = activeReqs.kids_ages?.value || turnResult.parsedIntent?.kidsAges || [];
-      const budget = activeReqs.budget?.value ?? turnResult.parsedIntent?.maxBudgetPerNight;
-      const isBudgetMandatory = activeReqs.budget?.priority === 'MUST_HAVE' || Boolean(budget);
-      const connecting = activeReqs.connecting_rooms?.value ?? turnResult.parsedIntent?.requiresConnectingRooms;
-      const isConnectingGuaranteed = activeReqs.connecting_rooms?.priority === 'MUST_HAVE' || turnResult.parsedIntent?.requiresGuaranteedConnectingRooms;
-      const kitchen = activeReqs.kitchen?.value ?? turnResult.parsedIntent?.requiresKitchen;
-      const laundry = activeReqs.laundry?.value ?? turnResult.parsedIntent?.requiresLaundry;
-      const pool = activeReqs.pool?.value ?? turnResult.parsedIntent?.requiresPool;
+      const destReq = getActiveRequirementForField(activeCanonicalState, 'destination');
+      const adultsReq = getActiveRequirementForField(activeCanonicalState, 'adults_count');
+      const childrenReq = getActiveRequirementForField(activeCanonicalState, 'children_count');
+      const kidsAgesReq = getActiveRequirementForField(activeCanonicalState, 'kids_ages');
+      const budgetReq = getActiveRequirementForField(activeCanonicalState, 'budget');
+      const datesReq = getActiveRequirementForField(activeCanonicalState, 'dates');
+      const connectingReq = getActiveRequirementForField(activeCanonicalState, 'connecting_rooms');
+      const kitchenReq = getActiveRequirementForField(activeCanonicalState, 'kitchen');
+      const laundryReq = getActiveRequirementForField(activeCanonicalState, 'laundry');
+      const poolReq = getActiveRequirementForField(activeCanonicalState, 'pool');
+
+      const dest = destReq?.value || turnResult.parsedIntent?.destination || 'Not specified';
+      const adults = (typeof adultsReq?.value === 'number' ? adultsReq.value : null) ?? turnResult.parsedIntent?.adultsCount ?? 2;
+      const children = (typeof childrenReq?.value === 'number' ? childrenReq.value : null) ?? turnResult.parsedIntent?.childrenCount ?? 0;
+      const kidsAges = (Array.isArray(kidsAgesReq?.value) ? kidsAgesReq.value : null) || turnResult.parsedIntent?.kidsAges || [];
+      const budget = (typeof budgetReq?.value === 'number' ? budgetReq.value : null) ?? turnResult.parsedIntent?.maxBudgetPerNight;
+      const isBudgetMandatory = budgetReq ? budgetReq.priority === 'MUST_HAVE' : Boolean(budget);
+      const connecting = connectingReq ? Boolean(connectingReq.value) : turnResult.parsedIntent?.requiresConnectingRooms;
+      const isConnectingGuaranteed = connectingReq ? connectingReq.priority === 'MUST_HAVE' : turnResult.parsedIntent?.requiresGuaranteedConnectingRooms;
+      const kitchen = kitchenReq ? Boolean(kitchenReq.value) : turnResult.parsedIntent?.requiresKitchen;
+      const laundry = laundryReq ? Boolean(laundryReq.value) : turnResult.parsedIntent?.requiresLaundry;
+      const pool = poolReq ? Boolean(poolReq.value) : turnResult.parsedIntent?.requiresPool;
+      const datesVal = datesReq?.value ? (typeof datesReq.value === 'string' ? datesReq.value : (datesReq.value.formatted || `${datesReq.value.checkIn} to ${datesReq.value.checkOut}`)) : turnResult.parsedIntent?.dates;
 
       let summaryText = `Here is a summary of your confirmed trip requirements so far:\n\n` +
         `• Destination: ${dest}\n` +
         `• Party Size: ${adults} ${adults === 1 ? 'adult' : 'adults'}` +
+        (children > 0 ? `, ${children} ${children === 1 ? 'child' : 'children'}` : '') +
+        (kidsAges.length > 0 ? ` (ages: ${kidsAges.join(', ')})` : '') + `\n` +
+        (datesVal ? `• Travel Dates: ${datesVal}\n` : '') +
+        `• Nightly Budget: ${budget ? `$${budget}/night (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})` : 'No budget specified'}\n` +
+        `• Room Accommodation: ${connecting ? (isConnectingGuaranteed ? 'Two separate connecting rooms (Guaranteed connecting doors)' : 'Two separate connecting rooms') : 'Standard accommodations'}\n`;
         (children > 0 ? `, ${children} ${children === 1 ? 'child' : 'children'}` : '') +
         (kidsAges.length > 0 ? ` (ages: ${kidsAges.join(', ')})` : '') + `\n` +
         `• Nightly Budget: ${budget ? `$${budget}/night (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})` : 'No budget specified'}\n` +
@@ -629,24 +648,36 @@ export async function runHappyTravelerEngine(
 
   // Handle Requirement Recall / Summary if detected during re-classification
   if (classification.category === 'REQUIREMENT_RECALL') {
-    const activeReqs = activeCanonicalState.active_requirements || {};
-    const dest = activeReqs.destination?.value || parsedIntent?.destination || 'Not specified';
-    const adults = activeReqs.adults_count?.value ?? parsedIntent?.adultsCount ?? 2;
-    const children = activeReqs.children_count?.value ?? parsedIntent?.childrenCount ?? 0;
-    const kidsAges = activeReqs.kids_ages?.value || parsedIntent?.kidsAges || [];
-    const budget = activeReqs.budget?.value ?? parsedIntent?.maxBudgetPerNight;
-    const isBudgetMandatory = activeReqs.budget?.priority === 'MUST_HAVE' || Boolean(budget);
-    const connecting = activeReqs.connecting_rooms?.value ?? parsedIntent?.requiresConnectingRooms;
-    const isConnectingGuaranteed = activeReqs.connecting_rooms?.priority === 'MUST_HAVE' || parsedIntent?.requiresGuaranteedConnectingRooms;
-    const kitchen = activeReqs.kitchen?.value ?? parsedIntent?.requiresKitchen;
-    const laundry = activeReqs.laundry?.value ?? parsedIntent?.requiresLaundry;
-    const pool = activeReqs.pool?.value ?? parsedIntent?.requiresPool;
+    const destReq = getActiveRequirementForField(activeCanonicalState, 'destination');
+    const adultsReq = getActiveRequirementForField(activeCanonicalState, 'adults_count');
+    const childrenReq = getActiveRequirementForField(activeCanonicalState, 'children_count');
+    const kidsAgesReq = getActiveRequirementForField(activeCanonicalState, 'kids_ages');
+    const budgetReq = getActiveRequirementForField(activeCanonicalState, 'budget');
+    const datesReq = getActiveRequirementForField(activeCanonicalState, 'dates');
+    const connectingReq = getActiveRequirementForField(activeCanonicalState, 'connecting_rooms');
+    const kitchenReq = getActiveRequirementForField(activeCanonicalState, 'kitchen');
+    const laundryReq = getActiveRequirementForField(activeCanonicalState, 'laundry');
+    const poolReq = getActiveRequirementForField(activeCanonicalState, 'pool');
+
+    const dest = destReq?.value || parsedIntent?.destination || 'Not specified';
+    const adults = (typeof adultsReq?.value === 'number' ? adultsReq.value : null) ?? parsedIntent?.adultsCount ?? 2;
+    const children = (typeof childrenReq?.value === 'number' ? childrenReq.value : null) ?? parsedIntent?.childrenCount ?? 0;
+    const kidsAges = (Array.isArray(kidsAgesReq?.value) ? kidsAgesReq.value : null) || parsedIntent?.kidsAges || [];
+    const budget = (typeof budgetReq?.value === 'number' ? budgetReq.value : null) ?? parsedIntent?.maxBudgetPerNight;
+    const isBudgetMandatory = budgetReq ? budgetReq.priority === 'MUST_HAVE' : Boolean(budget);
+    const connecting = connectingReq ? Boolean(connectingReq.value) : parsedIntent?.requiresConnectingRooms;
+    const isConnectingGuaranteed = connectingReq ? connectingReq.priority === 'MUST_HAVE' : parsedIntent?.requiresGuaranteedConnectingRooms;
+    const kitchen = kitchenReq ? Boolean(kitchenReq.value) : parsedIntent?.requiresKitchen;
+    const laundry = laundryReq ? Boolean(laundryReq.value) : parsedIntent?.requiresLaundry;
+    const pool = poolReq ? Boolean(poolReq.value) : parsedIntent?.requiresPool;
+    const datesVal = datesReq?.value ? (typeof datesReq.value === 'string' ? datesReq.value : (datesReq.value.formatted || `${datesReq.value.checkIn} to ${datesReq.value.checkOut}`)) : parsedIntent?.dates;
 
     let summaryText = `Here is a summary of your confirmed trip requirements so far:\n\n` +
       `• Destination: ${dest}\n` +
       `• Party Size: ${adults} ${adults === 1 ? 'adult' : 'adults'}` +
       (children > 0 ? `, ${children} ${children === 1 ? 'child' : 'children'}` : '') +
       (kidsAges.length > 0 ? ` (ages: ${kidsAges.join(', ')})` : '') + `\n` +
+      (datesVal ? `• Travel Dates: ${datesVal}\n` : '') +
       `• Nightly Budget: ${budget ? `$${budget}/night (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})` : 'No budget specified'}\n` +
       `• Room Accommodation: ${connecting ? (isConnectingGuaranteed ? 'Two separate connecting rooms (Guaranteed connecting doors)' : 'Two separate connecting rooms') : 'Standard accommodations'}\n`;
 

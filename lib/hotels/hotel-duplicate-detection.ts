@@ -137,11 +137,15 @@ export function normalizeAddress(rawAddress: string, destination?: string): Norm
   for (const kc of knownCities) {
     if (text.includes(kc)) {
       city = kc;
+      text = text.replace(new RegExp(`\\b${kc}\\b`, 'g'), ' ');
       break;
     }
   }
 
-  const street = text.replace(/\s+/g, ' ').trim();
+  const cleanedStreet = text.replace(/\s+/g, ' ').trim();
+  // A genuine street address must contain digits or a recognized street abbreviation
+  const hasStreetIndicator = /\d/.test(cleanedStreet) || /\b(?:ave|st|dr|rd|blvd|way|ln|cir|hwy|pkwy|ct|ter|loop|pl)\b/i.test(cleanedStreet);
+  const street = hasStreetIndicator ? cleanedStreet : '';
   const canonical = [street, city, state, postalCode].filter(Boolean).join(' ');
 
   return {

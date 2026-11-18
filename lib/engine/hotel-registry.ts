@@ -22,6 +22,51 @@ export interface HotelRegistryEntry {
 export const synchronizedHotelRegistry = new Map<string, HotelRegistryEntry>();
 
 /**
+ * Loads authentic hotel records from durable JSON storage on disk when in-memory cache is cold.
+ */
+function loadHotelsFromDurableStore(): HotelRecord[] {
+  try {
+    if (typeof window !== 'undefined') return [];
+    const fs = require('fs');
+    const path = require('path');
+    const primaryPath = path.join(process.cwd(), 'data/hotels-registry.json');
+    const seedPath = path.join(process.cwd(), 'data/seed-hotels.json');
+    const targetPath = fs.existsSync(primaryPath) ? primaryPath : (fs.existsSync(seedPath) ? seedPath : null);
+    if (targetPath) {
+      const content = fs.readFileSync(targetPath, 'utf8');
+      const parsed = JSON.parse(content);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch (e) {
+    // Ignore in browser or non-node environments
+  }
+  return [];
+}
+
+/**
+ * Persists current synchronized hotel registry to durable disk storage.
+ */
+export function saveHotelRegistryToDisk(): void {
+  try {
+    if (typeof window !== 'undefined') return;
+    const fs = require('fs');
+    const path = require('path');
+    const dataDir = path.join(process.cwd(), 'data');
+    if (!fs.existsSync(dataDir)) {
+      fs.mkdirSync(dataDir, { recursive: true });
+    }
+    const hotels = Array.from(synchronizedHotelRegistry.values()).map(e => e.record);
+    if (hotels.length > 0) {
+      fs.writeFileSync(path.join(dataDir, 'hotels-registry.json'), JSON.stringify(hotels, null, 2), 'utf8');
+    }
+  } catch (e) {
+    // Graceful fallback
+  }
+}
+
+/**
  * Extracts a clean primary destination term without stripping non-ASCII / Unicode letters (Bengali, Spanish, etc.)
  * e.g., "San Diego, CA" -> "San Diego", "কক্সবাজার" -> "কক্সবাজার", "Cancún, Mexico" -> "Cancún"
  */
@@ -78,6 +123,7 @@ export function syncUploadedHotels(hotels: any[]): void {
       }
     }
   }
+  saveHotelRegistryToDisk();
 }
 
 export function syncAddedHotel(hotel: any): void {
@@ -85,6 +131,7 @@ export function syncAddedHotel(hotel: any): void {
   if (hotel.status && hotel.status !== 'Active') {
     if (hotel.id) {
       synchronizedHotelRegistry.delete(hotel.id);
+      saveHotelRegistryToDisk();
     }
     return;
   }
@@ -98,12 +145,14 @@ export function syncAddedHotel(hotel: any): void {
         cachedAt: Date.now(),
       });
     }
+    saveHotelRegistryToDisk();
   }
 }
 
 export function syncDeletedHotel(id: string): void {
   if (id) {
     synchronizedHotelRegistry.delete(id);
+    saveHotelRegistryToDisk();
   }
 }
 
@@ -158,6 +207,22 @@ export function pruneStaleRegistryEntries(maxAgeMs: number = REGISTRY_CACHE_TTL_
  * By default enforces freshness TTL so stale cached data cannot leak into verified inventory.
  */
 export function getActiveHotelsRegistry(options?: { allowStale?: boolean; maxAgeMs?: number }): HotelRecord[] {
+  // If in-memory cache is cold, hydrate from durable store
+  if (synchronizedHotelRegistry.size === 0) {
+    const diskHotels = loadHotelsFromDurableStore();
+    if (diskHotels.length > 0) {
+      const nowTs = Date.now();
+      for (const dh of diskHotels) {
+        if (dh && dh.id && dh.status === 'Active') {
+          synchronizedHotelRegistry.set(dh.id, {
+            record: normalizeHotelRecord(dh),
+            cachedAt: nowTs,
+          });
+        }
+      }
+    }
+  }
+
   const maxAge = options?.maxAgeMs ?? REGISTRY_CACHE_TTL_MS;
   const allowStale = options?.allowStale ?? false;
   const now = Date.now();

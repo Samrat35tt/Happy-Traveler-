@@ -659,6 +659,120 @@ async function runRemediationTests() {
 
 
   // ---------------------------------------------------------------------------
+  // 8. Multi-Turn Dynamic Filter & Requirement Upgrades
+  // ---------------------------------------------------------------------------
+  console.log('\n--- 8. Multi-Turn Dynamic Filter & Requirement Upgrades ---');
+
+  // Turn 1: Initial query with Orlando, 2 adults, 2 kids (ages 5 and 8), $250 budget, connecting rooms
+  let state = createEmptyCanonicalState('session-multiturn-test');
+  const turn1 = processCanonicalConversationTurn(state, {
+    userMessage: 'Trip to Orlando for 2 adults and 2 children ages 5 and 8, budget $250/night, two separate connecting rooms',
+  });
+  state = turn1.updatedState;
+
+  const t1Dest = getActiveRequirementForField(state, 'destination');
+  const t1Adults = getActiveRequirementForField(state, 'adults_count');
+  const t1Kids = getActiveRequirementForField(state, 'children_count');
+  const t1Ages = getActiveRequirementForField(state, 'kids_ages');
+  const t1Budget = getActiveRequirementForField(state, 'budget');
+  const t1Conn = getActiveRequirementForField(state, 'connecting_rooms');
+
+  testAssert('8.1 Turn 1 establishes destination Orlando, FL', t1Dest?.value === 'Orlando, FL');
+  testAssert('8.2 Turn 1 establishes 2 adults', t1Adults?.value === 2);
+  testAssert('8.3 Turn 1 establishes 2 children', t1Kids?.value === 2);
+  testAssert('8.4 Turn 1 establishes kids ages [5, 8]', Array.isArray(t1Ages?.value) && t1Ages?.value[0] === 5 && t1Ages?.value[1] === 8);
+  testAssert('8.5 Turn 1 establishes budget $250', t1Budget?.value === 250);
+  testAssert('8.6 Turn 1 establishes connecting rooms', Boolean(t1Conn?.value));
+
+  // Turn 2: Customer updates destination to Miami
+  const turn2 = processCanonicalConversationTurn(state, {
+    userMessage: 'Actually, update destination to Miami instead',
+  });
+  state = turn2.updatedState;
+
+  const t2Dest = getActiveRequirementForField(state, 'destination');
+  const t2Adults = getActiveRequirementForField(state, 'adults_count');
+  const t2Kids = getActiveRequirementForField(state, 'children_count');
+  const t2Ages = getActiveRequirementForField(state, 'kids_ages');
+  const t2Budget = getActiveRequirementForField(state, 'budget');
+  const t2Conn = getActiveRequirementForField(state, 'connecting_rooms');
+
+  testAssert('8.7 Turn 2 updates destination to Miami, FL', t2Dest?.value === 'Miami, FL');
+  testAssert('8.8 Turn 2 preserves 2 adults intact', t2Adults?.value === 2);
+  testAssert('8.9 Turn 2 preserves 2 children intact', t2Kids?.value === 2);
+  testAssert('8.10 Turn 2 preserves kids ages [5, 8] intact', Array.isArray(t2Ages?.value) && t2Ages?.value[0] === 5 && t2Ages?.value[1] === 8);
+  testAssert('8.11 Turn 2 preserves budget $250 intact', t2Budget?.value === 250);
+  testAssert('8.12 Turn 2 preserves connecting rooms intact', Boolean(t2Conn?.value));
+
+  // Turn 3: Customer updates guests / adult children number
+  const turn3 = processCanonicalConversationTurn(state, {
+    userMessage: 'Update travelers: we now have 2 adults and 3 kids ages 4, 7, and 10',
+  });
+  state = turn3.updatedState;
+
+  const t3Dest = getActiveRequirementForField(state, 'destination');
+  const t3Adults = getActiveRequirementForField(state, 'adults_count');
+  const t3Kids = getActiveRequirementForField(state, 'children_count');
+  const t3Ages = getActiveRequirementForField(state, 'kids_ages');
+  const t3Budget = getActiveRequirementForField(state, 'budget');
+  const t3Conn = getActiveRequirementForField(state, 'connecting_rooms');
+
+  testAssert('8.13 Turn 3 preserves destination Miami, FL', t3Dest?.value === 'Miami, FL');
+  testAssert('8.14 Turn 3 retains 2 adults', t3Adults?.value === 2);
+  testAssert('8.15 Turn 3 updates children count to 3', t3Kids?.value === 3);
+  testAssert('8.16 Turn 3 updates children ages to [4, 7, 10]', Array.isArray(t3Ages?.value) && t3Ages?.value.length === 3 && t3Ages?.value[2] === 10);
+  testAssert('8.17 Turn 3 preserves budget $250 intact', t3Budget?.value === 250);
+  testAssert('8.18 Turn 3 preserves connecting rooms intact', Boolean(t3Conn?.value));
+
+  // Turn 4: Customer updates travel dates
+  const turn4 = processCanonicalConversationTurn(state, {
+    userMessage: 'Our travel dates are July 10 to July 17',
+  });
+  state = turn4.updatedState;
+
+  const t4Dest = getActiveRequirementForField(state, 'destination');
+  const t4Dates = getActiveRequirementForField(state, 'dates');
+  const t4Kids = getActiveRequirementForField(state, 'children_count');
+  const t4Budget = getActiveRequirementForField(state, 'budget');
+
+  testAssert('8.19 Turn 4 records travel dates July 10 to July 17', Boolean(t4Dates?.value && String(t4Dates.value).toLowerCase().includes('july 10')));
+  testAssert('8.20 Turn 4 preserves destination Miami, FL', t4Dest?.value === 'Miami, FL');
+  testAssert('8.21 Turn 4 preserves 3 children intact', t4Kids?.value === 3);
+  testAssert('8.22 Turn 4 preserves budget $250 intact', t4Budget?.value === 250);
+
+  // Turn 5: Customer updates budget
+  const turn5 = processCanonicalConversationTurn(state, {
+    userMessage: 'Update budget: max $350 per night',
+  });
+  state = turn5.updatedState;
+
+  const t5Dest = getActiveRequirementForField(state, 'destination');
+  const t5Dates = getActiveRequirementForField(state, 'dates');
+  const t5Kids = getActiveRequirementForField(state, 'children_count');
+  const t5Budget = getActiveRequirementForField(state, 'budget');
+
+  testAssert('8.23 Turn 5 updates budget to $350', t5Budget?.value === 350);
+  testAssert('8.24 Turn 5 preserves destination Miami, FL', t5Dest?.value === 'Miami, FL');
+  testAssert('8.25 Turn 5 preserves travel dates intact', Boolean(t5Dates?.value && String(t5Dates.value).toLowerCase().includes('july 10')));
+  testAssert('8.26 Turn 5 preserves 3 children intact', t5Kids?.value === 3);
+
+  // Turn 6: Requirement Recall correctly reflects all composite updates
+  const turn6EngineResult = await runHappyTravelerEngine('What are my requirements?', {
+    conversationHistory: [],
+    canonicalState: state,
+    sessionId: 'session-multiturn-test',
+  });
+
+  testAssert('8.27 Recall returns REQUIREMENT_SUMMARY responseType', turn6EngineResult.responseType === 'REQUIREMENT_SUMMARY');
+  testAssert('8.28 Recall reply includes updated destination Miami, FL', turn6EngineResult.reply.includes('Miami, FL'));
+  testAssert('8.29 Recall reply includes updated party size (2 adults, 3 children)', turn6EngineResult.reply.includes('2 adults, 3 children') || (turn6EngineResult.reply.includes('2 adults') && turn6EngineResult.reply.includes('3 children')));
+  testAssert('8.30 Recall reply includes updated ages (4, 7, 10)', turn6EngineResult.reply.includes('4, 7, 10'));
+  testAssert('8.31 Recall reply includes updated travel dates', turn6EngineResult.reply.toLowerCase().includes('july 10'));
+  testAssert('8.32 Recall reply includes updated budget $350/night', turn6EngineResult.reply.includes('$350/night'));
+  testAssert('8.33 Recall returns 0 recommended hotels (no false hotel search)', turn6EngineResult.recommendedHotels.length === 0);
+
+
+  // ---------------------------------------------------------------------------
   // SUMMARY
   // ---------------------------------------------------------------------------
   console.log('\n================================================================');

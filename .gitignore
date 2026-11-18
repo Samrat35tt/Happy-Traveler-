@@ -40,3 +40,6 @@ skills-lock.json
 
 # supabase temp
 supabase/.temp/
+
+# local test data cache
+/data/

@@ -79,7 +79,10 @@ export async function POST(req: NextRequest) {
 
     // 4. Parse Request Payload
     const body = await req.json();
-    const { message, familyMembers, conversationHistory, destination, homeLocation, travelStyle } = body;
+    const { message, familyMembers, conversationHistory, destination, homeLocation, travelStyle, canonicalState } = body;
+    if (canonicalState && typeof canonicalState === 'object') {
+      currentCanonicalState = canonicalState;
+    }
 
     const trimmedMessage = typeof message === 'string' ? message.trim() : '';
     isBengali = /[\u0980-\u09FF]/.test(trimmedMessage);
@@ -274,7 +277,7 @@ export async function POST(req: NextRequest) {
           leaseToken = leaseData.lease_token;
           isLeaseAcquired = true;
           currentStateVersion = typeof leaseData.state_version === 'number' ? leaseData.state_version : 0;
-          currentCanonicalState = leaseData.canonical_state || null;
+          currentCanonicalState = leaseData.canonical_state || canonicalState || null;
         }
       }
 
