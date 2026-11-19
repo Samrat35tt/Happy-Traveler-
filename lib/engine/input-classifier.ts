@@ -492,7 +492,8 @@ export function classifyUserMessage(
     /\b(?:two|three|four|five)\s*adults?\b/i.test(lower) ||
     /\b[0-9]+\s*(?:kids?|children)\b/i.test(lower) ||
     /\b(?:two|three|four|five)\s*(?:kids?|children)\b/i.test(lower) ||
-    /\b(?:kids?|children)\s+(?:দুটো|দুটি|দুই|তিনটি?|চারটি?|পাঁচটি?|two|three|four|five|[0-9]+)\b/i.test(rawText) ||
+    /(?:kids?|children)\s+(?:দুটো|দুটি|দুই|তিনটি?|চারটি?|পাঁচটি?)(?=$|[\s,.;!?])/i.test(rawText) ||
+    /\b(?:kids?|children)\s+(?:two|three|four|five|[0-9]+)\b/i.test(rawText) ||
     /\b(?:a\s+baby|an?\s+infant|toddler)\b/i.test(lower) ||
     /\bfamily\s+of\s*[0-9]+\b/i.test(lower) ||
     /(?:প্রাপ্তবয়স্ক|বাচ্চা|শিশু|সন্তান|[০-৯0-9]+\s*জন)/.test(rawText);
