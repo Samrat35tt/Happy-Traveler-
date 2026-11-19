@@ -190,8 +190,11 @@ Extraction Rules:
     const reqLaundry = Boolean(parsed.requiresLaundry || parsed.requiresInSuiteLaundry);
     const requiresCrib = Boolean(parsed.requiresCrib);
     const requiresBabysitting = Boolean(parsed.requiresBabysitting);
+    const explicitlyRejectsInfantCare =
+      /\b(?:do\s+not\s+add|don't\s+add|dont\s+add|do\s+not\s+need|don't\s+need|dont\s+need|no\s+longer\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,45}\b(?:supervised\s+)?infant\s*care\b/i.test(userMessage) ||
+      /\b(?:supervised\s+)?infant\s*care\b.{0,30}\b(?:not\s+needed|not\s+required|unnecessary)\b/i.test(userMessage);
     const explicitInfantCareSignal = /\b(?:infant\s*care|supervised\s*infant\s*care|nursery|daycare|cr[eè]che)\b|শিশু\s*যত্ন/i.test(userMessage);
-    const requiresInfantCare = explicitInfantCareSignal && Boolean(parsed.requiresInfantCare);
+    const requiresInfantCare = !explicitlyRejectsInfantCare && explicitInfantCareSignal && Boolean(parsed.requiresInfantCare);
     const explicitCareOrBabysitting = /\b(?:infant\s*care\s*or\s*babysitting|babysitting\s*or\s*infant\s*care)\b/i.test(userMessage);
     const requiresInfantCareOrBabysitting = explicitCareOrBabysitting || (requiresInfantCare && Boolean(parsed.requiresBabysitting));
     const requiresElevator = Boolean(parsed.requiresElevator);
@@ -219,7 +222,14 @@ Extraction Rules:
     if (reqPool && !mandatoryRequirements.includes('pool')) mandatoryRequirements.push('pool');
     if (reqActivities && !mandatoryRequirements.includes('activities')) mandatoryRequirements.push('activities');
 
+    const explicitlyRejectsKidsClub =
+      /\b(?:do\s+not\s+add|don't\s+add|dont\s+add|do\s+not\s+need|don't\s+need|dont\s+need|no\s+longer\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,45}\b(?:kids?\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities))\b/i.test(userMessage);
     const keyAmenities = Array.isArray(parsed.keyAmenities) ? [...parsed.keyAmenities] : [];
+    if (explicitlyRejectsKidsClub) {
+      for (let i = keyAmenities.length - 1; i >= 0; i--) {
+        if (/kids?\s*club|children['’\s]*club/i.test(String(keyAmenities[i]))) keyAmenities.splice(i, 1);
+      }
+    }
     if (reqPool && !keyAmenities.includes('Pool')) keyAmenities.push('Pool');
 
     const hasMandatoryCapacity = Boolean(
@@ -254,7 +264,7 @@ Extraction Rules:
       requiresLaundry: reqLaundry,
       requiresInSuiteLaundry: Boolean(parsed.requiresInSuiteLaundry),
       hasTeens: Boolean(parsed.hasTeens) || finalKidsAges.some((a: number) => a >= 13 && a <= 17),
-      requiresKidsClub: Boolean(parsed.requiresKidsClub || /kids\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities)|কিডস\s*ক্লাব/i.test(userMessage)),
+      requiresKidsClub: !explicitlyRejectsKidsClub && Boolean(parsed.requiresKidsClub || /kids\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities)|কিডস\s*ক্লাব/i.test(userMessage)),
       requiresPool: reqPool,
       requiresActivities: reqActivities,
       requiresChildrenActivities: reqActivities,
@@ -408,7 +418,10 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   const requiresBabyFoodPrep = /baby\s*food\s*prep|baby\s*food|puree|baby\s*puree/i.test(lower);
   // An infant's age or mention of a baby does not imply a need for supervised infant care.
   // Crib / bassinet / Pack 'n Play remains a separate baby-gear requirement.
-  const requiresInfantCare = requiresSupervisedInfantCare || /infant\s*care|শিশু\s*যত্ন/i.test(lower);
+  const explicitlyRejectsInfantCare =
+    /\b(?:do\s+not\s+add|don't\s+add|dont\s+add|do\s+not\s+need|don't\s+need|dont\s+need|no\s+longer\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,45}\b(?:supervised\s+)?infant\s*care\b/i.test(lower) ||
+    /\b(?:supervised\s+)?infant\s*care\b.{0,30}\b(?:not\s+needed|not\s+required|unnecessary)\b/i.test(lower);
+  const requiresInfantCare = !explicitlyRejectsInfantCare && (requiresSupervisedInfantCare || /infant\s*care|শিশু\s*যত্ন/i.test(lower));
   const requiresInfantCareOrBabysitting = /infant\s*care\s*or\s*babysitt|babysitt\s*or\s*infant\s*care/i.test(lower) || (requiresInfantCare && requiresBabysitting);
 
   // 3b. Accessibility Requirements
@@ -513,15 +526,19 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   const requiresKitchenette = /kitchenette/i.test(lower);
   const requiresMiniFridgeOnly = /mini[- ]fridge(?:\s*only)?|small\s*fridge(?:\s*only)?/i.test(lower);
   const requiresMicrowaveOnly = /microwave(?:\s*only)?/i.test(lower);
-  const requiresKitchenetteOrFull = requiresKitchenette || requiresFullKitchen || /cook|stove|kitchen|রান্নাঘর/i.test(lower);
-  const requiresKitchen = requiresKitchenetteOrFull || requiresFullKitchenOnly;
+  const explicitlyRejectsKitchen =
+    /\b(?:no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,35}\b(?:full\s+|small\s+)?kitchen\b/i.test(lower);
+  const requiresKitchenetteOrFull = !explicitlyRejectsKitchen && (requiresKitchenette || requiresFullKitchen || /cook|stove|kitchen|রান্নাঘর/i.test(lower));
+  const requiresKitchen = !explicitlyRejectsKitchen && (requiresKitchenetteOrFull || requiresFullKitchenOnly);
 
   // 4d. Laundry Classification Requirements
   const requiresInSuiteWasherDryer = /in-suite\s*(?:laundry|washer|dryer)|in-room\s*(?:laundry|washer|dryer)|private\s*washer/i.test(lower);
   const requiresInSuiteLaundry = requiresInSuiteWasherDryer;
   const requiresSharedGuestLaundry = /shared\s*(?:guest\s*)?laundry|communal\s*laundry|laundromat|coin[- ]operated\s*laundry/i.test(lower);
   const requiresLaundryService = /laundry\s*service|valet\s*laundry|dry\s*cleaning|send-out\s*laundry/i.test(lower);
-  const requiresLaundry = requiresInSuiteLaundry || requiresSharedGuestLaundry || requiresLaundryService || /guest\s*laundry|laundry(?:\s*facilities)?|washer|dryer|washing\s*machine|লন্ড্রি/i.test(lower);
+  const explicitlyRejectsLaundry =
+    /\b(?:no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,35}\b(?:laundry|washer|dryer)\b/i.test(lower);
+  const requiresLaundry = !explicitlyRejectsLaundry && (requiresInSuiteLaundry || requiresSharedGuestLaundry || requiresLaundryService || /guest\s*laundry|laundry(?:\s*facilities)?|washer|dryer|washing\s*machine|লন্ড্রি/i.test(lower));
 
   // 4e. Teens & Theme Park Shuttles
   const hasTeens = detectedAges.some(a => a >= 13 && a <= 17) || /teen|teenager|older\s*kids|কিশোর/i.test(lower);
@@ -562,14 +579,17 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
 
   // 7. Desired Key Amenities
   const keyAmenities: string[] = [];
-  const requiresPool = Boolean(
+  const explicitlyRejectsPool =
+    /\b(?:no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,30}\b(?:swimming\s+)?pool\b/i.test(lower);
+  const requiresPool = !explicitlyRejectsPool && Boolean(
     lower.includes('pool') || lower.includes('সুইমিং pool') || lower.includes('সুইমিং पूल') || lower.includes('সুইমিং পুল') ||
     lower.includes('swimming') || lower.includes('splash')
   );
   if (requiresPool) keyAmenities.push('Pool');
   if (lower.includes('water park') || lower.includes('waterpark') || lower.includes('পানি পার্ক')) keyAmenities.push('Water Park');
   if (lower.includes('beach') || lower.includes('সৈকত')) keyAmenities.push('Beach');
-  if (lower.includes('breakfast') || lower.includes('নাস্তা')) keyAmenities.push('Breakfast');
+  if (!/\b(?:no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,30}\b(?:free\s+|complimentary\s+)?breakfast\b/i.test(lower) &&
+      (lower.includes('breakfast') || lower.includes('নাস্তা'))) keyAmenities.push('Breakfast');
   if (lower.includes('shuttle') || lower.includes('শাটল')) keyAmenities.push('Shuttle');
   if (lower.includes('kitchen') || lower.includes('রান্নাঘর')) keyAmenities.push('Kitchen');
   if (lower.includes('parking') || lower.includes('গ্যারেজ')) keyAmenities.push('Parking');
@@ -685,7 +705,8 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     if (isPref(/shared\s*(?:guest\s*)?laundry/i)) preferenceRequirements.push('shared_laundry');
     else mandatoryRequirements.push('shared_laundry');
   } else if (requiresLaundryService) {
-    mandatoryRequirements.push('laundry_service');
+    if (isPref(/laundry\s*service|valet\s*laundry|dry\s*cleaning/i)) preferenceRequirements.push('laundry_service');
+    else mandatoryRequirements.push('laundry_service');
   } else if (requiresLaundry) {
     if (isPref(/guest\s*laundry|laundry(?:\s*facilities)?|washer|dryer|লন্ড্রি/i)) preferenceRequirements.push('laundry');
     else mandatoryRequirements.push('laundry');
@@ -701,7 +722,9 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   if (requiresCarSeat) mandatoryRequirements.push('car_seat');
   if (requiresAllergyDining) mandatoryRequirements.push('allergy_dining');
 
-  const requiresKidsClub = /kids\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities)|কিডস\s*ক্লাব/i.test(lower);
+  const explicitlyRejectsKidsClub =
+    /\b(?:do\s+not\s+add|don't\s+add|dont\s+add|do\s+not\s+need|don't\s+need|dont\s+need|no\s+longer\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,45}\b(?:kids?\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities))\b/i.test(lower);
+  const requiresKidsClub = !explicitlyRejectsKidsClub && /kids\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities)|কিডস\s*ক্লাব/i.test(lower);
   if (requiresKidsClub) {
     if (isPref(/kids\s*club/i)) preferenceRequirements.push('kids_club');
     else mandatoryRequirements.push('kids_club');
@@ -758,7 +781,7 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     requiresSharedGuestLaundry,
     requiresLaundryService,
     hasTeens,
-    requiresKidsClub: /kids\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities)|কিডস\s*ক্লাব/i.test(lower),
+    requiresKidsClub,
     requiresPool,
     requiresActivities,
     requiresChildrenActivities,
