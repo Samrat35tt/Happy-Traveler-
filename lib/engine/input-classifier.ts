@@ -487,7 +487,7 @@ export function classifyUserMessage(
   // Travel planning and requirement updates are not permission to query inventory.
   // Only explicit hotel-finding language authorizes retrieval.
   const hasSearchKeywords =
-    /\b(?:find\s+(?:me\s+)?(?:matching\s+)?(?:hotels?|accommodations?|resorts?)|search\s+(?:for\s+)?(?:hotels?|accommodations?|resorts?)|recommend\s+(?:some\s+)?(?:hotels?|resorts?)|show\s+me\s+(?:hotels?|resorts?|places?\s+to\s+stay)|look\s+for\s+(?:hotels?|resorts?)|where\s+to\s+stay|places?\s+to\s+stay|hotels?\s+(?:in|for|with)\b|resorts?\s+(?:in|for|with)\b|book\s+(?:a\s+)?(?:hotel|resort))\b/i.test(lower) ||
+    /\b(?:(?:find|search(?:\s+for)?|recommend|suggest|show\s+me|look\s+for|book)\b.{0,60}\b(?:hotels?|accommodations?|resorts?|places?\s+to\s+stay)\b|where\s+to\s+stay|hotels?\s+(?:in|for|with)\b|resorts?\s+(?:in|for|with)\b)\b/i.test(lower) ||
     /(?:হোটেল\s*(?:খুঁজুন|দেখান|সার্চ|খুঁজে\s*দাও)|রিসোর্ট\s*(?:খুঁজুন|দেখান|সার্চ)|কোথায়\s*থাকব)/.test(rawText);
 
   // If user only stated family size/requirements without search verb:
