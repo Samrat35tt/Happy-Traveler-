@@ -110,6 +110,23 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
     );
   }
 
+  if (/\b(?:do\s+not\s+add|don't\s+add|dont\s+add|forget|remove|don't\s+need|do\s+not\s+need|no\s+longer\s+need|not\s+needed|not\s+required|drop|avoid|without)\b.{0,45}\b(?:kids?\s*club|children'?s\s*club)\b/i.test(lower)) {
+    updatedRequirementsResult = removeRequirementWithTombstone(
+      updatedRequirementsResult.activeRequirements,
+      updatedRequirementsResult.removedRequirements,
+      'kids_club',
+      sourceMessageId
+    );
+  }
+  if (/\b(?:do\s+not\s+add|don't\s+add|dont\s+add|forget|remove|don't\s+need|do\s+not\s+need|no\s+longer\s+need|not\s+needed|not\s+required|drop|avoid|without)\b.{0,45}\b(?:supervised\s+)?infant\s*care\b/i.test(lower)) {
+    updatedRequirementsResult = removeRequirementWithTombstone(
+      updatedRequirementsResult.activeRequirements,
+      updatedRequirementsResult.removedRequirements,
+      'infant_care',
+      sourceMessageId
+    );
+  }
+
   // 8. Readiness Evaluation
   const missingMandatory: string[] = [];
   const conflicts: string[] = [];
