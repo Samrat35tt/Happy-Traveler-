@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthenticatedUser } from '@/lib/auth/server-auth';
+import { getAuthenticatedUser, isUserSuspended } from '@/lib/auth/server-auth';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { getActiveHotelsRegistry } from '@/lib/engine/hotel-registry';
 import fs from 'fs';
@@ -100,6 +100,13 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    if (await isUserSuspended(user.id)) {
+      return NextResponse.json(
+        { success: false, error: 'This account is suspended. Please connect to support.', isSuspended: true },
+        { status: 403 }
+      );
+    }
+
     const registryHotels = getActiveHotelsRegistry();
     const diskItems = loadDiskSavedHotels(user.id);
 
@@ -168,6 +175,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (await isUserSuspended(user.id)) {
+      return NextResponse.json(
+        { success: false, error: 'This account is suspended. Please connect to support.', isSuspended: true },
+        { status: 403 }
+      );
+    }
+
     const body = await req.json();
     const { hotelId, notes, hotelData } = body;
 
@@ -231,6 +245,13 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized: User is not authenticated.' },
         { status: 401 }
+      );
+    }
+
+    if (await isUserSuspended(user.id)) {
+      return NextResponse.json(
+        { success: false, error: 'This account is suspended. Please connect to support.', isSuspended: true },
+        { status: 403 }
       );
     }
 

@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthenticatedUser } from '@/lib/auth/server-auth';
+import { getAuthenticatedUser, isUserSuspended } from '@/lib/auth/server-auth';
 import { createAdminClient } from '@/lib/supabase/admin';
 import fs from 'fs';
 import path from 'path';
@@ -66,6 +66,13 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    if (await isUserSuspended(user.id)) {
+      return NextResponse.json(
+        { success: false, error: 'This account is suspended. Please connect to support.', isSuspended: true },
+        { status: 403 }
+      );
+    }
+
     const diskMembers = loadDiskFamilyMembers(user.id);
 
     // Try Supabase first
@@ -122,6 +129,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized: User is not authenticated.' },
         { status: 401 }
+      );
+    }
+
+    if (await isUserSuspended(user.id)) {
+      return NextResponse.json(
+        { success: false, error: 'This account is suspended. Please connect to support.', isSuspended: true },
+        { status: 403 }
       );
     }
 
@@ -216,6 +230,13 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized: User is not authenticated.' },
         { status: 401 }
+      );
+    }
+
+    if (await isUserSuspended(user.id)) {
+      return NextResponse.json(
+        { success: false, error: 'This account is suspended. Please connect to support.', isSuspended: true },
+        { status: 403 }
       );
     }
 

@@ -59,6 +59,7 @@ import {
   Scale,
   SlidersHorizontal,
   Loader2,
+  ShieldAlert,
 } from "lucide-react";
 
 export interface ChatMessage {
@@ -325,6 +326,7 @@ export default function HappyTravelerApp() {
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [profileVersion, setProfileVersion] = useState(0);
+  const [isAccountSuspended, setIsAccountSuspended] = useState<boolean>(false);
 
   // Phase 8 & 9: Requirement Review, Comparison, Feedback & Intelligence States
   const [latestPhase6Output, setLatestPhase6Output] = useState<any | null>(
@@ -532,6 +534,12 @@ export default function HappyTravelerApp() {
           if (!isMounted) return;
 
           const pApi = (profileApiRes.status === "fulfilled" && profileApiRes.value?.success) ? profileApiRes.value.profile : null;
+          const isSuspended = Boolean(
+            (profileApiRes.status === "fulfilled" && (profileApiRes.value?.isSuspended || profileApiRes.value?.accountStatus === 'SUSPENDED')) ||
+            pApi?.isSuspended ||
+            pApi?.accountStatus === 'SUSPENDED'
+          );
+          setIsAccountSuspended(isSuspended);
           const profile = profileRes.status === "fulfilled" ? profileRes.value.data : null;
           const nextUser = {
             id: user.id,
@@ -604,6 +612,7 @@ export default function HappyTravelerApp() {
       if (event === "SIGNED_OUT" && isMounted) {
         purgeAllUserClientCaches();
         setCurrentUser(null);
+        setIsAccountSuspended(false);
         setSavedHotels([]);
         setTrips([]);
         setFamilyMembers([]);
@@ -675,6 +684,7 @@ export default function HappyTravelerApp() {
 
     // 2. Clear all in-memory React state to guarantee zero leakage
     setCurrentUser(null);
+    setIsAccountSuspended(false);
     setChatSessions([]);
     setMessages([]);
     setActiveSessionId(null);
@@ -743,6 +753,10 @@ export default function HappyTravelerApp() {
   };
 
   const handleToggleSaveHotel = async (hotel: any) => {
+    if (isAccountSuspended) {
+      showToast("This account is suspended. Please connect to support.");
+      return;
+    }
     const isAlreadySaved = savedHotels.some((h) => h.id === hotel.id);
     if (isAlreadySaved) {
       const updated = savedHotels.filter((h) => h.id !== hotel.id);
@@ -825,6 +839,10 @@ export default function HappyTravelerApp() {
 
   // Start fresh clean chat
   const handleNewChat = () => {
+    if (isAccountSuspended) {
+      showToast("This account is suspended. Please connect to support.");
+      return;
+    }
     setCurrentTab("chats");
     setActiveSessionId(null);
     activeSessionIdRef.current = null;
@@ -943,6 +961,10 @@ export default function HappyTravelerApp() {
 
   // Send message to LIVE AI engine via /api/chat
   const handleSendMessage = async (customText?: string) => {
+    if (isAccountSuspended) {
+      showToast("This account is suspended. Please connect to support.");
+      return;
+    }
     const text = (customText || inputValue).trim();
     if (!text || (isTyping && typingSessionId === activeSessionId)) return;
 
@@ -1032,6 +1054,9 @@ export default function HappyTravelerApp() {
         if (response.status === 429) {
           replyText = data.error || "Rate limit reached: Maximum 30 queries per 10 seconds. Please wait a moment.";
         } else if (response.status === 403) {
+          if (data.isSuspended) {
+            setIsAccountSuspended(true);
+          }
           replyText = data.error || "Security policy warning: Your request could not be processed.";
         } else {
           replyText = data.error || "Sorry, an unexpected error occurred while processing your request.";
@@ -1188,6 +1213,10 @@ export default function HappyTravelerApp() {
                 <button
                   key={item.id}
                   onClick={() => {
+                    if (isAccountSuspended && item.id !== "chats") {
+                      showToast("This account is suspended. Please connect to support.");
+                      return;
+                    }
                     setCurrentTab(item.id as any);
                     setIsSidebarOpen(false);
                   }}
@@ -1372,18 +1401,30 @@ export default function HappyTravelerApp() {
               {/* Account Dropdown Menu (Clean Production: Only Profile & Navigation - No Auth/Admin links) */}
               {isUserMenuOpen && (
                 <div className="absolute right-0 mt-2 w-56 bg-white rounded-2xl shadow-xl border border-[#d4deec] p-2 z-50 text-xs animate-in fade-in slide-in-from-top-1">
-                  <div className="px-3 py-2 border-b border-gray-100">
-                    <div className="font-bold text-gray-900">
-                      {currentUser?.fullName || "Traveler"}
+                  <div className="px-3 py-2 border-b border-gray-100 flex items-center justify-between">
+                    <div className="min-w-0 pr-1">
+                      <div className="font-bold text-gray-900 truncate">
+                        {currentUser?.fullName || "Traveler"}
+                      </div>
+                      <div className="text-[11px] text-gray-500 truncate">
+                        {currentUser?.email || "Not signed in"}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-gray-500 truncate">
-                      {currentUser?.email || "Not signed in"}
-                    </div>
+                    {isAccountSuspended && (
+                      <span className="shrink-0 ml-1 px-1.5 py-0.5 text-[10px] font-bold rounded-md bg-amber-100 text-amber-800 border border-amber-300">
+                        Suspended
+                      </span>
+                    )}
                   </div>
 
                   <div className="py-1 space-y-0.5">
                     <button
                       onClick={() => {
+                        if (isAccountSuspended) {
+                          showToast("This account is suspended. Please connect to support.");
+                          setIsUserMenuOpen(false);
+                          return;
+                        }
                         setCurrentTab("profile");
                         setIsUserMenuOpen(false);
                       }}
@@ -1395,6 +1436,11 @@ export default function HappyTravelerApp() {
 
                     <button
                       onClick={() => {
+                        if (isAccountSuspended) {
+                          showToast("This account is suspended. Please connect to support.");
+                          setIsUserMenuOpen(false);
+                          return;
+                        }
                         setCurrentTab("trips");
                         setIsUserMenuOpen(false);
                       }}
@@ -1406,6 +1452,11 @@ export default function HappyTravelerApp() {
 
                     <button
                       onClick={() => {
+                        if (isAccountSuspended) {
+                          showToast("This account is suspended. Please connect to support.");
+                          setIsUserMenuOpen(false);
+                          return;
+                        }
                         setCurrentTab("saved");
                         setIsUserMenuOpen(false);
                       }}
@@ -1444,7 +1495,33 @@ export default function HappyTravelerApp() {
 
         {/* Dynamic Content Views */}
         <div className="flex-1 overflow-y-auto px-4 sm:px-8 pb-4">
-          {currentTab === "chats" ? (
+          {isAccountSuspended ? (
+            <div className="min-h-[calc(100vh-210px)] flex flex-col items-center justify-center p-6 text-center">
+              <div className="w-16 h-16 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-600 mb-4 shadow-sm">
+                <ShieldAlert className="w-8 h-8 stroke-[2.2]" />
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">
+                Account Suspended
+              </h2>
+              <p className="mt-3 text-sm sm:text-base text-gray-600 max-w-md leading-relaxed">
+                This account is suspended. Please connect to support to resolve this issue and restore your access.
+              </p>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                <a
+                  href="mailto:support@happytraveler.com?subject=Account%20Suspension%20Inquiry"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#4B5F9B] hover:bg-[#3d4e80] text-white text-sm font-semibold shadow-sm transition-all"
+                >
+                  <span>Connect to Support</span>
+                </a>
+                <button
+                  onClick={handleSignOut}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl border border-gray-300 hover:bg-gray-100 text-gray-700 text-sm font-semibold transition-all cursor-pointer"
+                >
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            </div>
+          ) : currentTab === "chats" ? (
             messages.length === 0 ? (
               /* CLEAN NEW CHAT HERO - Welcoming screen for every new conversation */
               <div className="min-h-[calc(100vh-210px)] flex flex-col items-center justify-center -mt-4">
@@ -1725,43 +1802,52 @@ export default function HappyTravelerApp() {
         </div>
 
         {/* BOTTOM INPUT BAR */}
-        {currentTab === "chats" && (
-          <div className="p-4 sm:pb-6 sm:pt-2 w-full max-w-[880px] mx-auto px-4 shrink-0">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                handleSendMessage();
-              }}
-              className="relative flex items-center gap-3 bg-white rounded-full border border-[#d4deec] shadow-[0_2px_12px_rgba(75,95,155,0.06)] px-4 py-2 sm:py-2.5 focus-within:border-[#4B5F9B] focus-within:ring-2 focus-within:ring-[#4B5F9B]/10 transition-all"
-            >
-              <button
-                type="button"
-                aria-label="Attach file"
-                onClick={() => showToast("Attachment: Select family preferences or booking documents.")}
-                className="p-1 rounded-full hover:bg-[#F5F3EF] text-[#4B5F9B] transition-colors"
-              >
-                <PaperclipIcon />
-              </button>
-
-              <input
-                ref={inputRef}
-                type="text"
-                value={inputValue}
-                onChange={(e) => setInputValue(e.target.value)}
-                placeholder="Ask anything about family hotels, trips, or travel plans..."
-                className="w-full bg-transparent outline-none text-[14.5px] sm:text-[15px] text-[#4B5F9B] placeholder-[#4B5F9B]/55 tracking-normal"
-              />
-
-              <button
-                type="submit"
-                disabled={!inputValue.trim() || (isTyping && typingSessionId === activeSessionId)}
-                aria-label="Send message"
-                className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all bg-[#4B5F9B] hover:bg-[#3d4e80] disabled:opacity-40 active:scale-95 shadow-sm text-white"
-              >
-                <SendIcon />
-              </button>
-            </form>
+        {isAccountSuspended ? (
+          <div className="p-4 sm:pb-6 sm:pt-2 w-full max-w-[880px] mx-auto px-4 shrink-0 text-center">
+            <div className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3 text-xs sm:text-sm text-amber-800 font-medium">
+              This account is suspended. Messaging and account actions are restricted. Please connect to support.
+            </div>
           </div>
+        ) : (
+          currentTab === "chats" && (
+            <div className="p-4 sm:pb-6 sm:pt-2 w-full max-w-[880px] mx-auto px-4 shrink-0">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSendMessage();
+                }}
+                className="relative flex items-center gap-3 bg-white rounded-full border border-[#d4deec] shadow-[0_2px_12px_rgba(75,95,155,0.06)] px-4 py-2 sm:py-2.5 focus-within:border-[#4B5F9B] focus-within:ring-2 focus-within:ring-[#4B5F9B]/10 transition-all"
+              >
+                <button
+                  type="button"
+                  aria-label="Attach file"
+                  onClick={() => showToast("Attachment: Select family preferences or booking documents.")}
+                  className="p-1 rounded-full hover:bg-[#F5F3EF] text-[#4B5F9B] transition-colors"
+                >
+                  <PaperclipIcon />
+                </button>
+
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={inputValue}
+                  onChange={(e) => setInputValue(e.target.value)}
+                  placeholder="Ask anything about family hotels, trips, or travel plans..."
+                  className="w-full bg-transparent outline-none text-[14.5px] sm:text-[15px] text-[#4B5F9B] placeholder-[#4B5F9B]/55 tracking-normal"
+                >
+                </input>
+
+                <button
+                  type="submit"
+                  disabled={!inputValue.trim() || (isTyping && typingSessionId === activeSessionId)}
+                  aria-label="Send message"
+                  className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 transition-all bg-[#4B5F9B] hover:bg-[#3d4e80] disabled:opacity-40 active:scale-95 shadow-sm text-white"
+                >
+                  <SendIcon />
+                </button>
+              </form>
+            </div>
+          )
         )}
       </main>
 
