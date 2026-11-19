@@ -195,7 +195,9 @@ export function RequirementReviewPanel({
     parsedIntent?.requiresKidsClub ||
     parsedIntent?.keyAmenities?.includes('Kids Club')
   );
-  const effKidsClubPriority = canonKidsClub?.priority === 'MUST_HAVE' || travelIntent?.kidsFacilities?.kidsClub?.priority === 'MANDATORY' ? 'MANDATORY' : 'PREFERRED';
+  const effKidsClubPriority = canonKidsClub
+    ? (canonKidsClub.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED')
+    : (travelIntent?.kidsFacilities?.kidsClub?.priority === 'MANDATORY' ? 'MANDATORY' : 'PREFERRED');
 
   // Infant Care & Baby Gear
   const effInfantCare = wasRemoved('infant_care') ? false : Boolean(
@@ -213,7 +215,9 @@ export function RequirementReviewPanel({
     : travelIntent?.infantCare?.babysitting?.requested || parsedIntent?.requiresBabysitting
     ? "Babysitting Services"
     : "Supervised Infant Care";
-  const effInfantCarePriority = canonInfantCare?.priority === 'MUST_HAVE' || travelIntent?.infantCare?.infantCare?.priority === 'MANDATORY' ? 'MANDATORY' : 'PREFERRED';
+  const effInfantCarePriority = canonInfantCare
+    ? (canonInfantCare.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED')
+    : (travelIntent?.infantCare?.infantCare?.priority === 'MANDATORY' ? 'MANDATORY' : 'PREFERRED');
 
   // Room Setup & Family Suites
   const effRoomType = Boolean(
@@ -645,7 +649,7 @@ export function RequirementReviewPanel({
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    {effKitchen ? renderPriorityBadge(travelIntent?.kitchen?.priority || "MANDATORY") : null}
+                    {effKitchen ? renderPriorityBadge(canonKitchen ? (canonKitchen.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED') : (travelIntent?.kitchen?.priority || "MANDATORY")) : null}
                     {renderCertaintyBadge(travelIntent?.kitchen?.certainty || (effKitchen ? "CONFIRMED" : undefined))}
                     <button
                       type="button"
@@ -697,7 +701,7 @@ export function RequirementReviewPanel({
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    {effLaundry ? renderPriorityBadge(travelIntent?.laundry?.priority || "MANDATORY") : null}
+                    {effLaundry ? renderPriorityBadge(canonLaundry ? (canonLaundry.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED') : (travelIntent?.laundry?.priority || "MANDATORY")) : null}
                     {renderCertaintyBadge(travelIntent?.laundry?.certainty || (effLaundry ? "CONFIRMED" : undefined))}
                     <button
                       type="button"
