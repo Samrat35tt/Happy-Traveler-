@@ -232,7 +232,7 @@ async function runBrowserTest() {
       // profile is not a Supabase session, so seed a short-lived test cookie too.
       const now = Math.floor(Date.now() / 1000);
       const base64Url = (value) => btoa(unescape(encodeURIComponent(value)))
-        .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+        .split('+').join('-').split('/').join('_').replace(/=+$/g, '');
       const jwtPayload = base64Url(JSON.stringify({
         sub: ${JSON.stringify(TEST_USER.id)},
         aud: 'authenticated',
