@@ -48,21 +48,21 @@ async function runAllTests() {
     assert.strictEqual(intent.preferredCategory, 'Resort');
   });
 
-  test('Bengali query with Bengali numerals extracts destination, ages, budget, infant care', () => {
+  test('Bengali query with Bengali numerals extracts destination, ages and budget without inferring infant care', () => {
     const intent = fallbackRuleBasedParser('আমাদের দুইটা বাচ্চা আছে, একজনের বয়স ৪ বছর আরেকজনের ১ বছর। আমরা অরল্যান্ডো যেতে চাই, বাজেট রাতের জন্য ৪০০ ডলার। কিডস ক্লাব আর কানেক্টিং রুম দরকার।', []);
     assert.strictEqual(intent.destination, 'Orlando, FL');
     assert.ok(intent.kidsAges.includes(4));
     assert.ok(intent.kidsAges.includes(1));
     assert.strictEqual(intent.maxBudgetPerNight, 400);
     assert.strictEqual(intent.requiresConnectingRooms, true);
-    assert.strictEqual(intent.requiresInfantCare, true); // child age 1 triggers infant care
+    assert.strictEqual(intent.requiresInfantCare, false); // infant age alone is not a supervised-care request
   });
 
-  test('Month-old infant correctly mapped to infant care and age 1', () => {
+  test('Month-old infant correctly mapped to age 1 without inferring supervised care', () => {
     const intent = fallbackRuleBasedParser('We are visiting Miami with a 6 month old baby and 5 year old kid, budget $300', []);
     assert.strictEqual(intent.destination, 'Miami, FL');
     assert.ok(intent.kidsAges.includes(1) && intent.kidsAges.includes(5));
-    assert.strictEqual(intent.requiresInfantCare, true);
+    assert.strictEqual(intent.requiresInfantCare, false);
     assert.strictEqual(intent.maxBudgetPerNight, 300);
   });
 
