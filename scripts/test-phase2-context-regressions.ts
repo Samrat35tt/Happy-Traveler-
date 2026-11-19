@@ -4,6 +4,7 @@ import { extractRequirementsFromMessage } from '../lib/conversation-intelligence
 import { extractTripEntities } from '../lib/conversation-intelligence/extraction/entity-extractor';
 import { mergeContextEntities } from '../lib/conversation-intelligence/context/context-merger';
 import { fallbackRuleBasedParser } from '../lib/engine/openai';
+import { removeRequirementWithTombstone } from '../lib/conversation-intelligence/requirements/requirement-lifecycle';
 
 const history = [{ sender: 'user' as const, text: 'We are planning a family trip to Miami.' }];
 
@@ -147,6 +148,28 @@ test('younger-child correction updates the youngest child and preserves siblings
 test('removing a swimming pool does not create a new active pool requirement', () => {
   const items = extractRequirementsFromMessage('We no longer need a swimming pool.');
   assert.equal(items.some(item => item.field === 'pool'), false);
+});
+
+test('explicitly rejecting Kids Club does not create a positive requirement', () => {
+  const items = extractRequirementsFromMessage('Do not add Kids Club or Infant Care. We do not need them.');
+  assert.equal(items.some(item => item.field === 'kids_club'), false);
+});
+
+test('negative Kids Club and infant-care language is not parsed as a requirement', () => {
+  const intent = fallbackRuleBasedParser('Do not add Kids Club or Infant Care. We do not need them.', []);
+  assert.equal(intent.requiresKidsClub, false);
+  assert.equal(intent.requiresInfantCare, false);
+});
+
+test('explicitly removing Kids Club creates a requirement tombstone', () => {
+  const active = [{
+    name: 'kids_club', field: 'kids_club', value: true, classification: 'MUST_HAVE' as const,
+    source_type: 'explicit' as const, status: 'CONFIRMED' as const, confidence: 0.95,
+    source_message_id: 'old-message', created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z',
+  }];
+  const result = removeRequirementWithTombstone(active, [], 'kids_club', 'remove-message');
+  assert.equal(result.activeRequirements.length, 0);
+  assert.equal(result.removedRequirements[0]?.status, 'REMOVED');
 });
 
 console.log('Phase 2 context regression tests completed.');
