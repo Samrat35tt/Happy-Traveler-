@@ -923,9 +923,13 @@ export async function runHappyTravelerEngine(
     isRequirementRecallRequest(userMessage) ||
     /\b(?:kitchen|cooking|laundry|washer|dryer|parking|garage|valet|total\s+(?:accommodation\s+)?budget|planning\s+a\s+(?:family\s+)?(?:vacation|trip)|might\s+need|would\s+be\s+nice|optional)\b/i.test(userMessage);
 
-  const isPureContextUpdate = hasSpecificConstraintsOrContext && !hasSearchVerbs;
+  // Search authorization is affirmative, never inferred from the presence of a destination,
+  // occupancy, budget, or an amenity. A context update must not reach inventory retrieval.
+  // The classifier and this final execution gate must both agree that the user explicitly
+  // requested hotel discovery in this turn.
+  const isAuthorizedHotelSearch = classification.isSearchAuthorized && hasSearchVerbs;
 
-  if (isPureContextUpdate || !classification.isSearchAuthorized) {
+  if (!isAuthorizedHotelSearch) {
     const summaryText = generateRequirementSummaryText(
       activeCanonicalState,
       isBengali,
