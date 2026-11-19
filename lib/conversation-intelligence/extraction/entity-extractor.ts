@@ -55,7 +55,14 @@ export function extractTripEntities(
   sourceMessageId: string | null = null
 ): ExtractedTripEntities {
   const raw = (userMessage || '').trim();
-  const lower = raw.toLowerCase();
+  const lower = raw.toLowerCase()
+    .replace(/[০-৯]/g, digit => String("০১২৩৪৫৬৭৮৯".indexOf(digit)))
+    .replace(/দুটো|দুটি|দুই/g, 'two')
+    .replace(/তিনটি|তিন/g, 'three')
+    .replace(/চারটি|চার/g, 'four')
+    .replace(/পাঁচটি|পাঁচ/g, 'five')
+    .replace(/আর/g, 'and')
+    .replace(/বাচ্চা|শিশু|সন্তান/g, 'children');
   const now = new Date().toISOString();
   const result: ExtractedTripEntities = {};
 
@@ -209,7 +216,9 @@ export function extractTripEntities(
   }
 
   // Ages e.g. "ages 4 and 9", "age 5, 8", "4 and 9 years old", "the kids are 4 and 9", "they are 4 and 9"
+  const indexedChildAgeMatch = lower.match(/\b(?:first|older|eldest|oldest|second|younger|youngest)\s+child\s+(?:is|age(?:d)?\s*)\s*([0-9]+)\b/i);
   const agesMatch =
+    indexedChildAgeMatch ||
     lower.match(/(?:(?:the\s+)?(?:kids?|children|they)\s+(?:are|is)|ages?|aged?)\s*([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)/i) ||
     lower.match(/\b([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)\s*(?:years?\s*old|yo)\b/i);
 
