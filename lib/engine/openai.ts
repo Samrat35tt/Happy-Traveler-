@@ -413,14 +413,16 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   // CRITICAL RULE 3: Babysitting and supervised infant care must be separately represented!
   const requiresCrib = /crib|wooden\s*crib|full[- ]size\s*crib|bassinet/i.test(lower) || (/pack\s*['’n\s-]*play|pack-and-play/i.test(lower) && !lower.includes('only pack-and-play'));
   const requiresPackAndPlay = /pack\s*['’n\s-]*play|pack-and-play|pack\s*and\s*play|playpen|portable\s*playard/i.test(lower);
-  const requiresBabysitting = /babysitt|babysit|বেবিসিটিং/i.test(lower);
-  const requiresSupervisedInfantCare = /supervised\s*infant|infant\s*care\s*center|nursery|daycare|cr[eè]che/i.test(lower);
+  const removesInfantCare = /\b(?:no longer (?:need|want)|don't (?:need|want)|do not (?:need|want)|remove|drop|forget)\s+(?:(?:any|the)\s+)?(?:supervised\s+)?infant\s*care\b/i.test(lower);
+  const removesBabysitting = /\b(?:no longer (?:need|want)|don't (?:need|want)|do not (?:need|want)|remove|drop|forget)\s+(?:(?:any|the)\s+)?babysitting\b/i.test(lower);
+  const requiresBabysitting = !removesBabysitting && /babysitt|babysit|বেবিসিটিং/i.test(lower);
+  const requiresSupervisedInfantCare = !removesInfantCare && /supervised\s*infant|infant\s*care\s*center|nursery|daycare|cr[eè]che/i.test(lower);
   const requiresBottleWarming = /bottle\s*warm|warm(?:ing)?\s*bottles/i.test(lower);
   const requiresBabyFoodPrep = /baby\s*food\s*prep|baby\s*food|puree|baby\s*puree/i.test(lower);
   // An infant's age or mention of a baby does not imply a need for supervised infant care.
   // Crib / bassinet / Pack 'n Play remains a separate baby-gear requirement.
-  const requiresInfantCare = requiresSupervisedInfantCare || /infant\s*care|শিশু\s*যত্ন/i.test(lower);
-  const requiresInfantCareOrBabysitting = /infant\s*care\s*or\s*babysitt|babysitt\s*or\s*infant\s*care/i.test(lower) || (requiresInfantCare && requiresBabysitting);
+  const requiresInfantCare = !removesInfantCare && (requiresSupervisedInfantCare || /infant\s*care|শিশু\s*যত্ন/i.test(lower));
+  const requiresInfantCareOrBabysitting = !removesInfantCare && !removesBabysitting && (/infant\s*care\s*or\s*babysitt|babysitt\s*or\s*infant\s*care/i.test(lower) || (requiresInfantCare && requiresBabysitting));
 
   // 3b. Accessibility Requirements
   // CRITICAL RULE 4: Elevator access must not imply step-free public access!
