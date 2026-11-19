@@ -21,7 +21,7 @@ export function extractRequirementsFromMessage(
     if (/\b(?:might\s*(?:be|need|want)|thinking\s+about|maybe|could\s+use|not\s+sure|undecided|still\s+deciding|tentative)\b/i.test(clause)) {
       return 'UNDECIDED';
     }
-    if (/\b(?:would\s+be\s+nice|preferred|prefer|if\s+possible|bonus|ideally|optional|like\s+to\s+have)\b/i.test(clause)) {
+    if (/\b(?:would\s+be\s+nice|would\s+be\s+useful|useful|preferred|prefer|if\s+possible|bonus|ideally|optional|like\s+to\s+have)\b/i.test(clause)) {
       return 'PREFERRED';
     }
     if (/\b(?:does\s+it\s+have|is\s+there|do\s+they\s+offer)\b/i.test(clause)) {
@@ -35,7 +35,8 @@ export function extractRequirementsFromMessage(
   }
 
   // 1. Kitchen Facilities
-  if (/\b(?:full\s*kitchen|cooking\s*facilities|kitchenette|kitchen|stove|oven)\b|কিচেন|রান্নাঘর/i.test(lower)) {
+  const removesKitchen = /\b(?:no\s+longer\s+need|don'?t\s+need|do\s+not\s+need|remove|forget|drop)\s+(?:(?:a|an|the)\s+)?(?:full\s+|small\s+)?kitchen\b/i.test(lower);
+  if (!removesKitchen && (/\b(?:full\s*kitchen|cooking\s*facilities|kitchenette|kitchen|stove|oven)\b|কিচেন|রান্নাঘর/i.test(lower))) {
     const isFull = /\bfull\s*kitchen\b/i.test(lower);
     const isKitchenette = /\bkitchenette\b/i.test(lower);
     const kitchenClauseMatch = lower.match(/([^.,;!?]*(?:kitchen|cooking)[^.,;!?]*)/i);
@@ -56,7 +57,8 @@ export function extractRequirementsFromMessage(
   }
 
   // 2. Free Parking
-  if (/\b(?:free\s*parking|parking|garage|valet)\b/i.test(lower)) {
+  if (!/\b(?:no\s+longer\s+need|don'?t\s+need|do\s+not\s+need|remove|forget|drop)\s+(?:(?:a|an|the)\s+)?(?:free\s+)?parking\b/i.test(lower) &&
+      /\b(?:free\s*parking|parking|garage|valet)\b/i.test(lower)) {
     const isFree = /\bfree\s*parking\b/i.test(lower);
     const parkingClauseMatch = lower.match(/([^.,;!?]*(?:parking|garage|valet)[^.,;!?]*)/i);
     const priority = determinePriority(parkingClauseMatch ? parkingClauseMatch[1] : lower);
@@ -76,7 +78,8 @@ export function extractRequirementsFromMessage(
   }
 
   // 3. Laundry Facilities
-  if (/\b(?:in[- ]suite\s*(?:washer|laundry|washer\s*(?:and|&)\s*dryer)|washer\s*(?:and|&)\s*dryer|laundry|guest\s*laundry|dry\s*cleaning|valet\s*laundry)\b/i.test(lower)) {
+  if (!/\b(?:no\s+longer\s+need|don'?t\s+need|do\s+not\s+need|remove|forget|drop)\s+(?:(?:a|an|the)\s+)?(?:laundry|washer|dryer)\b/i.test(lower) &&
+      /\b(?:in[- ]suite\s*(?:washer|laundry|washer\s*(?:and|&)\s*dryer)|washer\s*(?:and|&)\s*dryer|laundry|guest\s*laundry|dry\s*cleaning|valet\s*laundry)\b/i.test(lower)) {
     let laundryType: 'IN_SUITE_WASHER_DRYER' | 'SHARED_GUEST_LAUNDRY' | 'LAUNDRY_SERVICE' | 'UNKNOWN_LAUNDRY_TYPE' = 'UNKNOWN_LAUNDRY_TYPE';
     let reqName = 'laundry_facility';
 
@@ -109,7 +112,8 @@ export function extractRequirementsFromMessage(
   }
 
   // 4. Swimming Pool
-  if (/\b(?:swimming\s*pool|pool|heated\s*pool|water\s*park)\b/i.test(lower)) {
+  const removesPool = /\b(?:no\s+longer\s+need|don'?t\s+need|do\s+not\s+need|remove|forget|drop)\s+(?:(?:a|an|the)\s+)?(?:swimming\s+)?pool\b/i.test(lower);
+  if (!removesPool && /\b(?:swimming\s*pool|pool|heated\s*pool|water\s*park)\b/i.test(lower)) {
     // If user says "pool would be nice, but it's optional", it is explicitly PREFERRED
     const isOptional = /\boptional|would\s+be\s+nice|bonus|if\s+possible\b/i.test(lower);
     const priority: RequirementClassification = isOptional ? 'PREFERRED' : determinePriority(lower);
@@ -195,6 +199,25 @@ export function extractRequirementsFromMessage(
       source_type: 'explicit',
       status: 'CONFIRMED',
       confidence: 0.94,
+      source_message_id: sourceMessageId,
+      created_at: now,
+      updated_at: now,
+    });
+  }
+
+  // 9. Complimentary breakfast
+  if (!/\b(?:no\s+longer\s+need|don'?t\s+need|do\s+not\s+need|remove|forget|drop)\s+(?:(?:a|an|the)\s+)?(?:complimentary\s+|free\s+)?breakfast\b/i.test(lower) &&
+      /\b(?:breakfast|complimentary\s+breakfast|free\s+breakfast)\b|নাস্তা/i.test(lower)) {
+    const breakfastClause = lower.match(/([^.,;!?]*(?:breakfast|নাস্তা)[^.,;!?]*)/i);
+    const priority = determinePriority(breakfastClause ? breakfastClause[1] : lower);
+    requirements.push({
+      name: 'breakfast',
+      field: 'breakfast',
+      value: 'BREAKFAST',
+      classification: priority,
+      source_type: 'explicit',
+      status: priority === 'UNDECIDED' ? 'NEEDS_CLARIFICATION' : 'CONFIRMED',
+      confidence: 0.95,
       source_message_id: sourceMessageId,
       created_at: now,
       updated_at: now,
