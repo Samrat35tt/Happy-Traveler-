@@ -519,7 +519,7 @@ export async function understandTravelRequirements(
     isClarificationNeeded: missingInfo.clarificationRequired,
     clarificationPrompt: missingInfo.clarificationPrompt,
     preferredCategory: travelIntent.accommodation.hotelCategory,
-    keyAmenities: ['Pool', 'Kids Club'],
+    keyAmenities: [],
     summaryOfIntent: userMessage.slice(0, 100),
     phase6: rawOutput,
   };

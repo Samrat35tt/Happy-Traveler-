@@ -132,6 +132,7 @@ export function RequirementReviewPanel({
 
   const effMaxBudget = (typeof canonBudget?.value === 'number' ? canonBudget.value : null)
     ?? travelIntent?.budget?.maxBudget
+    ?? ((travelIntent?.budget?.budgetType === "TOTAL_STAY" || travelIntent?.budget?.budgetType === "TOTAL_TRIP") ? travelIntent?.budget?.totalTripBudget : null)
     ?? canonicalState?.budget?.max_budget_per_night
     ?? parsedIntent?.maxBudgetPerNight;
 
@@ -179,7 +180,6 @@ export function RequirementReviewPanel({
     canonKidsClub?.value ||
     travelIntent?.kidsFacilities?.kidsClub?.requested ||
     parsedIntent?.requiresKidsClub ||
-    parsedIntent?.requiresActivities ||
     parsedIntent?.keyAmenities?.includes('Kids Club')
   );
   const effKidsClubPriority = canonKidsClub?.priority === 'MUST_HAVE' || travelIntent?.kidsFacilities?.kidsClub?.priority === 'MANDATORY' ? 'MANDATORY' : 'PREFERRED';
@@ -296,10 +296,9 @@ export function RequirementReviewPanel({
       ? `${travelIntent.dates.checkInDate} to ${travelIntent.dates.checkOutDate}`
       : (parsedIntent?.dates || (parsedIntent?.checkInDate && parsedIntent?.checkOutDate ? `${parsedIntent.checkInDate} to ${parsedIntent.checkOutDate}` : null)));
 
-  const isSearchAuthorized = Boolean(
-    searchAuth?.isSearchAuthorized ||
-    (effDestination && (effMaxBudget || effConnectingRequested || effAdults > 0))
-  );
+  // Search permission is owned by the backend. The review panel must never
+  // infer authorization from destination, budget, or default occupancy.
+  const isSearchAuthorized = Boolean(searchAuth?.isSearchAuthorized);
 
   const handleSendCorrection = (field: string, customVal?: string) => {
     const textToSend = (customVal !== undefined ? customVal : correctionInput).trim();
@@ -1291,7 +1290,7 @@ export function RequirementReviewPanel({
             <p className="text-xs text-gray-800">
               {effMaxBudget ? (
                 <span className="font-semibold">
-                  Max ${effMaxBudget} {travelIntent?.budget?.currency || "USD"} per night
+                  Max ${effMaxBudget} {travelIntent?.budget?.currency || "USD"} {(travelIntent?.budget?.budgetType === "TOTAL_STAY" || travelIntent?.budget?.budgetType === "TOTAL_TRIP") ? "for the total stay" : "per night"}
                   <span className="text-gray-500 font-normal"> (Static rate; excludes taxes & resort fees)</span>
                 </span>
               ) : (

@@ -261,7 +261,7 @@ export function isRequirementRecallRequest(text: string): boolean {
   const lower = text.toLowerCase().trim();
   return (
     /\b(?:what\s+are\s+(?:my|our)\s+(?:confirmed\s+|current\s+)?(?:trip\s+)?(?:requirements?|details?|preferences?|parameters?)(?:\s+so\s+far)?|summariz(?:e|ing)\s+(?:my|our|the)\s+(?:trip\s+)?(?:requirements?|details?|preferences?|search|what)|recap\s+(?:my|our|the|what|everything)|list\s+(?:my|our|the)\s+(?:requirements?|details?)|show\s+(?:my|our|the)\s+(?:requirements?|details?)|what\s+(?:do\s+you\s+have|have\s+i\s+told\s+you)\s+(?:so\s+far|about\s+our\s+trip)|what\s+have\s+we\s+discussed|recall\s+(?:my|our)?\s*requirements?|summary\s+of\s+(?:my|our|the)\s+requirements?|review\s+requirements)\b/i.test(lower) ||
-    /^(?:what\s+did\s+i\s+ask\s+for|what\s+are\s+we\s+looking\s+for|what\s+are\s+my\s+needs)\b/i.test(lower)
+    /^(?:what\s+did\s+i\s+ask\s+for|what\s+are\s+we\s+looking\s+for|what\s+are\s+my\s+needs|what\s+is\s+(?:my|our)\s+(?:current\s+)?budget|what(?:'s|\s+is)\s+(?:my|our)\s+budget)\b/i.test(lower)
   );
 }
 
@@ -361,6 +361,18 @@ export function classifyUserMessage(
     };
   }
 
+  // Requirement recall must be evaluated before the broad general-question detector.
+  // Otherwise questions such as "What is my current budget?" bypass conversation context.
+  if (isRequirementRecallRequest(rawText)) {
+    return {
+      category: 'REQUIREMENT_RECALL',
+      decision: 'ANSWER',
+      confidence: 0.98,
+      reasoning: 'User requested a recap of an existing travel requirement without initiating hotel search.',
+      isSearchAuthorized: false,
+    };
+  }
+
   // 7. General Questions / Jokes / Weather
   const generalCheck = isGeneralQuestion(rawText);
   if (generalCheck.isGeneral) {
@@ -428,7 +440,7 @@ export function classifyUserMessage(
       decision: 'CONTINUE',
       confidence: 0.95,
       reasoning: `User updated destination to "${destCorrection.newDestination}" while keeping other requirements.`,
-      isSearchAuthorized: true,
+      isSearchAuthorized: false,
       updatedDestination: destCorrection.newDestination,
     };
   }
@@ -484,9 +496,11 @@ export function classifyUserMessage(
     /\bfamily\s+of\s*[0-9]+\b/i.test(lower) ||
     /(?:প্রাপ্তবয়স্ক|বাচ্চা|শিশু|সন্তান|[০-৯0-9]+\s*জন)/.test(rawText);
 
+  // Travel planning and requirement updates are not permission to query inventory.
+  // Only explicit hotel-finding language authorizes retrieval.
   const hasSearchKeywords =
-    /\b(?:planning\s+(?:a\s+)?(?:[a-z0-9-]+\s+)*(?:trip|vacation|getaway)|trip|accommodations?|find|search|hotels?|resorts?|places?\s+to\s+stay|recommend|show\s+me|going\s+to|trip\s+to|travel\s+to|vacation|visit|head(?:ing)?\s+to|looking\s+for|options?\s+for|stays?\s+(?:in|at|for)|book(?:ing)?)\b/i.test(lower) ||
-    /(?:হোটেল|রিসোর্ট|যেতে\s*চাই|ভ্রমণ|ছুটি|খুঁজছি|থাকতে\s*চাই|বিকল্প|দেখাও|খুঁজে\s*দাও)/.test(rawText);
+    /\b(?:(?:find|search(?:\s+for)?|recommend|suggest|show\s+me|look\s+for|book)\b.{0,60}\b(?:hotels?|accommodations?|resorts?|places?\s+to\s+stay)\b|where\s+to\s+stay|hotels?\s+(?:in|for|with)\b|resorts?\s+(?:in|for|with)\b)\b/i.test(lower) ||
+    /(?:হোটেল\s*(?:খুঁজুন|দেখান|সার্চ|খুঁজে\s*দাও)|রিসোর্ট\s*(?:খুঁজুন|দেখান|সার্চ)|কোথায়\s*থাকব)/.test(rawText);
 
   // If user only stated family size/requirements without search verb:
   if (hasOccupancyMention && !hasSearchKeywords && (options.history && options.history.length > 0)) {
@@ -495,7 +509,7 @@ export function classifyUserMessage(
       decision: 'CONTINUE',
       confidence: 0.92,
       reasoning: 'User added or updated family occupancy within ongoing conversation.',
-      isSearchAuthorized: true,
+      isSearchAuthorized: false,
     };
   }
 
@@ -511,7 +525,7 @@ export function classifyUserMessage(
       decision: 'CONTINUE',
       confidence: 0.90,
       reasoning: 'User added a refinement constraint to the previous hotel search.',
-      isSearchAuthorized: true,
+      isSearchAuthorized: false,
     };
   }
 
@@ -523,20 +537,9 @@ export function classifyUserMessage(
     /(?:অরল্যান্ডো|কক্সবাজার|মায়ামি|স্যান\s*ডিয়েগো)/.test(rawText)
   );
 
-  const hasTravelCriteria =
-    hasOccupancyMention ||
-    /\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|night|nights|weekend|week|next\s+month|tomorrow)\b/i.test(lower) ||
-    /\$[0-9]+|\b(?:budget|dollars?|per\s+night|nightly)\b/i.test(lower) ||
-    /\b(?:connecting\s*rooms?|kitchen|pool|laundry|crib|breakfast|parking|kids\s*club|infant\s*care)\b/i.test(lower) ||
-    /(?:প্রাপ্তবয়স্ক|বাচ্চা|শিশু|বাজেট|কানেক্টিং|সুইমিং\s*পুল|রান্নাঘর)/.test(rawText);
-
-  if (
-    hasSearchKeywords ||
-    /\b(?:hotel|resort|villa|suite|stay)\b/i.test(lower) ||
-    /(?:হোটেল|রিসোর্ট|যেতে\s*চাই)/.test(rawText) ||
-    (destMentioned && hasTravelCriteria) ||
-    (Boolean(options.currentIntent?.destination) && (hasTravelCriteria || hasOccupancyMention))
-  ) {
+  // Destination and occupancy are trip context, not search authorization.
+  // Inventory retrieval requires an explicit hotel-search request.
+  if (hasSearchKeywords) {
     // If destination is completely unknown, we must CLARIFY rather than blindly search!
     if (!destMentioned) {
       return {

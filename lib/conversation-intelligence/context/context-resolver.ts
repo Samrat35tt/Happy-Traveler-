@@ -62,7 +62,7 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
 
   // 6. Context Merging (Module 04)
   const existingEntities = existingContext?.context || {};
-  const mergedEntities = mergeContextEntities(existingEntities, freshEntities, sourceMessageId);
+  const mergedEntities = mergeContextEntities(existingEntities, freshEntities, sourceMessageId, userMessage);
 
   // 7. Requirement Lifecycle & Tombstones (Module 06)
   const existingActive = existingContext?.requirements?.filter(r => r.status !== 'REMOVED') || [];
@@ -77,7 +77,7 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
   );
 
   const lower = userMessage.toLowerCase();
-  if (/\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop)\s+(?:the\s+)?kitchen\b/i.test(lower)) {
+  if (/\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|do\s+not\s+need|drop)\s+(?:(?:a|an|the)\s+)?(?:full\s+|small\s+)?kitchen\b/i.test(lower)) {
     updatedRequirementsResult = removeRequirementWithTombstone(
       updatedRequirementsResult.activeRequirements,
       updatedRequirementsResult.removedRequirements,
@@ -85,7 +85,7 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
       sourceMessageId
     );
   }
-  if (/\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop)\s+(?:the\s+)?pool\b/i.test(lower)) {
+  if (/\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|do\s+not\s+need|drop)\s+(?:(?:a|an|the)\s+)?(?:swimming\s+)?pool\b/i.test(lower)) {
     updatedRequirementsResult = removeRequirementWithTombstone(
       updatedRequirementsResult.activeRequirements,
       updatedRequirementsResult.removedRequirements,
@@ -93,11 +93,28 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
       sourceMessageId
     );
   }
-  if (/\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop)\s+(?:the\s+)?parking\b/i.test(lower)) {
+  if (/\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|do\s+not\s+need|drop)\s+(?:(?:a|an|the)\s+)?parking\b/i.test(lower)) {
     updatedRequirementsResult = removeRequirementWithTombstone(
       updatedRequirementsResult.activeRequirements,
       updatedRequirementsResult.removedRequirements,
       'parking',
+      sourceMessageId
+    );
+  }
+  if (/\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|do\s+not\s+need|drop)\s+(?:(?:a|an|the)\s+)?(?:complimentary\s+|free\s+)?breakfast\b/i.test(lower)) {
+    updatedRequirementsResult = removeRequirementWithTombstone(
+      updatedRequirementsResult.activeRequirements,
+      updatedRequirementsResult.removedRequirements,
+      'breakfast',
+      sourceMessageId
+    );
+  }
+
+  if (/\b(?:forget|remove|drop|don'?t\s+need|do\s+not\s+need|no\s+longer\s+need|don'?t\s+want|do\s+not\s+want|no\s+longer\s+want)\s+(?:(?:a|an|the)\s+)?(?:in[- ]suite\s+)?(?:laundry(?:\s+(?:service|facilities))?|washer(?:\s+and\s+dryer)?|dryer)\b/i.test(lower)) {
+    updatedRequirementsResult = removeRequirementWithTombstone(
+      updatedRequirementsResult.activeRequirements,
+      updatedRequirementsResult.removedRequirements,
+      'laundry',
       sourceMessageId
     );
   }

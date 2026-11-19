@@ -35,7 +35,8 @@ export function mergeContextEntities(
     trip_type?: EntityMetadata<string>;
   },
   fresh: ExtractedTripEntities,
-  turnMessageId: string | null = null
+  turnMessageId: string | null = null,
+  userMessage: string = ''
 ): MergedContextResult {
   const now = new Date().toISOString();
   const changes: ContextChangeType[] = [];
@@ -132,8 +133,17 @@ export function mergeContextEntities(
       if (isChanged) {
         // If fresh only has children or only adults, merge sensibly
         const mergedAdults = fT.adults > 0 ? fT.adults : eT.adults;
-        const mergedChildren = fT.children.length > 0 ? fT.children : eT.children;
-        const mergedCount = fT.children_count > 0 ? fT.children_count : (fT.children.length > 0 ? fT.children.length : eT.children_count);
+        const indexedAgeCorrection = userMessage.match(/\b(first|older|eldest|oldest|second|younger|youngest)\s+child\s+(?:is|age(?:d)?\s*)\s*([0-9]+)\b/i);
+        let mergedChildren = fT.children.length > 0 ? fT.children : eT.children;
+        let mergedCount = fT.children_count > 0 ? fT.children_count : (fT.children.length > 0 ? fT.children.length : eT.children_count);
+
+        // A correction to one identified child must not replace the whole children array.
+        if (indexedAgeCorrection && fT.children.length === 1 && eT.children.length > 1) {
+          const childIndex = /^(?:second|younger|youngest)$/i.test(indexedAgeCorrection[1]) ? 1 : 0;
+          mergedChildren = [...eT.children];
+          mergedChildren[childIndex] = fT.children[0];
+          mergedCount = eT.children_count;
+        }
 
         travelers = {
           value: {
