@@ -92,7 +92,6 @@ export async function GET(req: NextRequest) {
         preferredLanguage,
         accountStatus,
         isSuspended,
-        isGuest: false,
       },
     });
   } catch (err: any) {

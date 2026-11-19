@@ -74,7 +74,6 @@ async function startServer(): Promise<void> {
       PORT: String(TEST_PORT),
       NODE_ENV: 'production',
       ALLOW_LOCAL_RATE_LIMIT_IN_PROD: 'true',
-      GUEST_TOKEN_SECRET: 'happy-traveler-dev-guest-token-secret-minimum-32-chars-ok',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -156,10 +155,6 @@ async function runHttpE2eSuite() {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
       };
-      if (guestCookie) {
-        headers['Cookie'] = guestCookie;
-        headers['x-guest-token'] = guestCookie.replace('happytraveler_guest_token=', '');
-      }
 
       const res = await fetch(`${BASE_URL}/api/chat`, {
         method: 'POST',
@@ -418,11 +413,6 @@ async function runHttpE2eSuite() {
         const iKey = crypto.randomUUID();
 
         const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (cookie) {
-          headers['Cookie'] = cookie;
-          headers['x-guest-token'] = cookie.replace('happytraveler_guest_token=', '');
-        }
-
         const res = await fetch(`${BASE_URL}/api/chat`, {
           method: 'POST',
           headers,

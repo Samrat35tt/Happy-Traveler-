@@ -7,7 +7,6 @@ import { isIpBlacklisted, blacklistIp } from '@/lib/security/ip-jail';
 import { inspectSecurityThreat } from '@/lib/engine/security-guard';
 import { getAuthenticatedUser, isUserSuspended } from '@/lib/auth/server-auth';
 import { buildTravelerUnderstanding, buildPersonalizationContext } from '@/lib/intelligence';
-import { resolveServerTrustedGuest, attachGuestCookie } from '@/lib/auth/guest-token';
 import { generateCanonicalRequestHash } from '@/lib/engine/chat-canonical-hash';
 import {
   resolveConversationTurn,
@@ -25,7 +24,6 @@ export async function POST(req: NextRequest) {
   let isLeaseAcquired = false;
   let supabaseAdmin: ReturnType<typeof createAdminClient> | null = null;
   let userId: string | null = null;
-  let guestId: string | null = null;
   let currentStateVersion: number | null = null;
   let currentCanonicalState: any = null;
   let finalStateVersion: number | null = null;
@@ -145,30 +143,33 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 6. Identity Resolution: Authenticated User vs Server-Trusted Guest
+    // 6. Identity Resolution: Strict Authenticated User Only (Guest Flow Prohibited)
     const { user: authenticatedUser, supabase: userSupabase } = await getAuthenticatedUser(req);
-    let userId: string | null = null;
-    let guestId: string | null = null;
-    let guestTokenToAttach: string | null = null;
 
-    if (authenticatedUser?.id) {
-      userId = authenticatedUser.id;
-      if (await isUserSuspended(authenticatedUser.id)) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: isBengali
-              ? 'আপনার অ্যাকাউন্ট স্থগিত করা হয়েছে। অনুগ্রহ করে সাপোর্টে যোগাযোগ করুন।'
-              : 'This account is suspended. Please connect to support.',
-            isSuspended: true,
-          },
-          { status: 403 }
-        );
-      }
-    } else {
-      const verifiedGuest = resolveServerTrustedGuest(req);
-      guestId = verifiedGuest.guestId;
-      guestTokenToAttach = verifiedGuest.token;
+    if (!authenticatedUser?.id) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: isBengali
+            ? 'অননুমোদিত অ্যাক্সেস! চ্যাট ব্যবহার করতে অনুগ্রহ করে লগইন বা রেজিস্ট্রেশন করুন।'
+            : 'Unauthorized: Authentication required. Please log in or register to use HappyTraveler.',
+        },
+        { status: 401 }
+      );
+    }
+
+    userId = authenticatedUser.id;
+    if (await isUserSuspended(authenticatedUser.id)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: isBengali
+            ? 'আপনার অ্যাকাউন্ট স্থগিত করা হয়েছে। অনুগ্রহ করে সাপোর্টে যোগাযোগ করুন।'
+            : 'This account is suspended. Please connect to support.',
+          isSuspended: true,
+        },
+        { status: 403 }
+      );
     }
 
     // 7. Parse & Validate Session & Message UUIDs
@@ -246,7 +247,7 @@ export async function POST(req: NextRequest) {
       const { data: leaseData, error: leaseErr } = await supabaseAdmin.rpc('acquire_chat_turn_lease', {
         p_session_id: sessionId,
         p_user_id: userId,
-        p_guest_id: guestId,
+        p_guest_id: null,
         p_idempotency_key: idempotencyKey,
         p_request_hash: canonicalRequestHash,
         p_lease_duration_ms: 30000,
@@ -283,7 +284,6 @@ export async function POST(req: NextRequest) {
               windowSeconds: 10,
             },
           });
-          if (guestTokenToAttach) attachGuestCookie(replayResponse, guestTokenToAttach);
           return replayResponse;
         }
 
@@ -363,7 +363,7 @@ export async function POST(req: NextRequest) {
         p_fencing_token: fencingToken,
         p_lease_token: leaseToken,
         p_user_id: userId,
-        p_guest_id: guestId,
+        p_guest_id: null,
         p_user_message: {
           id: userMessageId,
           content: trimmedMessage,
@@ -472,10 +472,6 @@ export async function POST(req: NextRequest) {
         windowSeconds: 10,
       },
     });
-
-    if (guestTokenToAttach) {
-      attachGuestCookie(response, guestTokenToAttach);
-    }
 
     return response;
   } catch (error: any) {

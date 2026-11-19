@@ -38,17 +38,54 @@ export async function middleware(request: NextRequest) {
   });
 
   // Refresh auth session
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  let user = null;
+  try {
+    const {
+      data: { user: authUser },
+    } = await supabase.auth.getUser();
+    user = authUser ?? null;
+  } catch {
+    user = null;
+  }
 
-  // Admin route route-level guard
   const pathname = request.nextUrl.pathname;
+
+  // 1. Admin route route-level guard
   if (pathname.startsWith('/admin') && !pathname.startsWith('/admin/login') && !pathname.startsWith('/admin/accept-invite')) {
     const adminSession = request.cookies.get('admin_session')?.value;
     if (!adminSession) {
       const redirectUrl = request.nextUrl.clone();
       redirectUrl.pathname = '/admin/login';
+      return NextResponse.redirect(redirectUrl);
+    }
+  }
+
+  // 2. Strict User Authentication Guard - No Guest Access Allowed Anywhere
+  const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
+  const hasBearer = authHeader.toLowerCase().startsWith('bearer ');
+
+  const isPublicPath =
+    pathname === '/login' ||
+    pathname === '/register' ||
+    pathname === '/forgot-password' ||
+    pathname.startsWith('/admin') ||
+    pathname.startsWith('/api/admin') ||
+    pathname.startsWith('/api/health');
+
+  if (!isPublicPath) {
+    if (pathname.startsWith('/api/')) {
+      if (!user && !hasBearer) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Unauthorized: Authentication required. Guest access is permanently disabled.',
+          },
+          { status: 401 }
+        );
+      }
+    } else if (!user) {
+      const redirectUrl = request.nextUrl.clone();
+      redirectUrl.pathname = '/login';
       return NextResponse.redirect(redirectUrl);
     }
   }

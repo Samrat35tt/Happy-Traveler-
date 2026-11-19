@@ -36,7 +36,6 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { generateCanonicalRequestHash } from '../lib/engine/chat-canonical-hash';
-import { generateGuestToken, verifyGuestToken } from '../lib/auth/guest-token';
 import { runHappyTravelerEngine } from '../lib/engine/decision-engine';
 
 let totalTests = 0;
@@ -144,31 +143,21 @@ async function runTestSuite() {
     `Expected ${hashAge5} !== ${hashDifferentIntent}`
   );
 
-  // ─── SUITE 2: CRYPTOGRAPHIC GUEST TOKEN VERIFICATION ────────────────────────
-  console.log('\n[Suite 2: Cryptographic Server-Trusted Guest Identity]');
+  // ─── SUITE 2: GUEST MODE COMPLETE REMOVAL & ZERO TOLERANCE ──────────────────
+  console.log('\n[Suite 2: Guest Mode Complete Removal & Authentication Enforcement]');
 
-  const guestA = generateGuestToken();
-  const verifiedA = verifyGuestToken(guestA.token);
+  const guestTokenFileExists = fs.existsSync(path.join(process.cwd(), 'lib/auth/guest-token.ts'));
   assert(
-    verifiedA === guestA.guestId,
+    guestTokenFileExists === false,
     'GUEST-01',
-    'Legitimate server-signed guest token verifies correctly'
+    'lib/auth/guest-token.ts is completely removed from platform'
   );
 
-  const forgedToken = `${guestA.guestId}.forged_hmac_signature_attempt_12345`;
-  const verifiedForged = verifyGuestToken(forgedToken);
+  const guestMigrateRouteExists = fs.existsSync(path.join(process.cwd(), 'app/api/chat/migrate/route.ts'));
   assert(
-    verifiedForged === null,
+    guestMigrateRouteExists === false,
     'GUEST-02',
-    'Forged guest token is rejected by HMAC cryptographic check'
-  );
-
-  const plainIdOnly = guestA.guestId;
-  const verifiedPlain = verifyGuestToken(plainIdOnly);
-  assert(
-    verifiedPlain === null,
-    'GUEST-03',
-    'Plain un-signed guest session ID without server HMAC is rejected'
+    'app/api/chat/migrate route is completely removed from platform'
   );
 
   // ─── SUITE 3: MIGRATION FILES & ROLLBACK SPECIFICATIONS ──────────────────────

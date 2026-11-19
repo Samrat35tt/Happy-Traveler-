@@ -546,6 +546,6 @@ function buildUnpersonalizedContext(
       currentTripOverrides: [],
       reasonsForApplication: [],
     },
-    llmPromptSummary: 'Guest search without stored profile personalization.',
+    llmPromptSummary: 'Standard search without stored profile personalization.',
   };
 }

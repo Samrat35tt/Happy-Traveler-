@@ -599,6 +599,9 @@ export default function HappyTravelerApp() {
             setFamilyMembers([]);
             setUserPreferences(null);
             setChatSessions([]);
+            // Guest mode completely removed - redirect unauthenticated users to /login
+            window.location.href = "/login";
+            return;
           }
         }
       } catch (err) {
@@ -1468,24 +1471,13 @@ export default function HappyTravelerApp() {
                   </div>
 
                   <div className="pt-1 border-t border-gray-100">
-                    {currentUser?.email ? (
-                      <button
-                        onClick={handleSignOut}
-                        className="group w-full text-left px-3 py-2 rounded-xl text-rose-600 hover:bg-rose-500 hover:text-white flex items-center gap-2 font-medium transition-colors"
-                      >
-                        <User className="w-4 h-4 text-rose-500 group-hover:text-white" />
-                        <span>Sign Out</span>
-                      </button>
-                    ) : (
-                      <Link
-                        href="/login"
-                        onClick={() => setIsUserMenuOpen(false)}
-                        className="group w-full text-left px-3 py-2 rounded-xl text-[#4B5F9B] hover:bg-[#4B5F9B] hover:text-white flex items-center gap-2 font-semibold transition-colors"
-                      >
-                        <Mail className="w-4 h-4 text-[#4B5F9B] group-hover:text-white" />
-                        <span>Sign In</span>
-                      </Link>
-                    )}
+                    <button
+                      onClick={handleSignOut}
+                      className="group w-full text-left px-3 py-2 rounded-xl text-rose-600 hover:bg-rose-500 hover:text-white flex items-center gap-2 font-medium transition-colors cursor-pointer"
+                    >
+                      <User className="w-4 h-4 text-rose-500 group-hover:text-white" />
+                      <span>Sign Out</span>
+                    </button>
                   </div>
                 </div>
               )}

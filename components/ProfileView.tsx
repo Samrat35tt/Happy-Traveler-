@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import Link from "next/link";
 import {
   KidsClubIcon,
   InfantCareIcon,
@@ -18,8 +17,6 @@ import {
   ArrowRight,
   Sparkles,
   Building2,
-  LogIn,
-  UserPlus,
   Plus,
   ShieldCheck,
   ShieldAlert,
@@ -64,7 +61,6 @@ export function ProfileView({
     location: string;
     travelStyle: string;
     accountStatus: string;
-    isGuest: boolean;
     preferredDestinations?: string[];
   }>(() => {
     const activeUserId = getStoredSessionUserId();
@@ -81,7 +77,6 @@ export function ProfileView({
             location: parsed?.location || sessionUser?.location || "Not set",
             travelStyle: parsed?.travelStyle || sessionUser?.travelStyle || "Family Leisure",
             accountStatus: parsed?.accountStatus || "ACTIVE",
-            isGuest: false,
             preferredDestinations: parsed?.preferredDestinations || sessionUser?.preferredDestinations || [],
           };
         }
@@ -93,7 +88,6 @@ export function ProfileView({
       location: "Global",
       travelStyle: "Family Leisure",
       accountStatus: "ACTIVE",
-      isGuest: true,
       preferredDestinations: [],
     };
   });
@@ -174,7 +168,6 @@ export function ProfileView({
             location,
             travelStyle,
             accountStatus: apiP?.accountStatus || dbP?.account_status || "ACTIVE",
-            isGuest: false,
             preferredDestinations,
           };
           setUserProfile(nextProfile);
@@ -215,10 +208,9 @@ export function ProfileView({
           setUserProfile({
             fullName: "Traveler",
             email: "",
-            location: "Global",
+            location: "Not set",
             travelStyle: "Family Leisure",
             accountStatus: "ACTIVE",
-            isGuest: true,
           });
         }
       } catch (err) {
@@ -306,15 +298,13 @@ export function ProfileView({
             <div className="w-20 h-20 rounded-full bg-[#ECF1F9] border border-[#d4deec] flex items-center justify-center text-[#4B5F9B] font-bold text-3xl shadow-inner">
               {userProfile.fullName.charAt(0).toUpperCase()}
             </div>
-            {!userProfile.isGuest && (
-              <button
-                onClick={onEditProfile}
-                className="absolute bottom-0 right-0 w-6 h-6 rounded-full bg-[#4B5F9B] border-2 border-white flex items-center justify-center text-white shadow-xs hover:bg-[#3d4e80] transition-colors"
-                aria-label="Edit avatar"
-              >
-                <Pencil className="w-3 h-3 stroke-[2.4]" />
-              </button>
-            )}
+            <button
+              onClick={onEditProfile}
+              className="absolute bottom-0 right-0 w-6 h-6 rounded-full bg-[#4B5F9B] border-2 border-white flex items-center justify-center text-white shadow-xs hover:bg-[#3d4e80] transition-colors cursor-pointer"
+              aria-label="Edit avatar"
+            >
+              <Pencil className="w-3 h-3 stroke-[2.4]" />
+            </button>
           </div>
 
           <div>
@@ -335,13 +325,11 @@ export function ProfileView({
             </div>
 
             <div className="mt-1 space-y-0.5 text-xs sm:text-sm text-gray-600">
-              {userProfile.email ? (
+              {userProfile.email && (
                 <div className="flex items-center gap-2">
                   <Mail className="w-3.5 h-3.5 text-gray-500" />
                   <span>{userProfile.email}</span>
                 </div>
-              ) : (
-                <div className="text-amber-700 font-medium">Guest Mode (Not logged in)</div>
               )}
               <div className="flex items-center gap-2">
                 <MapPin className="w-3.5 h-3.5 text-gray-500" />
@@ -368,32 +356,13 @@ export function ProfileView({
         </div>
 
         <div>
-          {userProfile.isGuest ? (
-            <div className="flex items-center gap-2.5">
-              <Link
-                href="/login"
-                className="flex items-center gap-2 rounded-2xl bg-[#4B5F9B] px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-[#3d4e80] transition-all shadow-sm"
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                <span>Sign In</span>
-              </Link>
-              <Link
-                href="/register"
-                className="flex items-center gap-2 rounded-2xl border border-gray-300 bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-gray-700 hover:bg-gray-50 transition-all"
-              >
-                <UserPlus className="w-3.5 h-3.5 text-[#4B5F9B]" />
-                <span>Register</span>
-              </Link>
-            </div>
-          ) : (
-            <button
-              onClick={onEditProfile}
-              className="flex items-center gap-2 rounded-2xl border border-gray-200/90 bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-gray-800 hover:border-[#4B5F9B] hover:text-[#4B5F9B] hover:bg-[#ECF1F9] active:scale-95 transition-all shadow-2xs"
-            >
-              <Pencil className="w-3.5 h-3.5 stroke-[2.2]" />
-              <span>Edit Profile</span>
-            </button>
-          )}
+          <button
+            onClick={onEditProfile}
+            className="flex items-center gap-2 rounded-2xl border border-gray-200/90 bg-white px-4 py-2 text-xs sm:text-sm font-semibold text-gray-800 hover:border-[#4B5F9B] hover:text-[#4B5F9B] hover:bg-[#ECF1F9] active:scale-95 transition-all shadow-2xs cursor-pointer"
+          >
+            <Pencil className="w-3.5 h-3.5 stroke-[2.2]" />
+            <span>Edit Profile</span>
+          </button>
         </div>
       </div>
 

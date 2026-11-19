@@ -7,8 +7,7 @@
  * 1. Validates server-side session/JWT using Supabase auth architecture.
  * 2. Enforces tenant isolation: validates user ownership of requested trip and family profile.
  * 3. Never trusts client-provided familyContext as authoritative; resolves trusted context server-side.
- * 4. Safe guest flow: unauthenticated requests permitted ONLY for anonymous exploration
- *    without accessing stored trips or family profiles.
+ * 4. Strict authentication: unauthenticated guest access is completely prohibited.
  * 5. Rate limiting enforced consistent with platform standards (30 req / 10s).
  * 6. Non-leaking structured error handling.
  */
@@ -246,9 +245,14 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 5. Legitimate Guest Flow vs Authenticated Execution
-    // If not authenticated and no stored trip/family requested: exploratory guest search is allowed safely
-    const resolvedFamilyContext = authoritativeFamilyContext || (effectiveUserId ? clientFamilyContext : undefined);
+    // 5. Authenticated Execution Only (Guest flow completely prohibited)
+    if (!effectiveUserId) {
+      return NextResponse.json(
+        { success: false, error: 'Unauthorized: Authentication required. Guest access is not permitted.' },
+        { status: 401 }
+      );
+    }
+    const resolvedFamilyContext = authoritativeFamilyContext || clientFamilyContext;
 
     let personalizationContext: any = undefined;
     if (effectiveUserId) {
@@ -291,7 +295,7 @@ export async function POST(req: NextRequest) {
         'Cache-Control': 'private, no-cache, no-store, must-revalidate',
         'X-Matching-Engine-Version': response.matchingEngineVersion,
         'X-Scoring-Model-Version': response.scoringModelVersion,
-        'X-User-Context': effectiveUserId ? 'authenticated' : 'guest',
+        'X-User-Context': 'authenticated',
       },
     });
   } catch (err: any) {
