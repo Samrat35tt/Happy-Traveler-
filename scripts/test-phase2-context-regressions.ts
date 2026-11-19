@@ -155,6 +155,17 @@ test('explicit supervised infant care remains a requirement', () => {
   assert.equal(intent.requiresInfantCare, true);
 });
 
+test('removing supervised infant care does not leave it in fallback intent', () => {
+  const intent = fallbackRuleBasedParser('We no longer need infant care.', [1]);
+  assert.equal(intent.requiresInfantCare, false);
+  assert.equal(intent.requiresInfantCareOrBabysitting, false);
+});
+
+test('removing babysitting does not leave it in fallback intent', () => {
+  const intent = fallbackRuleBasedParser('We no longer need babysitting.', [1]);
+  assert.equal(intent.requiresBabysitting, false);
+});
+
 // Bengali numerals and connectors must preserve both children and their ages.
 test('Bengali child count and age connectors are normalized', () => {
   const extracted = extractTripEntities('Kids দুটো, age 4 আর 9');
