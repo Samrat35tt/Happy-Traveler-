@@ -907,27 +907,16 @@ export async function runHappyTravelerEngine(
     };
   }
 
-  // ─── Phase 2 Gating: Disallow premature hotel retrieval on pure context updates ───
-  // Context updates, corrections, acknowledgments, and requirement-recall requests must NOT trigger hotel inventory retrieval.
-  // Explicit hotel-search requests remain compatible with search execution.
-  const hasSearchVerbs =
-    /\b(?:find|search|show\s+me|recommend|suggest|look\s+for|browse|where\s+to\s+stay|places?\s+to\s+stay|hotels?\s+in|hotels?\s+for|hotels?\s+with|resorts?\s+in|resorts?\s+for|resorts?\s+with)\b/i.test(userMessage) ||
-    /^(?:find\s+hotels?|search\s+hotels?|recommend\s+hotels?|show\s+hotels?|find\s+matching\s+hotels|hotels?\b)/i.test(userMessage.trim()) ||
-    /(?:হোটেল\s*(?:খুঁজুন|দেখান|সার্চ|লিস্ট)|কোথায়\s*থাকব)/.test(userMessage);
-
-  const isCorrection =
-    /\b(?:actually|instead|rather|update|change|increase|decrease|switch|make\s+it|from\s+\$?[0-9,]+\s+to|from\s+[a-z\s'-]+\s+to)\b/i.test(userMessage);
-
-  const hasSpecificConstraintsOrContext =
-    isCorrection ||
-    isRequirementRecallRequest(userMessage) ||
-    /\b(?:kitchen|cooking|laundry|washer|dryer|parking|garage|valet|total\s+(?:accommodation\s+)?budget|planning\s+a\s+(?:family\s+)?(?:vacation|trip)|might\s+need|would\s+be\s+nice|optional)\b/i.test(userMessage);
-
-  // Search authorization is affirmative, never inferred from the presence of a destination,
-  // occupancy, budget, or an amenity. A context update must not reach inventory retrieval.
-  // The classifier and this final execution gate must both agree that the user explicitly
-  // requested hotel discovery in this turn.
-  const isAuthorizedHotelSearch = classification.isSearchAuthorized && hasSearchVerbs;
+  // ─── Phase 2 Gating: classifier authorization is the single search policy ───
+  // classifyUserMessage is responsible for distinguishing an initial destination + occupancy
+  // search from later context updates. Requiring a second English-only verb regex here
+  // contradicts that policy: the classifier intentionally authorizes the initial family
+  // search even when the user does not literally say "find" or "search".
+  //
+  // Keep this final execution gate, but do not reinterpret the user's language a second time.
+  // Context updates, corrections, and requirement recalls are classified with
+  // isSearchAuthorized=false and therefore cannot reach inventory retrieval.
+  const isAuthorizedHotelSearch = classification.isSearchAuthorized;
 
   if (!isAuthorizedHotelSearch) {
     const summaryText = generateRequirementSummaryText(
