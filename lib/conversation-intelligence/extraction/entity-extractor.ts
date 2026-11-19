@@ -205,13 +205,17 @@ export function extractTripEntities(
   let childCount = 0;
 
   if (!isAgesList) {
-    const childrenMatch = lower.match(/\b([0-9]+)\s*(?:kids?|children)\b|\b(?:two|three|four)\s*(?:kids?|children)\b/);
+    const childrenMatch = lower.match(
+      /\\b([0-9]+)\\s*(?:kids?|children)\\b|\\b(?:two|three|four|five)\\s*(?:kids?|children)\\b|\\b(?:kids?|children)\\s+(?:are\\s+)?(two|three|four|five|[0-9]+)\\b/
+    );
     if (childrenMatch) {
       childrenFound = true;
-      if (/\btwo\b/.test(childrenMatch[0])) childCount = 2;
-      else if (/\bthree\b/.test(childrenMatch[0])) childCount = 3;
-      else if (/\bfour\b/.test(childrenMatch[0])) childCount = 4;
-      else if (childrenMatch[1]) childCount = parseInt(childrenMatch[1], 10);
+      const countToken = childrenMatch[1] || childrenMatch[2] || childrenMatch[3] || '';
+      if (/^two$/i.test(countToken) || /\\btwo\\b/.test(childrenMatch[0])) childCount = 2;
+      else if (/^three$/i.test(countToken) || /\\bthree\\b/.test(childrenMatch[0])) childCount = 3;
+      else if (/^four$/i.test(countToken) || /\\bfour\\b/.test(childrenMatch[0])) childCount = 4;
+      else if (/^five$/i.test(countToken) || /\\bfive\\b/.test(childrenMatch[0])) childCount = 5;
+      else if (countToken) childCount = parseInt(countToken, 10);
     }
   }
 
