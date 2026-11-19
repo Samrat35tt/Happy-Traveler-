@@ -71,6 +71,15 @@ export function RequirementReviewPanel({
     ) as any;
   };
 
+  // A canonical tombstone is an explicit user decision, not missing data.
+  // Do not resurrect a removed requirement from stale Phase 6 or parsed-intent fallbacks.
+  const wasRemoved = (fieldName: string) => {
+    if (getReq(fieldName)) return false;
+    return Object.values(canonicalState?.removed_requirements || {}).some(
+      (r: any) => r.field === fieldName && r.status === 'REMOVED'
+    );
+  };
+
   const canonDest = getReq('destination');
   const canonAdults = getReq('adults_count');
   const canonChildren = getReq('children_count');
@@ -130,11 +139,13 @@ export function RequirementReviewPanel({
     ? (effAdults + effChildren)
     : (travelIntent?.familyComposition?.totalGuests ?? (effAdults + effChildren));
 
-  const effMaxBudget = (typeof canonBudget?.value === 'number' ? canonBudget.value : null)
+  const effMaxBudget = wasRemoved('budget') ? null : (
+    (typeof canonBudget?.value === 'number' ? canonBudget.value : null)
     ?? travelIntent?.budget?.maxBudget
     ?? ((travelIntent?.budget?.budgetType === "TOTAL_STAY" || travelIntent?.budget?.budgetType === "TOTAL_TRIP") ? travelIntent?.budget?.totalTripBudget : null)
     ?? canonicalState?.budget?.max_budget_per_night
-    ?? parsedIntent?.maxBudgetPerNight;
+    ?? parsedIntent?.maxBudgetPerNight
+  );
 
   const effIsBudgetMandatory = canonBudget
     ? canonBudget.priority === 'MUST_HAVE'
@@ -159,24 +170,26 @@ export function RequirementReviewPanel({
   const effConnectingPriority = travelIntent?.accommodation?.connectingRooms?.priority
     ?? (effConnectingGuaranteed ? "MANDATORY" : (effConnectingRequested ? "PREFERRED" : undefined));
 
-  const effKitchen = canonKitchen && canonKitchen.value
-    ? (typeof canonKitchen.value === 'string' ? canonKitchen.value : "FULL_KITCHEN")
-    : (travelIntent?.kitchen?.type && travelIntent.kitchen.type !== "NONE"
-      ? travelIntent.kitchen.type
-      : (canonicalState?.amenities?.kitchen || parsedIntent?.requiresKitchen ? "FULL_KITCHEN" : null));
+  const effKitchen = wasRemoved('kitchen') ? null : (
+    canonKitchen && canonKitchen.value
+      ? (typeof canonKitchen.value === 'string' ? canonKitchen.value : "FULL_KITCHEN")
+      : (travelIntent?.kitchen?.type && travelIntent.kitchen.type !== "NONE"
+        ? travelIntent.kitchen.type
+        : (canonicalState?.amenities?.kitchen || parsedIntent?.requiresKitchen ? "FULL_KITCHEN" : null))
+  );
 
-  const effLaundry = canonLaundry && canonLaundry.value
-    ? (typeof canonLaundry.value === 'string' ? canonLaundry.value : "IN_SUITE_WASHER_DRYER")
-    : (travelIntent?.laundry?.type && travelIntent.laundry.type !== "NONE"
-      ? travelIntent.laundry.type
-      : (canonicalState?.amenities?.laundry || parsedIntent?.requiresLaundry ? "IN_SUITE_WASHER_DRYER" : null));
+  const effLaundry = wasRemoved('laundry') ? null : (
+    canonLaundry && canonLaundry.value
+      ? (typeof canonLaundry.value === 'string' ? canonLaundry.value : "IN_SUITE_WASHER_DRYER")
+      : (travelIntent?.laundry?.type && travelIntent.laundry.type !== "NONE"
+        ? travelIntent.laundry.type
+        : (canonicalState?.amenities?.laundry || parsedIntent?.requiresLaundry ? "IN_SUITE_WASHER_DRYER" : null))
+  );
 
-  const effPool = canonPool && canonPool.value
-    ? true
-    : Boolean(parsedIntent?.requiresPool);
+  const effPool = wasRemoved('pool') ? false : Boolean(canonPool?.value || parsedIntent?.requiresPool);
 
   // Kids Club
-  const effKidsClub = Boolean(
+  const effKidsClub = wasRemoved('kids_club') ? false : Boolean(
     canonKidsClub?.value ||
     travelIntent?.kidsFacilities?.kidsClub?.requested ||
     parsedIntent?.requiresKidsClub ||
@@ -185,7 +198,7 @@ export function RequirementReviewPanel({
   const effKidsClubPriority = canonKidsClub?.priority === 'MUST_HAVE' || travelIntent?.kidsFacilities?.kidsClub?.priority === 'MANDATORY' ? 'MANDATORY' : 'PREFERRED';
 
   // Infant Care & Baby Gear
-  const effInfantCare = Boolean(
+  const effInfantCare = wasRemoved('infant_care') ? false : Boolean(
     canonInfantCare?.value ||
     travelIntent?.infantCare?.cribOrCot?.requested ||
     travelIntent?.infantCare?.infantCare?.requested ||
@@ -231,7 +244,7 @@ export function RequirementReviewPanel({
   const effShuttlePriority = canonShuttle?.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED';
 
   // Breakfast & Dining
-  const effBreakfast = Boolean(
+  const effBreakfast = wasRemoved('breakfast') ? false : Boolean(
     canonBreakfast?.value ||
     travelIntent?.dining?.childFriendlyDining ||
     parsedIntent?.keyAmenities?.includes('Breakfast')
