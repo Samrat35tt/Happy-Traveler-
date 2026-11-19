@@ -361,6 +361,18 @@ export function classifyUserMessage(
     };
   }
 
+  // Requirement recall must be evaluated before the broad general-question detector.
+  // Otherwise questions such as "What is my current budget?" bypass conversation context.
+  if (isRequirementRecallRequest(rawText)) {
+    return {
+      category: 'REQUIREMENT_RECALL',
+      decision: 'ANSWER',
+      confidence: 0.98,
+      reasoning: 'User requested a recap of an existing travel requirement without initiating hotel search.',
+      isSearchAuthorized: false,
+    };
+  }
+
   // 7. General Questions / Jokes / Weather
   const generalCheck = isGeneralQuestion(rawText);
   if (generalCheck.isGeneral) {
