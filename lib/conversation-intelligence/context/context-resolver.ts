@@ -110,6 +110,15 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
     );
   }
 
+  if (/\b(?:forget|remove|drop|don'?t\s+need|do\s+not\s+need|no\s+longer\s+need|don'?t\s+want|do\s+not\s+want|no\s+longer\s+want)\s+(?:(?:a|an|the)\s+)?(?:in[- ]suite\s+)?(?:laundry(?:\s+(?:service|facilities))?|washer(?:\s+and\s+dryer)?|dryer)\b/i.test(lower)) {
+    updatedRequirementsResult = removeRequirementWithTombstone(
+      updatedRequirementsResult.activeRequirements,
+      updatedRequirementsResult.removedRequirements,
+      'laundry',
+      sourceMessageId
+    );
+  }
+
   // 8. Readiness Evaluation
   const missingMandatory: string[] = [];
   const conflicts: string[] = [];
