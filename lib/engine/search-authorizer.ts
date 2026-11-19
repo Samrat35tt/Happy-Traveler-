@@ -23,7 +23,6 @@ export interface AuthorizerInput {
 export function evaluateSearchAuthorization(input: AuthorizerInput): SearchAuthorizationOutcome {
   const {
     messageType,
-    intent,
     travelIntent,
     hasCriticalMissing,
     clarificationRequired,
