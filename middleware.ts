@@ -1,4 +1,4 @@
-import { createServerClient, type CookieOptions } from '@supabase/ssr';
+import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
 export async function middleware(request: NextRequest) {
@@ -13,79 +13,37 @@ export async function middleware(request: NextRequest) {
 
   const supabase = createServerClient(supabaseUrl, supabaseAnonKey, {
     cookies: {
-      get(name: string) {
-        return request.cookies.get(name)?.value;
+      getAll() {
+        return request.cookies.getAll();
       },
-      set(name: string, value: string, options: CookieOptions) {
-        request.cookies.set({ name, value, ...options });
+      setAll(cookiesToSet) {
+        cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
         response = NextResponse.next({
           request: {
             headers: request.headers,
           },
         });
-        response.cookies.set({ name, value, ...options });
-      },
-      remove(name: string, options: CookieOptions) {
-        request.cookies.set({ name, value: '', ...options });
-        response = NextResponse.next({
-          request: {
-            headers: request.headers,
-          },
-        });
-        response.cookies.set({ name, value: '', ...options });
+        cookiesToSet.forEach(({ name, value, options }) =>
+          response.cookies.set(name, value, options)
+        );
       },
     },
   });
 
   // Refresh auth session
-  let user = null;
   try {
-    const {
-      data: { user: authUser },
-    } = await supabase.auth.getUser();
-    user = authUser ?? null;
+    await supabase.auth.getUser();
   } catch {
-    user = null;
+    // Ignore refresh failures
   }
 
+  // Admin route route-level guard
   const pathname = request.nextUrl.pathname;
-
-  // 1. Admin route route-level guard
   if (pathname.startsWith('/admin') && !pathname.startsWith('/admin/login') && !pathname.startsWith('/admin/accept-invite')) {
     const adminSession = request.cookies.get('admin_session')?.value;
     if (!adminSession) {
       const redirectUrl = request.nextUrl.clone();
       redirectUrl.pathname = '/admin/login';
-      return NextResponse.redirect(redirectUrl);
-    }
-  }
-
-  // 2. Strict User Authentication Guard - No Guest Access Allowed Anywhere
-  const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
-  const hasBearer = authHeader.toLowerCase().startsWith('bearer ');
-
-  const isPublicPath =
-    pathname === '/login' ||
-    pathname === '/register' ||
-    pathname === '/forgot-password' ||
-    pathname.startsWith('/admin') ||
-    pathname.startsWith('/api/admin') ||
-    pathname.startsWith('/api/health');
-
-  if (!isPublicPath) {
-    if (pathname.startsWith('/api/')) {
-      if (!user && !hasBearer) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: 'Unauthorized: Authentication required. Guest access is permanently disabled.',
-          },
-          { status: 401 }
-        );
-      }
-    } else if (!user) {
-      const redirectUrl = request.nextUrl.clone();
-      redirectUrl.pathname = '/login';
       return NextResponse.redirect(redirectUrl);
     }
   }

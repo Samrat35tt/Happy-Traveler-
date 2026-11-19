@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -14,7 +14,9 @@ import { HappyTravelerLogo } from "./HappyTravelerIcons";
 import { createClient } from "@/lib/supabase/client";
 import {
   CACHE_KEYS,
+  isValidUserUuid,
   purgeAllUserClientCaches,
+  purgeOtherUserCaches,
   writeUserScopedCache,
 } from "@/lib/auth/client-cache";
 
@@ -55,6 +57,26 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
     process.env.NEXT_PUBLIC_SUPABASE_URL &&
     !process.env.NEXT_PUBLIC_SUPABASE_URL.includes("placeholder")
   );
+
+  // If already authenticated with a valid session, navigate directly to main platform
+  useEffect(() => {
+    let isMounted = true;
+    async function checkExistingSession() {
+      if (!isSupabaseConfigured) return;
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session?.user && isValidUserUuid(session.user.id) && isMounted) {
+          router.replace("/");
+        }
+      } catch {
+        // Ignore session read error
+      }
+    }
+    checkExistingSession();
+    return () => {
+      isMounted = false;
+    };
+  }, [router, supabase, isSupabaseConfigured]);
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -112,8 +134,8 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
         fullName: userName,
       };
 
-      // 2. Purge any prior user's client caches before persisting new authenticated session
-      purgeAllUserClientCaches();
+      // 2. Purge other users' client caches (preserves active Supabase auth tokens)
+      purgeOtherUserCaches(userId);
       localStorage.setItem("happytraveler_session_user", JSON.stringify(sessionPayload));
       writeUserScopedCache(CACHE_KEYS.USER_PROFILE, userId, {
         fullName: userName,
@@ -124,8 +146,8 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
 
       showToast(`Welcome back, ${userName}! Redirecting...`);
       setTimeout(() => {
-        router.push("/");
-      }, 600);
+        window.location.href = "/";
+      }, 500);
     } catch (err: any) {
       console.error("Auth error:", err);
       if (err?.message?.includes("Failed to fetch") || !isSupabaseConfigured) {
@@ -207,7 +229,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
           email: email.trim(),
           fullName: fullName.trim(),
         };
-        purgeAllUserClientCaches();
+        purgeOtherUserCaches(userId);
         localStorage.setItem("happytraveler_session_user", JSON.stringify(sessionPayload));
         writeUserScopedCache(CACHE_KEYS.USER_PROFILE, userId, {
           fullName: fullName.trim(),
@@ -217,8 +239,8 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
         });
         showToast(`Account created for ${fullName}! Welcome to HappyTraveler.`);
         setTimeout(() => {
-          router.push("/");
-        }, 700);
+          window.location.href = "/";
+        }, 500);
       } else {
         // If session was not returned in signUp payload, sign in immediately
         try {
@@ -232,7 +254,7 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
               email: email.trim(),
               fullName: fullName.trim(),
             };
-            purgeAllUserClientCaches();
+            purgeOtherUserCaches(userId);
             localStorage.setItem("happytraveler_session_user", JSON.stringify(sessionPayload));
             writeUserScopedCache(CACHE_KEYS.USER_PROFILE, userId, {
               fullName: fullName.trim(),
@@ -242,8 +264,8 @@ export function AuthView({ initialMode = "login" }: AuthProps) {
             });
             showToast(`Account created for ${fullName}! Welcome to HappyTraveler.`);
             setTimeout(() => {
-              router.push("/");
-            }, 700);
+              window.location.href = "/";
+            }, 500);
             return;
           }
         } catch (autoLoginErr) {
