@@ -4,7 +4,7 @@ import { extractRequirementsFromMessage } from '../lib/conversation-intelligence
 import { extractTripEntities } from '../lib/conversation-intelligence/extraction/entity-extractor';
 import { mergeContextEntities } from '../lib/conversation-intelligence/context/context-merger';
 
-const history = [{ role: 'user', content: 'We are planning a family trip to Miami.' }];
+const history = [{ sender: 'user' as const, text: 'We are planning a family trip to Miami.' }];
 
 function test(name: string, fn: () => void) {
   fn();
@@ -14,6 +14,16 @@ function test(name: string, fn: () => void) {
 // Search authorization must be explicit; context updates never authorize inventory retrieval.
 test('budget update does not authorize hotel search', () => {
   const result = classifyUserMessage('Our budget is $450 per night', { history });
+  assert.equal(result.isSearchAuthorized, false);
+});
+
+test('breakfast update does not authorize hotel search', () => {
+  const result = classifyUserMessage('Breakfast is required', { history });
+  assert.equal(result.isSearchAuthorized, false);
+});
+
+test('Bengali family update does not authorize hotel search', () => {
+  const result = classifyUserMessage('Kids দুটো, age 4 আর 9', { history });
   assert.equal(result.isSearchAuthorized, false);
 });
 
