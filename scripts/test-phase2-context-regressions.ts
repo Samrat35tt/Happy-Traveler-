@@ -3,6 +3,7 @@ import { classifyUserMessage } from '../lib/engine/input-classifier';
 import { extractRequirementsFromMessage } from '../lib/conversation-intelligence/extraction/requirement-extractor';
 import { extractTripEntities } from '../lib/conversation-intelligence/extraction/entity-extractor';
 import { mergeContextEntities } from '../lib/conversation-intelligence/context/context-merger';
+import { fallbackRuleBasedParser } from '../lib/engine/openai';
 
 const history = [{ sender: 'user' as const, text: 'We are planning a family trip to Miami.' }];
 
@@ -65,6 +66,17 @@ test('useful laundry service is preferred, not mandatory', () => {
 test('removing a full kitchen does not re-extract it as active', () => {
   const items = extractRequirementsFromMessage('We no longer need a full kitchen.');
   assert.equal(items.some(item => item.field === 'kitchen'), false);
+});
+
+test('infant age alone does not create a supervised infant-care requirement', () => {
+  const intent = fallbackRuleBasedParser('We are travelling with a 1-year-old baby.', [1]);
+  assert.equal(intent.requiresInfantCare, false);
+  assert.equal(intent.requiresCrib, false);
+});
+
+test('explicit supervised infant care remains a requirement', () => {
+  const intent = fallbackRuleBasedParser('We need supervised infant care.', [1]);
+  assert.equal(intent.requiresInfantCare, true);
 });
 
 // Bengali numerals and connectors must preserve both children and their ages.
