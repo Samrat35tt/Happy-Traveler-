@@ -60,6 +60,7 @@ export type AgeBand =
 export interface ChildTravelerSpec {
   age?: number;
   age_band: AgeBand;
+  target_ref?: 'younger' | 'older' | 'first' | 'second';
 }
 
 export interface StructuredTravelers {

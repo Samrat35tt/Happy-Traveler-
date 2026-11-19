@@ -776,20 +776,20 @@ async function runRemediationTests() {
   // ---------------------------------------------------------------------------
   console.log('\n--- 9. Turn 1 Hotel Cards, State Rehydration & Typing Isolation ---');
 
-  // 9.1 Turn 1 hotel query qualification without keyword "hotel"
-  const turn1ClassifierResult = classifyUserMessage('Orlando for 2 adults and 2 kids', { history: [] });
+  // 9.1 Explicit hotel search query qualification
+  const turn1ClassifierResult = classifyUserMessage('Find hotels in Orlando for 2 adults and 2 kids', { history: [] });
   testAssert('9.1 Turn 1 destination + occupancy classified as HOTEL_SEARCH', turn1ClassifierResult.category === 'HOTEL_SEARCH');
   testAssert('9.2 Turn 1 destination + occupancy decision is SEARCH', turn1ClassifierResult.decision === 'SEARCH');
   testAssert('9.3 Turn 1 destination + occupancy isSearchAuthorized is true', turn1ClassifierResult.isSearchAuthorized === true);
 
-  // 9.2 Bengali Turn 1 query
-  const turn1BengaliResult = classifyUserMessage('অরল্যান্ডো ২ জন প্রাপ্তবয়স্ক এবং ২ জন শিশু', { history: [] });
+  // 9.2 Bengali Turn 1 explicit query
+  const turn1BengaliResult = classifyUserMessage('অরল্যান্ডোতে হোটেল খুঁজুন ২ জন প্রাপ্তবয়স্ক এবং ২ জন শিশু', { history: [] });
   testAssert('9.4 Bengali Turn 1 destination + occupancy classified as HOTEL_SEARCH', turn1BengaliResult.category === 'HOTEL_SEARCH');
   testAssert('9.5 Bengali Turn 1 destination + occupancy decision is SEARCH', turn1BengaliResult.decision === 'SEARCH');
   testAssert('9.6 Bengali Turn 1 destination + occupancy isSearchAuthorized is true', turn1BengaliResult.isSearchAuthorized === true);
 
-  // 9.3 Turn 1 execution produces recommended hotel cards immediately
-  const turn1EngineResult = await runHappyTravelerEngine('Orlando for 2 adults and 2 kids', {
+  // 9.3 Turn 1 execution produces recommended hotel cards on explicit search
+  const turn1EngineResult = await runHappyTravelerEngine('Find hotels in Orlando for 2 adults and 2 kids', {
     conversationHistory: [],
     sessionId: 'session-turn1-cards-test',
   });

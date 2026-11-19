@@ -16,8 +16,12 @@
  * - Correct modality & budget scope preservation.
  */
 
-import { POST } from '../app/api/chat/route';
-import { NextRequest } from 'next/server';
+import {
+  resolveConversationTurn,
+  adaptContextToCanonicalState,
+  ensureCanonicalContext,
+} from '../lib/conversation-intelligence';
+import { runHappyTravelerEngine } from '../lib/engine/decision-engine';
 
 interface TurnExecutionResult {
   reply: string;
@@ -44,25 +48,24 @@ async function executeTurn(
   sessionId: string,
   canonicalState: any
 ): Promise<TurnExecutionResult> {
-  const req = new NextRequest('http://localhost:3000/api/chat', {
-    method: 'POST',
-    body: JSON.stringify({
-      message,
-      sessionId,
-      canonicalState,
-    }),
-    headers: { 'Content-Type': 'application/json' },
+  const existingPhase2Context = ensureCanonicalContext(canonicalState, sessionId);
+  const resolvedTurnContext = resolveConversationTurn({
+    conversationId: sessionId,
+    turnId: 'turn-' + Date.now(),
+    userMessage: message,
+    existingContext: existingPhase2Context,
+  });
+  const authoritativeCanonicalState = adaptContextToCanonicalState(resolvedTurnContext);
+  const result = await runHappyTravelerEngine(message, {
+    canonicalState: authoritativeCanonicalState,
+    sessionId,
   });
 
-  const res = await POST(req);
-  const json = await res.json();
-  const data = json.data || {};
-
   return {
-    reply: data.reply || '',
-    responseType: data.responseType || '',
-    hotelsCount: Array.isArray(data.recommendedHotels) ? data.recommendedHotels.length : 0,
-    canonicalState: data.canonicalState || canonicalState,
+    reply: result.reply || '',
+    responseType: result.responseType || '',
+    hotelsCount: Array.isArray(result.recommendedHotels) ? result.recommendedHotels.length : 0,
+    canonicalState: authoritativeCanonicalState,
   };
 }
 

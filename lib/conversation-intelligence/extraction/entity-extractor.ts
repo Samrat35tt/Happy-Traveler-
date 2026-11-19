@@ -50,12 +50,50 @@ const KNOWN_DESTINATIONS: Record<string, string> = {
   'স্যান ডিয়েগো': 'San Diego',
 };
 
+export function normalizeBengaliDigitsAndWords(text: string): string {
+  if (!text) return '';
+  const bengaliDigits = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+  let res = text;
+  for (let i = 0; i < 10; i++) {
+    res = res.replace(new RegExp(bengaliDigits[i], 'g'), i.toString());
+  }
+
+  // Normalize Bengali conjunctions
+  res = res.replace(/\s+(?:আর|এবং)\s+/g, ' and ');
+
+  // Normalize Bengali child count phrases
+  res = res.replace(/(?:দুটি|দুটো|দুই|২)\s*(?:জন\s*)?(?:বাচ্চা|শিশু|সন্তান|kids?|children)/gi, '2 children');
+  res = res.replace(/(?:তিনটি|তিনটে|তিন|৩)\s*(?:জন\s*)?(?:বাচ্চা|শিশু|সন্তান|kids?|children)/gi, '3 children');
+  res = res.replace(/(?:চারটি|চারটে|চার|৪)\s*(?:জন\s*)?(?:বাচ্চা|শিশু|সন্তান|kids?|children)/gi, '4 children');
+  res = res.replace(/(?:পাঁচটি|পাঁচটে|পাঁচ|৫)\s*(?:জন\s*)?(?:বাচ্চা|শিশু|সন্তান|kids?|children)/gi, '5 children');
+  res = res.replace(/(?:একটি|এক|১)\s*(?:জন\s*)?(?:বাচ্চা|শিশু|সন্তান|kids?|children)/gi, '1 child');
+
+  // Reverse pattern: "kids দুটো" / "children ২ জন"
+  res = res.replace(/(?:kids?|children|বাচ্চা|শিশু|সন্তান)\s*(?:দুটি|দুটো|দুই|২)(?:\s*জন)?/gi, '2 children');
+  res = res.replace(/(?:kids?|children|বাচ্চা|শিশু|সন্তান)\s*(?:তিনটি|তিনটে|তিন|৩)(?:\s*জন)?/gi, '3 children');
+  res = res.replace(/(?:kids?|children|বাচ্চা|শিশু|সন্তান)\s*(?:চারটি|চারটে|চার|৪)(?:\s*জন)?/gi, '4 children');
+  res = res.replace(/(?:kids?|children|বাচ্চা|শিশু|সন্তান)\s*(?:একটি|এক|১)(?:\s*জন)?/gi, '1 child');
+
+  // Normalize Bengali adult count phrases
+  res = res.replace(/(?:দুটি|দুটো|দুই|২)\s*(?:জন\s*)?(?:প্রাপ্তবয়স্ক|প্রাপ্তবয়স্ক|বড়|বড়|adults?)/gi, '2 adults');
+  res = res.replace(/(?:তিনটি|তিনটে|তিন|৩)\s*(?:জন\s*)?(?:প্রাপ্তবয়স্ক|প্রাপ্তবয়স্ক|বড়|বড়|adults?)/gi, '3 adults');
+  res = res.replace(/(?:চারটি|চারটে|চার|৪)\s*(?:জন\s*)?(?:প্রাপ্তবয়স্ক|প্রাপ্তবয়স্ক|বড়|বড়|adults?)/gi, '4 adults');
+  res = res.replace(/(?:একটি|এক|১)\s*(?:জন\s*)?(?:প্রাপ্তবয়স্ক|প্রাপ্তবয়স্ক|বড়|বড়|adults?)/gi, '1 adult');
+  res = res.replace(/(?:adults?|প্রাপ্তবয়স্ক|প্রাপ্তবয়স্ক|বড়|বড়)\s*(?:দুটি|দুটো|দুই|২)(?:\s*জন)?/gi, '2 adults');
+
+  // Normalize "বয়স ৪ এবং ৯" -> "ages 4 and 9"
+  res = res.replace(/(?:বয়স|বয়স)\s*([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)/gi, 'ages $1');
+
+  return res;
+}
+
 export function extractTripEntities(
   userMessage: string,
   sourceMessageId: string | null = null
 ): ExtractedTripEntities {
   const raw = (userMessage || '').trim();
   const lower = raw.toLowerCase();
+  const normalized = normalizeBengaliDigitsAndWords(lower);
   const now = new Date().toISOString();
   const result: ExtractedTripEntities = {};
 
@@ -176,7 +214,37 @@ export function extractTripEntities(
   let children: ChildTravelerSpec[] = [];
   let childrenFound = false;
 
-  const adultMatch = lower.match(/\b([0-9]+)\s*adults?\b|\b(?:two|three|four|five)\s*adults?\b/);
+  // Check for relational child update first:
+  // e.g. "The younger child is actually 5", "My older kid is 10", "The first child is 5", "The second child is 11"
+  const relationalMatch =
+    normalized.match(/\b(?:the\s+)?(younger|older|first|second)\s+(?:child|kid|one)\s+(?:is|is\s+actually|actually)\s*([0-9]+)\b/i) ||
+    normalized.match(/\bmy\s+(younger|older)\s+(?:child|kid)\s+is\s*(?:actually\s*)?([0-9]+)\b/i) ||
+    normalized.match(/(?:ছোট|ছোটটি|ছোটটির|প্রথম)\s*(?:বাচ্চাটির|সন্তানের|বাচ্চার)?\s*বয়স\s*([0-9]+)/i) ||
+    normalized.match(/(?:বড়|বড়টি|বড়টির|দ্বিতীয়|দ্বিতীয়)\s*(?:বাচ্চাটির|সন্তানের|বাচ্চার)?\s*বয়স\s*([0-9]+)/i);
+
+  if (relationalMatch) {
+    let role: 'younger' | 'older' | 'first' | 'second' = 'younger';
+    let ageStr = relationalMatch[2] || relationalMatch[1];
+    const fullMatch = relationalMatch[0].toLowerCase();
+    if (/older|বড়|বড়টি|দ্বিতীয়|দ্বিতীয়|second/i.test(fullMatch)) {
+      role = /second|দ্বিতীয়|দ্বিতীয়/i.test(fullMatch) ? 'second' : 'older';
+    } else if (/first|প্রথম/i.test(fullMatch)) {
+      role = 'first';
+    }
+    const parsedAge = parseInt(ageStr, 10);
+    if (!isNaN(parsedAge)) {
+      children = [{
+        age: parsedAge,
+        age_band: classifyChildAgeBand(parsedAge),
+        target_ref: role,
+      }];
+      childrenFound = true;
+      // childCount remains 0 to signify a partial update, preventing overwriting total children count
+    }
+  }
+
+  // Adults detection (on normalized string)
+  const adultMatch = normalized.match(/\b([0-9]+)\s*adults?\b|\b(?:two|three|four|five)\s*adults?\b/);
   if (adultMatch) {
     adultsFound = true;
     if (/\b(?:two)\b/.test(adultMatch[0])) adults = 2;
@@ -184,67 +252,69 @@ export function extractTripEntities(
     else if (/\b(?:four)\b/.test(adultMatch[0])) adults = 4;
     else if (/\b(?:five)\b/.test(adultMatch[0])) adults = 5;
     else if (adultMatch[1]) adults = parseInt(adultMatch[1], 10);
-  } else if (/\bjust\s+(?:my\s+partner\s+and\s+me|me\s+and\s+my\s+wife|my\s+husband\s+and\s+me|the\s+two\s+of\s+us)\b/i.test(lower)) {
+  } else if (/\bjust\s+(?:my\s+partner\s+and\s+me|me\s+and\s+my\s+wife|my\s+husband\s+and\s+me|the\s+two\s+of\s+us)\b/i.test(normalized)) {
     adults = 2;
     adultsFound = true;
-  } else if (/\bsolo|just\s+me\b/i.test(lower)) {
+  } else if (/\bsolo|just\s+me\b/i.test(normalized)) {
     adults = 1;
     adultsFound = true;
   }
 
-  // Children count & ages detection
-  // Guard against "kids are 4 and 9" being treated as count = 4
-  const isAgesList = /(?:(?:the\s+)?(?:kids?|children)\s+(?:are|is)|ages?|aged?)\s*([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)/i.test(lower);
+  // Children count & ages detection (on normalized string)
   let childCount = 0;
+  if (!relationalMatch) {
+    // Guard against "kids are 4 and 9" being treated as count = 4
+    const isAgesList = /(?:(?:the\s+)?(?:kids?|children)\s+(?:are|is)|ages?|aged?)\s*([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)/i.test(normalized);
 
-  if (!isAgesList) {
-    const childrenMatch = lower.match(/\b([0-9]+)\s*(?:kids?|children)\b|\b(?:two|three|four)\s*(?:kids?|children)\b/);
-    if (childrenMatch) {
+    if (!isAgesList) {
+      const childrenMatch = normalized.match(/\b([0-9]+)\s*(?:kids?|children)\b|\b(?:two|three|four)\s*(?:kids?|children)\b/);
+      if (childrenMatch) {
+        childrenFound = true;
+        if (/\btwo\b/.test(childrenMatch[0])) childCount = 2;
+        else if (/\bthree\b/.test(childrenMatch[0])) childCount = 3;
+        else if (/\bfour\b/.test(childrenMatch[0])) childCount = 4;
+        else if (childrenMatch[1]) childCount = parseInt(childrenMatch[1], 10);
+      }
+    }
+
+    // Ages e.g. "ages 4 and 9", "age 5, 8", "4 and 9 years old", "the kids are 4 and 9", "they are 4 and 9"
+    const agesMatch =
+      normalized.match(/(?:(?:the\s+)?(?:kids?|children|they)\s+(?:are|is)|ages?|aged?)\s*([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)/i) ||
+      normalized.match(/\b([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)\s*(?:years?\s*old|yo)\b/i);
+
+    if (agesMatch) {
+      const matchedSegment = agesMatch[1] || agesMatch[0];
+      const rawAges = matchedSegment.match(/[0-9]+/g);
+      if (rawAges && rawAges.length > 0) {
+        children = rawAges.map(a => {
+          const parsed = parseInt(a, 10);
+          return {
+            age: parsed,
+            age_band: classifyChildAgeBand(parsed),
+          };
+        });
+        childCount = Math.max(childCount, children.length);
+        childrenFound = true;
+      }
+    }
+
+    // If child count specified but no ages given
+    if (childrenFound && children.length === 0 && childCount > 0) {
+      for (let i = 0; i < childCount; i++) {
+        children.push({ age_band: 'unknown' });
+      }
+    }
+
+    // Family of N shorthand
+    const familyMatch = normalized.match(/\bfamily\s+of\s*([0-9]+)\b/);
+    if (familyMatch && !adultsFound && !childrenFound) {
+      const total = parseInt(familyMatch[1], 10);
+      adults = Math.min(2, total);
+      childCount = Math.max(0, total - adults);
+      children = Array.from({ length: childCount }, () => ({ age_band: 'unknown' as AgeBand }));
+      adultsFound = true;
       childrenFound = true;
-      if (/\btwo\b/.test(childrenMatch[0])) childCount = 2;
-      else if (/\bthree\b/.test(childrenMatch[0])) childCount = 3;
-      else if (/\bfour\b/.test(childrenMatch[0])) childCount = 4;
-      else if (childrenMatch[1]) childCount = parseInt(childrenMatch[1], 10);
     }
-  }
-
-  // Ages e.g. "ages 4 and 9", "age 5, 8", "4 and 9 years old", "the kids are 4 and 9", "they are 4 and 9"
-  const agesMatch =
-    lower.match(/(?:(?:the\s+)?(?:kids?|children|they)\s+(?:are|is)|ages?|aged?)\s*([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)/i) ||
-    lower.match(/\b([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)\s*(?:years?\s*old|yo)\b/i);
-
-  if (agesMatch) {
-    const matchedSegment = agesMatch[1] || agesMatch[0];
-    const rawAges = matchedSegment.match(/[0-9]+/g);
-    if (rawAges && rawAges.length > 0) {
-      children = rawAges.map(a => {
-        const parsed = parseInt(a, 10);
-        return {
-          age: parsed,
-          age_band: classifyChildAgeBand(parsed),
-        };
-      });
-      childCount = Math.max(childCount, children.length);
-      childrenFound = true;
-    }
-  }
-
-  // If child count specified but no ages given
-  if (childrenFound && children.length === 0 && childCount > 0) {
-    for (let i = 0; i < childCount; i++) {
-      children.push({ age_band: 'unknown' });
-    }
-  }
-
-  // Family of N shorthand
-  const familyMatch = lower.match(/\bfamily\s+of\s*([0-9]+)\b/);
-  if (familyMatch && !adultsFound && !childrenFound) {
-    const total = parseInt(familyMatch[1], 10);
-    adults = Math.min(2, total);
-    childCount = Math.max(0, total - adults);
-    children = Array.from({ length: childCount }, () => ({ age_band: 'unknown' as AgeBand }));
-    adultsFound = true;
-    childrenFound = true;
   }
 
   if (adultsFound || childrenFound) {
@@ -262,31 +332,30 @@ export function extractTripEntities(
     };
   }
 
-  // 4. Budget Extraction
-  // Matches "$1,500 total", "$250/night", "budget is $1500", "from $1,500 to $1,800"
+  // 4. Budget Extraction (supports English and Bengali)
   let rawVal: string | undefined;
-  const correctionMatch = lower.match(/(?:from\s+\$?([0-9,]+)\s+to\s+\$?([0-9,]+))|(?:to\s+\$?([0-9,]+)\s+from\s+\$?([0-9,]+))/i);
+  const correctionMatch = normalized.match(/(?:from\s+\$?([0-9,]+)\s+to\s+\$?([0-9,]+))|(?:to\s+\$?([0-9,]+)\s+from\s+\$?([0-9,]+))/i);
   if (correctionMatch) {
     rawVal = correctionMatch[2] || correctionMatch[3];
   } else {
-    const updateMatch = lower.match(/(?:update|change|increase|decrease|raise|make)\s+(?:the\s+)?budget\s+to\s+\$?([0-9,]+)/i);
+    const updateMatch = normalized.match(/(?:update|change|increase|decrease|raise|make)\s+(?:the\s+)?budget\s+to\s+\$?([0-9,]+)/i);
     if (updateMatch) {
       rawVal = updateMatch[1];
     } else {
-      const budgetRegex = /\$([0-9,]+)(?:\s*(?:\/|per)\s*night|\s*(?:a\s*night|nightly))?|\b(?:budget\s*(?:is|of)?\s*\$?([0-9,]+))\b/i;
-      const budgetMatch = raw.match(budgetRegex);
+      const budgetRegex = /\$([0-9,]+)(?:\s*(?:\/|per)\s*night|\s*(?:a\s*night|nightly))?|\b(?:budget\s*(?:is|of)?\s*\$?([0-9,]+))\b|(?:বাজেট|টাকা|ডলার)\s*(?:হলো|হবে|হচ্ছে|is)?\s*\$?([0-9,]+)|([0-9,]+)\s*(?:ডলার|বাজেট)/i;
+      const budgetMatch = normalized.match(budgetRegex);
       if (budgetMatch) {
-        rawVal = budgetMatch[1] || budgetMatch[2];
+        rawVal = budgetMatch[1] || budgetMatch[2] || budgetMatch[3] || budgetMatch[4];
       }
     }
   }
 
   if (rawVal) {
     const amount = parseInt(rawVal.replace(/,/g, ''), 10);
-    
+
     // Determine scope
-    const isPerNight = /\b(?:per\s*night|\/night|a\s*night|nightly)\b/i.test(lower);
-    const isTotal = /\b(?:total|entire\s*stay|total\s*budget|all\s*together|total\s+accommodation\s+budget)\b/i.test(lower);
+    const isPerNight = /\b(?:per\s*night|\/night|a\s*night|nightly)\b/i.test(normalized) || /(?:প্রতি\s*রাত|\/রাত)/.test(raw);
+    const isTotal = /\b(?:total|entire\s*stay|total\s*budget|all\s*together|total\s+accommodation\s+budget)\b/i.test(normalized) || /(?:টোটাল|মোট|সম্পূর্ণ)/.test(raw);
     const scope: 'total_stay' | 'per_night' = isPerNight ? 'per_night' : isTotal ? 'total_stay' : (amount > 600 ? 'total_stay' : 'per_night');
 
     let calculatedPerNight: number | undefined;

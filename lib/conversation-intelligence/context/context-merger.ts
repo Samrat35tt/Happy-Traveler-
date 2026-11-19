@@ -130,10 +130,80 @@ export function mergeContextEntities(
       const isChanged = eT.adults !== fT.adults || eT.children_count !== fT.children_count || JSON.stringify(eT.children) !== JSON.stringify(fT.children);
 
       if (isChanged) {
-        // If fresh only has children or only adults, merge sensibly
         const mergedAdults = fT.adults > 0 ? fT.adults : eT.adults;
-        const mergedChildren = fT.children.length > 0 ? fT.children : eT.children;
-        const mergedCount = fT.children_count > 0 ? fT.children_count : (fT.children.length > 0 ? fT.children.length : eT.children_count);
+        let mergedChildren = [...eT.children];
+        let mergedCount = eT.children_count;
+
+        const relationalChild = fT.children.find(c => c.target_ref);
+
+        if (relationalChild && eT.children.length > 0) {
+          const targetAge = relationalChild.age;
+          if (relationalChild.target_ref === 'younger') {
+            // Find index of youngest child
+            let minIdx = 0;
+            let minAge = mergedChildren[0]?.age ?? 999;
+            for (let i = 1; i < mergedChildren.length; i++) {
+              if ((mergedChildren[i]?.age ?? 999) < minAge) {
+                minAge = mergedChildren[i]?.age ?? 999;
+                minIdx = i;
+              }
+            }
+            mergedChildren[minIdx] = {
+              age: targetAge,
+              age_band: relationalChild.age_band,
+            };
+          } else if (relationalChild.target_ref === 'older') {
+            // Find index of oldest child
+            let maxIdx = 0;
+            let maxAge = mergedChildren[0]?.age ?? -1;
+            for (let i = 1; i < mergedChildren.length; i++) {
+              if ((mergedChildren[i]?.age ?? -1) > maxAge) {
+                maxAge = mergedChildren[i]?.age ?? -1;
+                maxIdx = i;
+              }
+            }
+            mergedChildren[maxIdx] = {
+              age: targetAge,
+              age_band: relationalChild.age_band,
+            };
+          } else if (relationalChild.target_ref === 'first' && mergedChildren.length > 0) {
+            mergedChildren[0] = {
+              age: targetAge,
+              age_band: relationalChild.age_band,
+            };
+          } else if (relationalChild.target_ref === 'second' && mergedChildren.length > 1) {
+            mergedChildren[1] = {
+              age: targetAge,
+              age_band: relationalChild.age_band,
+            };
+          }
+          mergedCount = eT.children_count;
+        } else if (fT.children.length > 0) {
+          if (fT.children_count > 0 && fT.children_count !== eT.children_count) {
+            mergedChildren = fT.children;
+            mergedCount = fT.children_count;
+          } else if (fT.children.length === eT.children.length) {
+            mergedChildren = fT.children;
+            mergedCount = fT.children_count > 0 ? fT.children_count : eT.children_count;
+          } else if (fT.children.length === 1 && eT.children.length > 1) {
+            // Partial single child update: preserve untouched children
+            const singleFresh = fT.children[0];
+            let closestIdx = 0;
+            let minDiff = 999;
+            for (let i = 0; i < mergedChildren.length; i++) {
+              const diff = Math.abs((mergedChildren[i]?.age ?? 0) - (singleFresh.age ?? 0));
+              if (diff < minDiff) {
+                minDiff = diff;
+                closestIdx = i;
+              }
+            }
+            mergedChildren[closestIdx] = singleFresh;
+            mergedCount = eT.children_count;
+          } else {
+            mergedChildren = fT.children;
+            mergedCount = fT.children_count > 0 ? fT.children_count : fT.children.length;
+          }
+        }
 
         travelers = {
           value: {

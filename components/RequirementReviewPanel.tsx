@@ -135,6 +135,18 @@ export function RequirementReviewPanel({
     ?? canonicalState?.budget?.max_budget_per_night
     ?? parsedIntent?.maxBudgetPerNight;
 
+  const canonBudgetMeta = (canonBudget as any)?.budget_metadata;
+  const effBudgetScope: 'TOTAL_STAY' | 'PER_NIGHT' =
+    canonBudgetMeta?.scope === 'TOTAL_STAY' ? 'TOTAL_STAY' :
+    canonBudgetMeta?.scope === 'PER_NIGHT' ? 'PER_NIGHT' :
+    (typeof canonBudget?.value === 'object' && (canonBudget?.value?.scope === 'total_stay' || canonBudget?.value?.scope === 'TOTAL_STAY')) ? 'TOTAL_STAY' :
+    ((travelIntent?.budget as any)?.scope === 'TOTAL_STAY' || (travelIntent?.budget as any)?.scope === 'total_stay') ? 'TOTAL_STAY' :
+    (canonicalState?.budget?.scope === 'TOTAL_STAY' || canonicalState?.budget?.scope === 'total_stay') ? 'TOTAL_STAY' :
+    (typeof effMaxBudget === 'number' && effMaxBudget > 600 ? 'TOTAL_STAY' : 'PER_NIGHT');
+
+  const effCalculatedNightly = canonBudgetMeta?.calculated_per_night ?? (typeof canonBudget?.value === 'object' ? canonBudget?.value?.calculated_per_night : undefined);
+  const effDurationNights = (travelIntent?.dates as any)?.durationNights ?? (canonicalState?.dates as any)?.duration_nights;
+
   const effIsBudgetMandatory = canonBudget
     ? canonBudget.priority === 'MUST_HAVE'
     : (travelIntent?.budget?.maxBudget
@@ -178,9 +190,7 @@ export function RequirementReviewPanel({
   const effKidsClub = Boolean(
     canonKidsClub?.value ||
     travelIntent?.kidsFacilities?.kidsClub?.requested ||
-    parsedIntent?.requiresKidsClub ||
-    parsedIntent?.requiresActivities ||
-    parsedIntent?.keyAmenities?.includes('Kids Club')
+    parsedIntent?.requiresKidsClub
   );
   const effKidsClubPriority = canonKidsClub?.priority === 'MUST_HAVE' || travelIntent?.kidsFacilities?.kidsClub?.priority === 'MANDATORY' ? 'MANDATORY' : 'PREFERRED';
 
@@ -192,8 +202,7 @@ export function RequirementReviewPanel({
     travelIntent?.infantCare?.babysitting?.requested ||
     parsedIntent?.requiresCrib ||
     parsedIntent?.requiresInfantCare ||
-    parsedIntent?.requiresBabysitting ||
-    parsedIntent?.keyAmenities?.includes('Baby Gear')
+    parsedIntent?.requiresBabysitting
   );
   const effInfantCareLabel = travelIntent?.infantCare?.cribOrCot?.requested || parsedIntent?.requiresCrib
     ? "Baby Crib & Nursery Gear"
@@ -296,10 +305,7 @@ export function RequirementReviewPanel({
       ? `${travelIntent.dates.checkInDate} to ${travelIntent.dates.checkOutDate}`
       : (parsedIntent?.dates || (parsedIntent?.checkInDate && parsedIntent?.checkOutDate ? `${parsedIntent.checkInDate} to ${parsedIntent.checkOutDate}` : null)));
 
-  const isSearchAuthorized = Boolean(
-    searchAuth?.isSearchAuthorized ||
-    (effDestination && (effMaxBudget || effConnectingRequested || effAdults > 0))
-  );
+  const isSearchAuthorized = Boolean(searchAuth?.isSearchAuthorized);
 
   const handleSendCorrection = (field: string, customVal?: string) => {
     const textToSend = (customVal !== undefined ? customVal : correctionInput).trim();
@@ -1290,9 +1296,19 @@ export function RequirementReviewPanel({
             </div>
             <p className="text-xs text-gray-800">
               {effMaxBudget ? (
-                <span className="font-semibold">
-                  Max ${effMaxBudget} {travelIntent?.budget?.currency || "USD"} per night
-                  <span className="text-gray-500 font-normal"> (Static rate; excludes taxes & resort fees)</span>
+                <span className="font-semibold flex flex-col gap-0.5">
+                  <span>
+                    {effBudgetScope === 'TOTAL_STAY'
+                      ? `Maximum total stay budget: $${effMaxBudget.toLocaleString()} ${travelIntent?.budget?.currency || "USD"}`
+                      : `Maximum budget: $${effMaxBudget.toLocaleString()} ${travelIntent?.budget?.currency || "USD"} per night`}
+                  </span>
+                  {effBudgetScope === 'TOTAL_STAY' && effCalculatedNightly ? (
+                    <span className="text-gray-500 font-normal text-[11px]">
+                      Approximately ${effCalculatedNightly}/night{effDurationNights ? ` for a ${effDurationNights}-night stay` : ''}
+                    </span>
+                  ) : (
+                    <span className="text-gray-500 font-normal text-[11px]"> (Excludes taxes & resort fees)</span>
+                  )}
                 </span>
               ) : (
                 <span className="text-gray-400 italic">No budget limit set</span>

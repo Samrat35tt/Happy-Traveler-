@@ -491,7 +491,7 @@ export async function understandTravelRequirements(
     totalGuests: travelIntent.familyComposition.totalGuests,
     minRoomCapacity: travelIntent.familyComposition.totalGuests,
     hasMandatoryCapacity: Boolean(travelIntent.familyComposition.totalGuests && travelIntent.familyComposition.totalGuests > 0),
-    requiresInfantCare: travelIntent.infantCare.infantCare.requested || travelIntent.familyComposition.ageBands.infants > 0,
+    requiresInfantCare: Boolean(travelIntent.infantCare.infantCare.requested),
     requiresBabysitting: travelIntent.infantCare.babysitting.requested,
     requiresCrib: travelIntent.infantCare.cribOrCot.requested,
     requiresConnectingRooms: travelIntent.accommodation.connectingRooms.requested,
@@ -519,7 +519,17 @@ export async function understandTravelRequirements(
     isClarificationNeeded: missingInfo.clarificationRequired,
     clarificationPrompt: missingInfo.clarificationPrompt,
     preferredCategory: travelIntent.accommodation.hotelCategory,
-    keyAmenities: ['Pool', 'Kids Club'],
+    keyAmenities: (() => {
+      const amenities: string[] = [];
+      if (travelIntent.kidsFacilities.pool.requested) amenities.push('Pool');
+      if (travelIntent.kidsFacilities.kidsClub.requested) amenities.push('Kids Club');
+      if (travelIntent.kitchen.type !== 'NONE' && travelIntent.kitchen.type !== 'UNKNOWN') amenities.push('Kitchen');
+      if (travelIntent.laundry.type !== 'NONE' && travelIntent.laundry.type !== 'UNKNOWN') amenities.push('Laundry');
+      if (/\bbreakfast\b/i.test(userMessage) || /ব্রেকফাস্ট|নাস্তা/.test(userMessage)) amenities.push('Breakfast');
+      if (/\bparking|garage\b/i.test(userMessage) || /পার্কিং/.test(userMessage)) amenities.push('Parking');
+      if (travelIntent.accommodation.connectingRooms.requested) amenities.push('Connecting Rooms');
+      return amenities;
+    })(),
     summaryOfIntent: userMessage.slice(0, 100),
     phase6: rawOutput,
   };

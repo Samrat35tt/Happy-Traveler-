@@ -1,3 +1,4 @@
+process.env.HAPPYTRAVELER_ALLOW_SYNTHETIC_TEST_DATA = 'true';
 import assert from 'assert';
 import { fallbackRuleBasedParser } from '../lib/engine/openai';
 import { evaluateHotelRAG } from '../lib/engine/rag-engine';
@@ -454,7 +455,7 @@ async function runAllTests() {
       amenities: ['Pool', 'Kids Club', 'Babysitting']
     });
 
-    const result = await runHappyTravelerEngine('আমাদের ২ বছর ও ৭ বছরের বাচ্চা নিয়ে অরল্যান্ডো যেতে চাই, বাজেট ৪০০ ডলার', {
+    const result = await runHappyTravelerEngine('আমাদের ২ বছর ও ৭ বছরের বাচ্চা নিয়ে অরল্যান্ডোতে হোটেল খুঁজুন, বাজেট ৪০০ ডলার', {
       destination: 'Orlando, FL',
     });
 

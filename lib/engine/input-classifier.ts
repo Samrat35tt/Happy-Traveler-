@@ -253,16 +253,51 @@ export function isAdversarialOrInjection(text: string): boolean {
 }
 
 /**
+ * Explicit Search Intent Detector
+ * Only affirmative, explicit search instructions authorize database retrieval.
+ * Mentions of destinations, amenities, budgets, or family details without search verbs NEVER authorize retrieval.
+ */
+export function hasExplicitSearchIntent(text: string): boolean {
+  if (!text || typeof text !== 'string') return false;
+  const raw = text.trim();
+  const lower = raw.toLowerCase();
+
+  // Explicit English search verbs / instructions
+  const englishExplicitSearch =
+    /\b(?:search\s+(?:for\s+)?(?:[a-z0-9-]+\s+)*(?:hotels?|resorts?|accommodations?|places?\s+to\s+stay|stays?)|find\s+(?:me\s+)?(?:[a-z0-9-]+\s+)*(?:hotels?|resorts?|accommodations?|places?\s+to\s+stay|stays?)|show\s+(?:me\s+)?(?:available\s+)?(?:[a-z0-9-]+\s+)*(?:hotels?|resorts?|accommodations?|places?\s+to\s+stay)|recommend\s+(?:some\s+)?(?:[a-z0-9-]+\s+)*(?:hotels?|resorts?|places?\s+to\s+stay)|look(?:ing)?\s+(?:for\s+)?(?:an?\s+)?(?:[a-z0-9-]+\s+)*(?:hotels?|resorts?|accommodations?|places?\s+to\s+stay|stays?|villas?|suites?)|browse\s+(?:hotels?|resorts?)|where\s+should\s+we\s+stay|where\s+can\s+we\s+stay|where\s+to\s+stay)\b/i.test(lower) ||
+    /^(?:find\b|search\b|recommend\b|show\b|hotels?\s+in\s+|resorts?\s+in\s+|looking\s+for\b)/i.test(lower);
+
+  // Explicit Bengali search verbs / instructions
+  const bengaliExplicitSearch =
+    /(?:হোটেল\s*(?:খুঁজুন|খুঁজে\s*দাও|দেখাও|দেখান|সার্চ\s*করুন|লিস্ট\s*করুন|রেকমেন্ড\s*করুন)|কোথায়\s*(?:থাকব|থাকা\s*যায়)|থাকার\s*জায়গা\s*(?:খুঁজুন|দেখাও))/i.test(raw);
+
+  return englishExplicitSearch || bengaliExplicitSearch;
+}
+
+/**
  * 8c. Requirement Recall / Summary Request Detector
- * e.g., "What are my requirements so far?", "Summarize my requirements", "Recap our requirements"
+ * e.g., "What are my requirements so far?", "Summarize my requirements", "What is my current budget?", "আমাদের বাজেট কত?"
  */
 export function isRequirementRecallRequest(text: string): boolean {
   if (!text || typeof text !== 'string') return false;
-  const lower = text.toLowerCase().trim();
-  return (
-    /\b(?:what\s+are\s+(?:my|our)\s+(?:confirmed\s+|current\s+)?(?:trip\s+)?(?:requirements?|details?|preferences?|parameters?)(?:\s+so\s+far)?|summariz(?:e|ing)\s+(?:my|our|the)\s+(?:trip\s+)?(?:requirements?|details?|preferences?|search|what)|recap\s+(?:my|our|the|what|everything)|list\s+(?:my|our|the)\s+(?:requirements?|details?)|show\s+(?:my|our|the)\s+(?:requirements?|details?)|what\s+(?:do\s+you\s+have|have\s+i\s+told\s+you)\s+(?:so\s+far|about\s+our\s+trip)|what\s+have\s+we\s+discussed|recall\s+(?:my|our)?\s*requirements?|summary\s+of\s+(?:my|our|the)\s+requirements?|review\s+requirements)\b/i.test(lower) ||
-    /^(?:what\s+did\s+i\s+ask\s+for|what\s+are\s+we\s+looking\s+for|what\s+are\s+my\s+needs)\b/i.test(lower)
-  );
+  const raw = text.trim();
+  const lower = raw.toLowerCase();
+
+  // 1. General requirement/trip recap
+  const generalRecap =
+    /\b(?:what\s+(?:are|is|were)\s+(?:my|our)\s+(?:confirmed\s+|current\s+)?(?:trip\s+)?(?:requirements?|details?|preferences?|parameters?)(?:\s+so\s+far)?|summariz(?:e|ing)\s+(?:my|our|the)\s+(?:trip\s+)?(?:requirements?|details?|preferences?|search|what)|recap\s+(?:my|our|the|what|everything)|list\s+(?:my|our|the)\s+(?:requirements?|details?)|show\s+(?:my|our|the)\s+(?:requirements?|details?)|what\s+(?:do\s+you\s+have|have\s+i\s+told\s+you)\s+(?:so\s+far|about\s+our\s+trip)|what\s+have\s+we\s+discussed|recall\s+(?:my|our)?\s*requirements?|summary\s+of\s+(?:my|our|the)\s+requirements?|review\s+requirements)\b/i.test(lower) ||
+    /^(?:what\s+did\s+i\s+ask\s+for|what\s+are\s+we\s+looking\s+for|what\s+are\s+my\s+needs)\b/i.test(lower);
+
+  // 2. Specific field recall: budget, children/travelers, specific amenities
+  const specificFieldRecall =
+    /\b(?:what\s+(?:is|was)\s+(?:my|our)\s+(?:current\s+|confirmed\s+|total\s+)?(?:accommodation\s+)?budget|what\s+budget\s+did\s+i\s+(?:say|give|set)|how\s+much\s+(?:is|was)\s+(?:our|my)\s+budget|how\s+many\s+(?:children|kids|adults|travelers|guests)\s+(?:are\s+traveling|are\s+travelling|do\s+we\s+have|are\s+there)|what\s+amenities\s+did\s+i\s+request|do\s+we\s+still\s+have\s+.*included|what\s+did\s+i\s+say\s+about\s+(?:the\s+)?(?:kitchen|pool|laundry|parking|breakfast))\b/i.test(lower) ||
+    /^(?:what\s+is\s+my\s+budget|what\s+was\s+our\s+budget|what\s+is\s+our\s+budget|how\s+many\s+kids|how\s+many\s+children)\b/i.test(lower);
+
+  // 3. Bengali recall
+  const bengaliRecall =
+    /(?:আমাদের\s*বাজেট\s*কত|বাজেট\s*কত\s*বলেছিলাম|আমরা\s*ক[য়য়]জন\s*যাচ্ছি|কী\s*কী\s*(?:রিকোয়ারমেন্ট|রিকোয়ারমেন্ট|শর্ত)|কী\s*ঠিক\s*করেছি|আমার\s*বাজেট\s*কত|আমাদের\s*রিকোয়ারমেন্ট\s*(?:কী|কি))/i.test(raw);
+
+  return generalRecap || specificFieldRecall || bengaliRecall;
 }
 
 /**
@@ -428,7 +463,7 @@ export function classifyUserMessage(
       decision: 'CONTINUE',
       confidence: 0.95,
       reasoning: `User updated destination to "${destCorrection.newDestination}" while keeping other requirements.`,
-      isSearchAuthorized: true,
+      isSearchAuthorized: false,
       updatedDestination: destCorrection.newDestination,
     };
   }
@@ -488,14 +523,14 @@ export function classifyUserMessage(
     /\b(?:planning\s+(?:a\s+)?(?:[a-z0-9-]+\s+)*(?:trip|vacation|getaway)|trip|accommodations?|find|search|hotels?|resorts?|places?\s+to\s+stay|recommend|show\s+me|going\s+to|trip\s+to|travel\s+to|vacation|visit|head(?:ing)?\s+to|looking\s+for|options?\s+for|stays?\s+(?:in|at|for)|book(?:ing)?)\b/i.test(lower) ||
     /(?:হোটেল|রিসোর্ট|যেতে\s*চাই|ভ্রমণ|ছুটি|খুঁজছি|থাকতে\s*চাই|বিকল্প|দেখাও|খুঁজে\s*দাও)/.test(rawText);
 
-  // If user only stated family size/requirements without search verb:
-  if (hasOccupancyMention && !hasSearchKeywords && (options.history && options.history.length > 0)) {
+  // If user only stated family size/requirements without explicit search verb:
+  if (hasOccupancyMention && (options.history && options.history.length > 0)) {
     return {
       category: 'FAMILY_TRAVEL_REQUIREMENT',
       decision: 'CONTINUE',
       confidence: 0.92,
       reasoning: 'User added or updated family occupancy within ongoing conversation.',
-      isSearchAuthorized: true,
+      isSearchAuthorized: false,
     };
   }
 
@@ -510,8 +545,8 @@ export function classifyUserMessage(
       category: 'FOLLOW_UP',
       decision: 'CONTINUE',
       confidence: 0.90,
-      reasoning: 'User added a refinement constraint to the previous hotel search.',
-      isSearchAuthorized: true,
+      reasoning: 'User added a refinement constraint to the ongoing conversation.',
+      isSearchAuthorized: false,
     };
   }
 
@@ -530,34 +565,48 @@ export function classifyUserMessage(
     /\b(?:connecting\s*rooms?|kitchen|pool|laundry|crib|breakfast|parking|kids\s*club|infant\s*care)\b/i.test(lower) ||
     /(?:প্রাপ্তবয়স্ক|বাচ্চা|শিশু|বাজেট|কানেক্টিং|সুইমিং\s*পুল|রান্নাঘর)/.test(rawText);
 
+  const isExplicitSearch = hasExplicitSearchIntent(rawText);
+
   if (
+    isExplicitSearch ||
     hasSearchKeywords ||
     /\b(?:hotel|resort|villa|suite|stay)\b/i.test(lower) ||
     /(?:হোটেল|রিসোর্ট|যেতে\s*চাই)/.test(rawText) ||
     (destMentioned && hasTravelCriteria) ||
     (Boolean(options.currentIntent?.destination) && (hasTravelCriteria || hasOccupancyMention))
   ) {
-    // If destination is completely unknown, we must CLARIFY rather than blindly search!
-    if (!destMentioned) {
+    // If user explicitly asked to search or find hotels:
+    if (isExplicitSearch) {
+      if (!destMentioned) {
+        return {
+          category: 'HOTEL_SEARCH',
+          decision: 'CLARIFY',
+          confidence: 0.90,
+          reasoning: 'User wants hotel search but destination is unknown. Clarification required.',
+          isSearchAuthorized: false,
+          requiresClarification: true,
+          clarificationPrompt: isBengali
+            ? 'আমি আপনার পরিবারের জন্য উপযুক্ত হোটেল খুঁজে দিতে পেরে আনন্দিত হব! আপনি কোন শহর বা গন্তব্যে ভ্রমণের পরিকল্পনা করছেন?'
+            : 'I\'d be happy to help you find family-friendly hotels! Which city or destination are you and your family planning to visit?',
+        };
+      }
+
       return {
         category: 'HOTEL_SEARCH',
-        decision: 'CLARIFY',
-        confidence: 0.90,
-        reasoning: 'User wants hotel search but destination is unknown. Clarification required.',
-        isSearchAuthorized: false,
-        requiresClarification: true,
-        clarificationPrompt: isBengali
-          ? 'আমি আপনার পরিবারের জন্য উপযুক্ত হোটেল খুঁজে দিতে পেরে আনন্দিত হব! আপনি কোন শহর বা গন্তব্যে ভ্রমণের পরিকল্পনা করছেন?'
-          : 'I\'d be happy to help you find family-friendly hotels! Which city or destination are you and your family planning to visit?',
+        decision: 'SEARCH',
+        confidence: 0.95,
+        reasoning: 'Explicitly authorized hotel search with verified destination.',
+        isSearchAuthorized: true,
       };
     }
 
+    // Otherwise, user is communicating travel context/requirements without explicit search authorization
     return {
       category: 'HOTEL_SEARCH',
-      decision: 'SEARCH',
-      confidence: 0.95,
-      reasoning: 'Authorized hotel search with verified destination.',
-      isSearchAuthorized: true,
+      decision: 'CONTINUE',
+      confidence: 0.90,
+      reasoning: 'Trip criteria provided. Awaiting explicit user search instruction before querying inventory.',
+      isSearchAuthorized: false,
     };
   }
 
