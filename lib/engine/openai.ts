@@ -578,9 +578,8 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   if (lower.includes('spa') || lower.includes('massage')) keyAmenities.push('Spa');
   if (lower.includes('suite') || lower.includes('2-bedroom') || lower.includes('family suite')) keyAmenities.push('Family Suite');
   if (lower.includes('crib') || lower.includes('pack and play') || lower.includes('pack n play')) keyAmenities.push('Baby Gear');
-  if (keyAmenities.length === 0) {
-    keyAmenities.push('Pool', 'Kids Club');
-  }
+  // Do not invent amenities when the user has not requested any.
+  // An empty list is meaningful and must remain empty.
 
   const requiresActivities = /children['’\s]*activities|activities\s+for\s+children|kids\s*activities|family\s*activit(?:y|ies)|family\s*activity\s*program|activity\s*program|kids\s*program|পারিবারিক\s*কার্যক্রম|বাচ্চাদের\s*কার্যক্রম/i.test(lower);
   const requiresChildrenActivities = requiresActivities;
