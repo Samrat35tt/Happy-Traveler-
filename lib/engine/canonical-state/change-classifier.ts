@@ -244,6 +244,92 @@ export function classifyContextChange(
     });
   }
 
+  // Kids Club removal
+  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|without)\s+(?:the\s+|a\s+)?(?:kids\s*club|children['’\s]*club|child\s*care)\b/i.test(lower) ||
+      /\bkids\s*club\s+(?:is\s+)?not\s+required\b/i.test(lower)) {
+    signals.push({
+      changeType: 'REMOVAL',
+      field: 'kids_club',
+      value: false,
+      priority: 'INFORMATIONAL',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: 'Customer explicitly retracted kids club requirement',
+      isCorrection: false,
+      isRemoval: true,
+      isConfirmation: false,
+      isReaddition: false,
+    });
+  }
+
+  // Infant Care / Crib removal
+  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|without)\s+(?:the\s+|a\s+)?(?:infant\s*care|crib|cot|baby\s*gear|babysitt(?:ing|er))\b/i.test(lower)) {
+    signals.push({
+      changeType: 'REMOVAL',
+      field: 'infant_care',
+      value: false,
+      priority: 'INFORMATIONAL',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: 'Customer explicitly retracted infant care / crib requirement',
+      isCorrection: false,
+      isRemoval: true,
+      isConfirmation: false,
+      isReaddition: false,
+    });
+  }
+
+  // Shuttle removal
+  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|without)\s+(?:the\s+|a\s+)?(?:airport\s*shuttle|theme\s*park\s*shuttle|shuttle)\b/i.test(lower)) {
+    signals.push({
+      changeType: 'REMOVAL',
+      field: 'shuttle',
+      value: false,
+      priority: 'INFORMATIONAL',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: 'Customer explicitly retracted shuttle requirement',
+      isCorrection: false,
+      isRemoval: true,
+      isConfirmation: false,
+      isReaddition: false,
+    });
+  }
+
+  // Breakfast removal
+  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|without)\s+(?:the\s+|a\s+)?(?:free\s+breakfast|complimentary\s+breakfast|breakfast)\b/i.test(lower)) {
+    signals.push({
+      changeType: 'REMOVAL',
+      field: 'breakfast',
+      value: false,
+      priority: 'INFORMATIONAL',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: 'Customer explicitly retracted breakfast requirement',
+      isCorrection: false,
+      isRemoval: true,
+      isConfirmation: false,
+      isReaddition: false,
+    });
+  }
+
+  // Beachfront removal
+  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|without)\s+(?:the\s+|a\s+)?(?:beachfront|oceanfront|beach\s*access)\b/i.test(lower)) {
+    signals.push({
+      changeType: 'REMOVAL',
+      field: 'beachfront',
+      value: false,
+      priority: 'INFORMATIONAL',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: 'Customer explicitly retracted beachfront requirement',
+      isCorrection: false,
+      isRemoval: true,
+      isConfirmation: false,
+      isReaddition: false,
+    });
+  }
+
   // ─── 2. DESTINATION DETECTION, CORRECTION & RE-ADDITION ───────────────────────
   let detectedDestination: string | null = null;
 
@@ -875,6 +961,279 @@ export function classifyContextChange(
         isReaddition: Boolean(removedPet),
       });
     }
+  }
+
+  // Kids Club addition/re-addition
+  const kidsClubMentioned = /\b(?:kids\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities)|কিডস\s*ক্লাব)\b/i.test(lower);
+  const isKidsClubRetracted = signals.some((s) => s.field === 'kids_club' && s.isRemoval);
+  if (kidsClubMentioned && !isKidsClubRetracted) {
+    const existing = getActiveRequirementForField(state, 'kids_club');
+    const removed = getRemovedRequirementForField(state, 'kids_club');
+    const isMandatory = /\b(?:must\s*have|mandatory|required|strictly|need)\s+.*kids\s*club\b/i.test(lower) || /\bkids\s*club\s+is\s+(?:mandatory|must)\b/i.test(lower);
+    const priority: RequirementPriority = isMandatory ? 'MUST_HAVE' : 'PREFERRED';
+    if (existing) {
+      signals.push({
+        changeType: existing.priority !== priority ? 'CORRECTION' : 'EXISTING_INFORMATION',
+        field: 'kids_club',
+        value: true,
+        priority,
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: existing.priority !== priority ? `Kids club priority updated to ${priority}` : 'Kids club already active',
+        isCorrection: existing.priority !== priority,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    } else {
+      signals.push({
+        changeType: 'ADDITION',
+        field: 'kids_club',
+        value: true,
+        priority,
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: removed ? 'Re-added kids club requirement after prior retraction' : 'Customer requested kids club',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: Boolean(removed),
+      });
+    }
+  }
+
+  // Infant Care / Crib addition/re-addition
+  const infantCareMentioned = /\b(?:infant\s*care|baby\s*(?:crib|cot|gear|food)|crib|cot|pack\s*['’n\s-]*play|nursery|daycare|babysitt(?:ing|er))\b/i.test(lower);
+  const isInfantCareRetracted = signals.some((s) => s.field === 'infant_care' && s.isRemoval);
+  if (infantCareMentioned && !isInfantCareRetracted) {
+    const existing = getActiveRequirementForField(state, 'infant_care');
+    const removed = getRemovedRequirementForField(state, 'infant_care');
+    const isMandatory = /\b(?:must\s*have|mandatory|required|strictly|need)\s+.*(?:crib|infant|baby)\b/i.test(lower) || /\b(?:crib|infant\s*care)\s+is\s+(?:mandatory|must)\b/i.test(lower);
+    const priority: RequirementPriority = isMandatory ? 'MUST_HAVE' : 'PREFERRED';
+    if (existing) {
+      signals.push({
+        changeType: existing.priority !== priority ? 'CORRECTION' : 'EXISTING_INFORMATION',
+        field: 'infant_care',
+        value: true,
+        priority,
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: existing.priority !== priority ? `Infant care / crib priority updated to ${priority}` : 'Infant care already active',
+        isCorrection: existing.priority !== priority,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    } else {
+      signals.push({
+        changeType: 'ADDITION',
+        field: 'infant_care',
+        value: true,
+        priority,
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: removed ? 'Re-added infant care / crib requirement after prior retraction' : 'Customer requested infant care / crib',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: Boolean(removed),
+      });
+    }
+  }
+
+  // Shuttle addition/re-addition
+  const shuttleMentioned = /\b(?:airport\s*shuttle|theme\s*park\s*shuttle|free\s*shuttle|shuttle\s*service|shuttle|শাটল)\b/i.test(lower);
+  const isShuttleRetracted = signals.some((s) => s.field === 'shuttle' && s.isRemoval);
+  if (shuttleMentioned && !isShuttleRetracted) {
+    const existing = getActiveRequirementForField(state, 'shuttle');
+    const removed = getRemovedRequirementForField(state, 'shuttle');
+    const isMandatory = /\b(?:must\s*have|mandatory|required|strictly|need)\s+.*shuttle\b/i.test(lower) || /\bshuttle\s+is\s+(?:mandatory|must)\b/i.test(lower);
+    const priority: RequirementPriority = isMandatory ? 'MUST_HAVE' : 'PREFERRED';
+    if (existing) {
+      signals.push({
+        changeType: 'EXISTING_INFORMATION',
+        field: 'shuttle',
+        value: true,
+        priority,
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Shuttle already active',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    } else {
+      signals.push({
+        changeType: 'ADDITION',
+        field: 'shuttle',
+        value: true,
+        priority,
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: removed ? 'Re-added shuttle requirement after prior retraction' : 'Customer requested shuttle transportation',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: Boolean(removed),
+      });
+    }
+  }
+
+  // Breakfast addition/re-addition
+  const breakfastMentioned = /\b(?:free\s*breakfast|complimentary\s*breakfast|breakfast\s*included|breakfast|নাস্তা)\b/i.test(lower);
+  const isBreakfastRetracted = signals.some((s) => s.field === 'breakfast' && s.isRemoval);
+  if (breakfastMentioned && !isBreakfastRetracted) {
+    const existing = getActiveRequirementForField(state, 'breakfast');
+    const removed = getRemovedRequirementForField(state, 'breakfast');
+    const isMandatory = /\b(?:must\s*have|mandatory|required|strictly|need)\s+.*breakfast\b/i.test(lower) || /\bbreakfast\s+is\s+(?:mandatory|must)\b/i.test(lower);
+    const priority: RequirementPriority = isMandatory ? 'MUST_HAVE' : 'PREFERRED';
+    if (existing) {
+      signals.push({
+        changeType: 'EXISTING_INFORMATION',
+        field: 'breakfast',
+        value: true,
+        priority,
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Breakfast already active',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    } else {
+      signals.push({
+        changeType: 'ADDITION',
+        field: 'breakfast',
+        value: true,
+        priority,
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: removed ? 'Re-added breakfast requirement after prior retraction' : 'Customer requested breakfast',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: Boolean(removed),
+      });
+    }
+  }
+
+  // Beachfront addition/re-addition
+  const beachfrontMentioned = /\b(?:beachfront|oceanfront|beach\s*access|direct\s*beach|on\s+the\s+beach|সৈকত)\b/i.test(lower);
+  const isBeachfrontRetracted = signals.some((s) => s.field === 'beachfront' && s.isRemoval);
+  if (beachfrontMentioned && !isBeachfrontRetracted) {
+    const existing = getActiveRequirementForField(state, 'beachfront');
+    const removed = getRemovedRequirementForField(state, 'beachfront');
+    const isMandatory = /\b(?:must\s*have|mandatory|required|strictly|need)\s+.*beach\b/i.test(lower) || /\bbeach\s+is\s+(?:mandatory|must)\b/i.test(lower);
+    const priority: RequirementPriority = isMandatory ? 'MUST_HAVE' : 'PREFERRED';
+    if (existing) {
+      signals.push({
+        changeType: 'EXISTING_INFORMATION',
+        field: 'beachfront',
+        value: true,
+        priority,
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: 'Beachfront already active',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: true,
+        isReaddition: false,
+      });
+    } else {
+      signals.push({
+        changeType: 'ADDITION',
+        field: 'beachfront',
+        value: true,
+        priority,
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: removed ? 'Re-added beachfront requirement after prior retraction' : 'Customer requested beachfront access',
+        isCorrection: false,
+        isRemoval: false,
+        isConfirmation: false,
+        isReaddition: Boolean(removed),
+      });
+    }
+  }
+
+  // Family Suite / Room Type addition/re-addition
+  const roomTypeMentioned = /\b(?:family\s*suites?|multi[- ]bedroom|2[- ]bedroom|two[- ]bedroom|separate\s*(?:living|bedroom))\b/i.test(lower);
+  const isRoomTypeRetracted = signals.some((s) => s.field === 'room_type' && s.isRemoval);
+  if (roomTypeMentioned && !isRoomTypeRetracted) {
+    const existing = getActiveRequirementForField(state, 'room_type');
+    const removed = getRemovedRequirementForField(state, 'room_type');
+    signals.push({
+      changeType: existing ? 'EXISTING_INFORMATION' : 'ADDITION',
+      field: 'room_type',
+      value: 'Family Suite',
+      priority: 'MUST_HAVE',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: existing ? 'Family Suite already active' : (removed ? 'Re-added Family Suite requirement' : 'Customer requested Family Suite'),
+      isCorrection: false,
+      isRemoval: false,
+      isConfirmation: Boolean(existing),
+      isReaddition: Boolean(removed),
+    });
+  }
+
+  // Accessibility addition/re-addition
+  const accessibilityMentioned = /\b(?:accessible\s*room|roll[- ]in\s*shower|wheelchair\s*accessible|elevator\s*access|step[- ]free\s*access)\b/i.test(lower);
+  const isAccessibilityRetracted = signals.some((s) => s.field === 'accessibility' && s.isRemoval);
+  if (accessibilityMentioned && !isAccessibilityRetracted) {
+    const existing = getActiveRequirementForField(state, 'accessibility');
+    const removed = getRemovedRequirementForField(state, 'accessibility');
+    signals.push({
+      changeType: existing ? 'EXISTING_INFORMATION' : 'ADDITION',
+      field: 'accessibility',
+      value: true,
+      priority: 'MUST_HAVE',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: existing ? 'Accessibility already active' : (removed ? 'Re-added accessibility requirement' : 'Customer requested accessible facilities'),
+      isCorrection: false,
+      isRemoval: false,
+      isConfirmation: Boolean(existing),
+      isReaddition: Boolean(removed),
+    });
+  }
+
+  // Fitness & Spa addition/re-addition
+  const fitnessMentioned = /\b(?:fitness\s*center|gym|workout\s*room|exercise)\b/i.test(lower);
+  if (fitnessMentioned) {
+    const existing = getActiveRequirementForField(state, 'fitness');
+    signals.push({
+      changeType: existing ? 'EXISTING_INFORMATION' : 'ADDITION',
+      field: 'fitness',
+      value: true,
+      priority: 'PREFERRED',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: 'Customer requested fitness facilities',
+      isCorrection: false,
+      isRemoval: false,
+      isConfirmation: Boolean(existing),
+      isReaddition: false,
+    });
+  }
+  const spaMentioned = /\b(?:spa\s*services?|wellness\s*center|sauna|massage)\b/i.test(lower);
+  if (spaMentioned) {
+    const existing = getActiveRequirementForField(state, 'spa');
+    signals.push({
+      changeType: existing ? 'EXISTING_INFORMATION' : 'ADDITION',
+      field: 'spa',
+      value: true,
+      priority: 'PREFERRED',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: 'Customer requested spa facilities',
+      isCorrection: false,
+      isRemoval: false,
+      isConfirmation: Boolean(existing),
+      isReaddition: false,
+    });
   }
 
   // Budget addition / re-addition / correction

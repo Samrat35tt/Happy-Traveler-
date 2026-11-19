@@ -572,6 +572,12 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   if (lower.includes('breakfast') || lower.includes('নাস্তা')) keyAmenities.push('Breakfast');
   if (lower.includes('shuttle') || lower.includes('শাটল')) keyAmenities.push('Shuttle');
   if (lower.includes('kitchen') || lower.includes('রান্নাঘর')) keyAmenities.push('Kitchen');
+  if (lower.includes('parking') || lower.includes('গ্যারেজ')) keyAmenities.push('Parking');
+  if (lower.includes('pet-friendly') || lower.includes('pet friendly') || lower.includes('dog')) keyAmenities.push('Pet Friendly');
+  if (lower.includes('gym') || lower.includes('fitness')) keyAmenities.push('Fitness Center');
+  if (lower.includes('spa') || lower.includes('massage')) keyAmenities.push('Spa');
+  if (lower.includes('suite') || lower.includes('2-bedroom') || lower.includes('family suite')) keyAmenities.push('Family Suite');
+  if (lower.includes('crib') || lower.includes('pack and play') || lower.includes('pack n play')) keyAmenities.push('Baby Gear');
   if (keyAmenities.length === 0) {
     keyAmenities.push('Pool', 'Kids Club');
   }

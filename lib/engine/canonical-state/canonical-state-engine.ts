@@ -64,6 +64,9 @@ export function mapCanonicalStateToParsedIntent(
   const laundryReq = active.find((r) => r.field === 'laundry');
   const connectingReq = active.find((r) => r.field === 'connecting_rooms');
   const infantCareReq = active.find((r) => r.field === 'infant_care');
+  const kidsClubReq = active.find((r) => r.field === 'kids_club');
+  const shuttleReq = active.find((r) => r.field === 'shuttle');
+  const accessibilityReq = active.find((r) => r.field === 'accessibility');
 
   let checkInDate: string | null = null;
   let checkOutDate: string | null = null;
@@ -93,8 +96,8 @@ export function mapCanonicalStateToParsedIntent(
     } else if (r.priority === 'PREFERRED') {
       preferences.push(r.field);
     }
-    if (['pool', 'kitchen', 'laundry', 'connecting_rooms', 'beachfront', 'parking'].includes(r.field) && r.value) {
-      const label = r.field.charAt(0).toUpperCase() + r.field.slice(1).replace('_', ' ');
+    if (['pool', 'kitchen', 'laundry', 'connecting_rooms', 'beachfront', 'parking', 'kids_club', 'infant_care', 'shuttle', 'breakfast', 'room_type', 'accessibility', 'pet_friendly', 'fitness', 'spa'].includes(r.field) && r.value) {
+      const label = r.field.charAt(0).toUpperCase() + r.field.slice(1).replace(/_/g, ' ');
       if (!keyAmenities.includes(label)) keyAmenities.push(label);
     }
   }
@@ -154,6 +157,9 @@ export function mapCanonicalStateToParsedIntent(
     requiresSharedGuestLaundry: laundryReq?.value === 'SHARED_GUEST_LAUNDRY',
     requiresLaundryService: laundryReq?.value === 'LAUNDRY_SERVICE',
     requiresPool: Boolean(poolReq?.value),
+    requiresKidsClub: Boolean(kidsClubReq?.value),
+    requiresShuttle: Boolean(shuttleReq?.value),
+    requiresAccessibleRoom: Boolean(accessibilityReq?.value),
     preferredCategory: null,
     keyAmenities,
     mandatoryRequirements: mandatory,

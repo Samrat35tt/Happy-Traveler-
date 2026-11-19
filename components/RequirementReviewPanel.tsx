@@ -20,6 +20,17 @@ import {
   ArrowRight,
   ShieldAlert,
   Waves,
+  Baby,
+  Smile,
+  Bus,
+  Coffee,
+  Car,
+  Palmtree,
+  Dumbbell,
+  Dog,
+  Bed,
+  Plus,
+  SlidersHorizontal,
 } from "lucide-react";
 import { StructuredTravelRequirementOutput } from "@/lib/engine/types";
 
@@ -70,6 +81,17 @@ export function RequirementReviewPanel({
   const canonLaundry = getReq('laundry');
   const canonPool = getReq('pool');
   const canonDates = getReq('dates');
+  const canonKidsClub = getReq('kids_club');
+  const canonInfantCare = getReq('infant_care');
+  const canonShuttle = getReq('shuttle');
+  const canonBreakfast = getReq('breakfast');
+  const canonParking = getReq('parking');
+  const canonBeachfront = getReq('beachfront');
+  const canonRoomType = getReq('room_type');
+  const canonAccessibility = getReq('accessibility');
+  const canonPetFriendly = getReq('pet_friendly');
+  const canonFitness = getReq('fitness');
+  const canonSpa = getReq('spa');
 
   // Robust values prioritized by canonicalState (authoritative) -> travelIntent -> parsedIntent
   const effDestination = canonDest?.value
@@ -152,6 +174,120 @@ export function RequirementReviewPanel({
     ? true
     : Boolean(parsedIntent?.requiresPool);
 
+  // Kids Club
+  const effKidsClub = Boolean(
+    canonKidsClub?.value ||
+    travelIntent?.kidsFacilities?.kidsClub?.requested ||
+    parsedIntent?.requiresKidsClub ||
+    parsedIntent?.requiresActivities ||
+    parsedIntent?.keyAmenities?.includes('Kids Club')
+  );
+  const effKidsClubPriority = canonKidsClub?.priority === 'MUST_HAVE' || travelIntent?.kidsFacilities?.kidsClub?.priority === 'MANDATORY' ? 'MANDATORY' : 'PREFERRED';
+
+  // Infant Care & Baby Gear
+  const effInfantCare = Boolean(
+    canonInfantCare?.value ||
+    travelIntent?.infantCare?.cribOrCot?.requested ||
+    travelIntent?.infantCare?.infantCare?.requested ||
+    travelIntent?.infantCare?.babysitting?.requested ||
+    parsedIntent?.requiresCrib ||
+    parsedIntent?.requiresInfantCare ||
+    parsedIntent?.requiresBabysitting ||
+    parsedIntent?.keyAmenities?.includes('Baby Gear')
+  );
+  const effInfantCareLabel = travelIntent?.infantCare?.cribOrCot?.requested || parsedIntent?.requiresCrib
+    ? "Baby Crib & Nursery Gear"
+    : travelIntent?.infantCare?.babysitting?.requested || parsedIntent?.requiresBabysitting
+    ? "Babysitting Services"
+    : "Supervised Infant Care";
+  const effInfantCarePriority = canonInfantCare?.priority === 'MUST_HAVE' || travelIntent?.infantCare?.infantCare?.priority === 'MANDATORY' ? 'MANDATORY' : 'PREFERRED';
+
+  // Room Setup & Family Suites
+  const effRoomType = Boolean(
+    canonRoomType?.value ||
+    (travelIntent?.accommodation as any)?.roomType ||
+    travelIntent?.accommodation?.bedConfiguration ||
+    travelIntent?.accommodation?.numberOfBedrooms ||
+    parsedIntent?.preferredCategory === 'Villa' ||
+    (parsedIntent?.minRoomCapacity && parsedIntent.minRoomCapacity > 4) ||
+    parsedIntent?.keyAmenities?.includes('Family Suite')
+  );
+  const effRoomTypeLabel = typeof canonRoomType?.value === 'string'
+    ? canonRoomType.value
+    : ((travelIntent?.accommodation as any)?.roomType || travelIntent?.accommodation?.bedConfiguration || (travelIntent?.accommodation?.numberOfBedrooms ? `${travelIntent.accommodation.numberOfBedrooms}-Bedroom Suite` : null) || (parsedIntent?.preferredCategory === 'Villa' ? "Private Villa" : (parsedIntent?.minRoomCapacity && parsedIntent.minRoomCapacity > 4 ? "Multi-Bedroom Family Suite" : "Family Suite")));
+  const effRoomTypePriority = canonRoomType?.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED';
+
+  // Shuttle Transportation
+  const effShuttle = Boolean(
+    canonShuttle?.value ||
+    travelIntent?.transportation?.shuttleRequired ||
+    travelIntent?.transportation?.airportTransfer ||
+    parsedIntent?.requiresShuttle ||
+    parsedIntent?.keyAmenities?.includes('Shuttle')
+  );
+  const effShuttleLabel = travelIntent?.transportation?.airportTransfer
+    ? "Complimentary Airport Shuttle"
+    : "Area / Theme Park Shuttle";
+  const effShuttlePriority = canonShuttle?.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED';
+
+  // Breakfast & Dining
+  const effBreakfast = Boolean(
+    canonBreakfast?.value ||
+    travelIntent?.dining?.childFriendlyDining ||
+    parsedIntent?.keyAmenities?.includes('Breakfast')
+  );
+  const effBreakfastPriority = canonBreakfast?.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED';
+
+  // Parking
+  const effParking = Boolean(
+    canonParking?.value ||
+    parsedIntent?.keyAmenities?.includes('Parking')
+  );
+  const effParkingPriority = canonParking?.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED';
+
+  // Beachfront
+  const effBeachfront = Boolean(
+    canonBeachfront?.value ||
+    parsedIntent?.keyAmenities?.includes('Beach') ||
+    parsedIntent?.keyAmenities?.includes('Beachfront')
+  );
+  const effBeachfrontPriority = canonBeachfront?.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED';
+
+  // Accessibility
+  const effAccessibility = Boolean(
+    canonAccessibility?.value ||
+    travelIntent?.accessibility?.accessibleRoom ||
+    travelIntent?.accessibility?.accessibleBathroom ||
+    travelIntent?.accessibility?.elevatorRequired ||
+    parsedIntent?.requiresAccessibleRoom ||
+    parsedIntent?.requiresElevator
+  );
+  const effAccessibilityLabel = [
+    (travelIntent?.accessibility?.accessibleRoom || parsedIntent?.requiresAccessibleRoom) && "Accessible room",
+    travelIntent?.accessibility?.accessibleBathroom && "Roll-in shower",
+    (travelIntent?.accessibility?.elevatorRequired || parsedIntent?.requiresElevator) && "Elevator access",
+  ].filter(Boolean).join(", ") || "Step-free / Wheelchair access";
+  const effAccessibilityPriority = canonAccessibility?.priority === 'MUST_HAVE' || travelIntent?.accessibility?.priority === 'MANDATORY' ? 'MANDATORY' : 'PREFERRED';
+
+  // Pet Friendly
+  const effPetFriendly = Boolean(
+    canonPetFriendly?.value ||
+    parsedIntent?.keyAmenities?.includes('Pet Friendly')
+  );
+  const effPetFriendlyPriority = canonPetFriendly?.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED';
+
+  // Fitness & Spa
+  const effFitnessSpa = Boolean(
+    canonFitness?.value ||
+    canonSpa?.value ||
+    parsedIntent?.keyAmenities?.includes('Fitness Center') ||
+    parsedIntent?.keyAmenities?.includes('Spa')
+  );
+  const effFitnessSpaLabel = (canonSpa?.value || parsedIntent?.keyAmenities?.includes('Spa'))
+    ? "Spa & Wellness Services"
+    : "Fitness Center & Gym";
+  const effFitnessSpaPriority = canonFitness?.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED';
+
   const effDates = canonDates?.value
     ? (typeof canonDates.value === 'string'
       ? canonDates.value
@@ -165,9 +301,10 @@ export function RequirementReviewPanel({
     (effDestination && (effMaxBudget || effConnectingRequested || effAdults > 0))
   );
 
-  const handleSendCorrection = (field: string) => {
-    if (!correctionInput.trim() || !onSubmitCorrection) return;
-    onSubmitCorrection(`Update ${field}: ${correctionInput.trim()}`);
+  const handleSendCorrection = (field: string, customVal?: string) => {
+    const textToSend = (customVal !== undefined ? customVal : correctionInput).trim();
+    if (!textToSend || !onSubmitCorrection) return;
+    onSubmitCorrection(`Update ${field}: ${textToSend}`);
     setCorrectionInput("");
     setEditingField(null);
   };
@@ -479,105 +616,655 @@ export function RequirementReviewPanel({
             </div>
 
             <div className="space-y-2.5 text-xs">
-              {/* Kitchen */}
-              <div className="flex items-center justify-between pb-2 border-b border-gray-50">
-                <div className="flex items-center gap-2">
-                  <Utensils className="w-3.5 h-3.5 text-gray-400" />
-                  <span className="text-gray-600">Kitchen:</span>
-                  <span className="font-semibold text-gray-900">
-                    {effKitchen === "FULL_KITCHEN"
-                      ? "Full Kitchen (Stove & Oven)"
-                      : effKitchen === "KITCHENETTE"
-                      ? "Kitchenette"
-                      : effKitchen === "MINI_FRIDGE_ONLY"
-                      ? "Mini-fridge only"
-                      : "Not requested"}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {effKitchen && renderPriorityBadge(travelIntent?.kitchen?.priority || "MANDATORY")}
-                  {renderCertaintyBadge(travelIntent?.kitchen?.certainty || (effKitchen ? "CONFIRMED" : undefined))}
-                </div>
-              </div>
-
-              {/* Laundry */}
-              <div className="flex items-center justify-between pb-2 border-b border-gray-50">
-                <div className="flex items-center gap-2">
-                  <Shirt className="w-3.5 h-3.5 text-gray-400" />
-                  <span className="text-gray-600">Laundry:</span>
-                  <span className="font-semibold text-gray-900">
-                    {effLaundry === "IN_SUITE_WASHER_DRYER"
-                      ? "In-suite Washer & Dryer"
-                      : effLaundry === "SHARED_GUEST_LAUNDRY"
-                      ? "Shared Guest Laundry"
-                      : effLaundry === "LAUNDRY_SERVICE"
-                      ? "Laundry / Valet Service"
-                      : "Not requested"}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {effLaundry && renderPriorityBadge(travelIntent?.laundry?.priority || "MANDATORY")}
-                  {renderCertaintyBadge(travelIntent?.laundry?.certainty || (effLaundry ? "CONFIRMED" : undefined))}
-                </div>
-              </div>
-
-              {/* Connecting Rooms */}
-              <div className="flex items-center justify-between pb-2 border-b border-gray-50">
-                <div className="flex items-center gap-2">
-                  <Home className="w-3.5 h-3.5 text-gray-400" />
-                  <span className="text-gray-600">Connecting Rooms:</span>
-                  <span className="font-semibold text-gray-900">
-                    {effConnectingRequested
-                      ? effConnectingGuaranteed
-                        ? "Guaranteed Connecting Doors"
-                        : "Requested (Subject to availability)"
-                      : "Not requested"}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  {effConnectingRequested && renderPriorityBadge(effConnectingPriority)}
-                  {effConnectingRequested && renderCertaintyBadge("CONFIRMED")}
-                </div>
-              </div>
-
-              {/* Pool */}
-              {effPool && (
-                <div className="flex items-center justify-between pb-2 border-b border-gray-50">
+              {/* 1. Kitchen */}
+              <div className="pb-2 border-b border-gray-50">
+                <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Waves className="w-3.5 h-3.5 text-gray-400" />
-                    <span className="text-gray-600">Pool:</span>
+                    <Utensils className="w-3.5 h-3.5 text-gray-400" />
+                    <span className="text-gray-600">Kitchen:</span>
                     <span className="font-semibold text-gray-900">
-                      Swimming Pool Required
+                      {effKitchen === "FULL_KITCHEN"
+                        ? "Full Kitchen (Stove & Oven)"
+                        : effKitchen === "KITCHENETTE"
+                        ? "Kitchenette"
+                        : effKitchen === "MINI_FRIDGE_ONLY"
+                        ? "Mini-fridge only"
+                        : "Not requested"}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    {renderPriorityBadge(canonPool?.priority === "MUST_HAVE" ? "MANDATORY" : "PREFERRED")}
-                    {renderCertaintyBadge("CONFIRMED")}
+                    {effKitchen ? renderPriorityBadge(travelIntent?.kitchen?.priority || "MANDATORY") : null}
+                    {renderCertaintyBadge(travelIntent?.kitchen?.certainty || (effKitchen ? "CONFIRMED" : undefined))}
+                    <button
+                      type="button"
+                      onClick={() => setEditingField(editingField === "kitchen" ? null : "kitchen")}
+                      className="p-1 text-gray-400 hover:text-gray-600 rounded"
+                      aria-label="Edit Kitchen"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                    </button>
                   </div>
                 </div>
-              )}
+                {editingField === "kitchen" && (
+                  <div className="mt-2 p-2.5 bg-gray-50 rounded-lg space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: "Full Kitchen", val: "Full Kitchen with stove and oven required" },
+                        { label: "Kitchenette", val: "Kitchenette required" },
+                        { label: "Mini-fridge", val: "Mini-fridge only" },
+                        { label: "Not Needed", val: "No kitchen needed" },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => handleSendCorrection("kitchen", opt.val)}
+                          className="px-2 py-1 bg-white border border-gray-200 hover:border-[#4B5F9B] hover:text-[#4B5F9B] text-[11px] rounded font-medium transition-colors"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
 
-              {/* Accessibility */}
-              {travelIntent?.accessibility && (travelIntent.accessibility.accessibleRoom || travelIntent.accessibility.accessibleBathroom || travelIntent.accessibility.elevatorRequired) && (
-                <div className="flex items-center justify-between pb-2 border-b border-gray-50">
+              {/* 2. Laundry */}
+              <div className="pb-2 border-b border-gray-50">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Shirt className="w-3.5 h-3.5 text-gray-400" />
+                    <span className="text-gray-600">Laundry:</span>
+                    <span className="font-semibold text-gray-900">
+                      {effLaundry === "IN_SUITE_WASHER_DRYER"
+                        ? "In-suite Washer & Dryer"
+                        : effLaundry === "SHARED_GUEST_LAUNDRY"
+                        ? "Shared Guest Laundry"
+                        : effLaundry === "LAUNDRY_SERVICE"
+                        ? "Laundry / Valet Service"
+                        : "Not requested"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {effLaundry ? renderPriorityBadge(travelIntent?.laundry?.priority || "MANDATORY") : null}
+                    {renderCertaintyBadge(travelIntent?.laundry?.certainty || (effLaundry ? "CONFIRMED" : undefined))}
+                    <button
+                      type="button"
+                      onClick={() => setEditingField(editingField === "laundry" ? null : "laundry")}
+                      className="p-1 text-gray-400 hover:text-gray-600 rounded"
+                      aria-label="Edit Laundry"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+                {editingField === "laundry" && (
+                  <div className="mt-2 p-2.5 bg-gray-50 rounded-lg space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: "In-Suite Washer/Dryer", val: "In-suite washer and dryer required" },
+                        { label: "Shared Laundry", val: "Shared guest laundry is fine" },
+                        { label: "Valet / Service", val: "Hotel laundry service" },
+                        { label: "Not Needed", val: "No laundry needed" },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => handleSendCorrection("laundry", opt.val)}
+                          className="px-2 py-1 bg-white border border-gray-200 hover:border-[#4B5F9B] hover:text-[#4B5F9B] text-[11px] rounded font-medium transition-colors"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 3. Connecting Rooms */}
+              <div className="pb-2 border-b border-gray-50">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Home className="w-3.5 h-3.5 text-gray-400" />
+                    <span className="text-gray-600">Connecting Rooms:</span>
+                    <span className="font-semibold text-gray-900">
+                      {effConnectingRequested
+                        ? effConnectingGuaranteed
+                          ? "Guaranteed Connecting Doors"
+                          : "Requested (Subject to availability)"
+                        : "Not requested"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {effConnectingRequested && renderPriorityBadge(effConnectingPriority)}
+                    {renderCertaintyBadge(effConnectingRequested ? "CONFIRMED" : undefined)}
+                    <button
+                      type="button"
+                      onClick={() => setEditingField(editingField === "connecting_rooms" ? null : "connecting_rooms")}
+                      className="p-1 text-gray-400 hover:text-gray-600 rounded"
+                      aria-label="Edit Connecting Rooms"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+                {editingField === "connecting_rooms" && (
+                  <div className="mt-2 p-2.5 bg-gray-50 rounded-lg space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: "Guaranteed Connecting", val: "Guaranteed connecting rooms strictly required" },
+                        { label: "Preferred Connecting", val: "Connecting rooms preferred if available" },
+                        { label: "Not Needed", val: "No connecting rooms needed" },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => handleSendCorrection("connecting_rooms", opt.val)}
+                          className="px-2 py-1 bg-white border border-gray-200 hover:border-[#4B5F9B] hover:text-[#4B5F9B] text-[11px] rounded font-medium transition-colors"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 4. Swimming Pool & Water Amenities */}
+              <div className="pb-2 border-b border-gray-50">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Waves className="w-3.5 h-3.5 text-gray-400" />
+                    <span className="text-gray-600">Swimming Pool:</span>
+                    <span className="font-semibold text-gray-900">
+                      {effPool ? "Swimming Pool Required" : "Not requested"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {effPool && renderPriorityBadge(canonPool?.priority === "MUST_HAVE" ? "MANDATORY" : "PREFERRED")}
+                    {renderCertaintyBadge(effPool ? "CONFIRMED" : undefined)}
+                    <button
+                      type="button"
+                      onClick={() => setEditingField(editingField === "pool" ? null : "pool")}
+                      className="p-1 text-gray-400 hover:text-gray-600 rounded"
+                      aria-label="Edit Pool"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+                {editingField === "pool" && (
+                  <div className="mt-2 p-2.5 bg-gray-50 rounded-lg space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: "Heated Pool / Splash Pad", val: "Must have heated pool or splash pad" },
+                        { label: "Pool Required", val: "Swimming pool required" },
+                        { label: "Not Needed", val: "No pool needed" },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => handleSendCorrection("pool", opt.val)}
+                          className="px-2 py-1 bg-white border border-gray-200 hover:border-[#4B5F9B] hover:text-[#4B5F9B] text-[11px] rounded font-medium transition-colors"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 5. Kids Club & Supervised Activities */}
+              <div className="pb-2 border-b border-gray-50">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Smile className="w-3.5 h-3.5 text-gray-400" />
+                    <span className="text-gray-600">Kids Club:</span>
+                    <span className="font-semibold text-gray-900">
+                      {effKidsClub ? "Supervised Kids Club & Activities" : "Not requested"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {effKidsClub && renderPriorityBadge(effKidsClubPriority)}
+                    {renderCertaintyBadge(effKidsClub ? "CONFIRMED" : undefined)}
+                    <button
+                      type="button"
+                      onClick={() => setEditingField(editingField === "kids_club" ? null : "kids_club")}
+                      className="p-1 text-gray-400 hover:text-gray-600 rounded"
+                      aria-label="Edit Kids Club"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+                {editingField === "kids_club" && (
+                  <div className="mt-2 p-2.5 bg-gray-50 rounded-lg space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: "Kids Club (Mandatory)", val: "Must have supervised kids club" },
+                        { label: "Kids Club (Preferred)", val: "Prefer hotel with kids club or activities" },
+                        { label: "Not Needed", val: "No kids club needed" },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => handleSendCorrection("kids_club", opt.val)}
+                          className="px-2 py-1 bg-white border border-gray-200 hover:border-[#4B5F9B] hover:text-[#4B5F9B] text-[11px] rounded font-medium transition-colors"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 6. Infant Care & Baby Gear */}
+              <div className="pb-2 border-b border-gray-50">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Baby className="w-3.5 h-3.5 text-gray-400" />
+                    <span className="text-gray-600">Infant Care & Gear:</span>
+                    <span className="font-semibold text-gray-900">
+                      {effInfantCare ? effInfantCareLabel : "Not requested"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {effInfantCare && renderPriorityBadge(effInfantCarePriority)}
+                    {renderCertaintyBadge(effInfantCare ? "CONFIRMED" : undefined)}
+                    <button
+                      type="button"
+                      onClick={() => setEditingField(editingField === "infant_care" ? null : "infant_care")}
+                      className="p-1 text-gray-400 hover:text-gray-600 rounded"
+                      aria-label="Edit Infant Care"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+                {editingField === "infant_care" && (
+                  <div className="mt-2 p-2.5 bg-gray-50 rounded-lg space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: "Baby Crib Required", val: "Need baby crib in room" },
+                        { label: "Supervised Nursery", val: "Supervised infant care required" },
+                        { label: "Babysitting Services", val: "Babysitting services needed" },
+                        { label: "Not Needed", val: "No infant care needed" },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => handleSendCorrection("infant_care", opt.val)}
+                          className="px-2 py-1 bg-white border border-gray-200 hover:border-[#4B5F9B] hover:text-[#4B5F9B] text-[11px] rounded font-medium transition-colors"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 7. Room Setup & Family Suites */}
+              <div className="pb-2 border-b border-gray-50">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Bed className="w-3.5 h-3.5 text-gray-400" />
+                    <span className="text-gray-600">Room Setup:</span>
+                    <span className="font-semibold text-gray-900">
+                      {effRoomType ? effRoomTypeLabel : "Standard family setup"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {effRoomType && renderPriorityBadge(effRoomTypePriority)}
+                    {renderCertaintyBadge(effRoomType ? "CONFIRMED" : undefined)}
+                    <button
+                      type="button"
+                      onClick={() => setEditingField(editingField === "room_type" ? null : "room_type")}
+                      className="p-1 text-gray-400 hover:text-gray-600 rounded"
+                      aria-label="Edit Room Setup"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+                {editingField === "room_type" && (
+                  <div className="mt-2 p-2.5 bg-gray-50 rounded-lg space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: "Family Suite", val: "Family suite required" },
+                        { label: "2-Bedroom Suite", val: "2-bedroom suite required" },
+                        { label: "Private Villa", val: "Private villa preferred" },
+                        { label: "Standard Setup", val: "Standard room is fine" },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => handleSendCorrection("room_type", opt.val)}
+                          className="px-2 py-1 bg-white border border-gray-200 hover:border-[#4B5F9B] hover:text-[#4B5F9B] text-[11px] rounded font-medium transition-colors"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 8. Shuttle Transportation */}
+              <div className="pb-2 border-b border-gray-50">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Bus className="w-3.5 h-3.5 text-gray-400" />
+                    <span className="text-gray-600">Shuttle Service:</span>
+                    <span className="font-semibold text-gray-900">
+                      {effShuttle ? effShuttleLabel : "Not requested"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {effShuttle && renderPriorityBadge(effShuttlePriority)}
+                    {renderCertaintyBadge(effShuttle ? "CONFIRMED" : undefined)}
+                    <button
+                      type="button"
+                      onClick={() => setEditingField(editingField === "shuttle" ? null : "shuttle")}
+                      className="p-1 text-gray-400 hover:text-gray-600 rounded"
+                      aria-label="Edit Shuttle"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+                {editingField === "shuttle" && (
+                  <div className="mt-2 p-2.5 bg-gray-50 rounded-lg space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: "Airport Shuttle", val: "Complimentary airport shuttle required" },
+                        { label: "Theme Park Shuttle", val: "Theme park shuttle needed" },
+                        { label: "Not Needed", val: "No shuttle needed" },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => handleSendCorrection("shuttle", opt.val)}
+                          className="px-2 py-1 bg-white border border-gray-200 hover:border-[#4B5F9B] hover:text-[#4B5F9B] text-[11px] rounded font-medium transition-colors"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 9. Complimentary Breakfast & Dining */}
+              <div className="pb-2 border-b border-gray-50">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Coffee className="w-3.5 h-3.5 text-gray-400" />
+                    <span className="text-gray-600">Breakfast & Dining:</span>
+                    <span className="font-semibold text-gray-900">
+                      {effBreakfast ? "Complimentary Breakfast Included" : "Not requested"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {effBreakfast && renderPriorityBadge(effBreakfastPriority)}
+                    {renderCertaintyBadge(effBreakfast ? "CONFIRMED" : undefined)}
+                    <button
+                      type="button"
+                      onClick={() => setEditingField(editingField === "breakfast" ? null : "breakfast")}
+                      className="p-1 text-gray-400 hover:text-gray-600 rounded"
+                      aria-label="Edit Breakfast"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+                {editingField === "breakfast" && (
+                  <div className="mt-2 p-2.5 bg-gray-50 rounded-lg space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: "Free Breakfast Required", val: "Complimentary breakfast required" },
+                        { label: "Kid-Friendly Dining", val: "Kid-friendly on-site dining" },
+                        { label: "Not Needed", val: "No breakfast requirement" },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => handleSendCorrection("breakfast", opt.val)}
+                          className="px-2 py-1 bg-white border border-gray-200 hover:border-[#4B5F9B] hover:text-[#4B5F9B] text-[11px] rounded font-medium transition-colors"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 10. Parking Facilities */}
+              <div className="pb-2 border-b border-gray-50">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Car className="w-3.5 h-3.5 text-gray-400" />
+                    <span className="text-gray-600">Parking:</span>
+                    <span className="font-semibold text-gray-900">
+                      {effParking ? "Free On-Site Parking Required" : "Not requested"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {effParking && renderPriorityBadge(effParkingPriority)}
+                    {renderCertaintyBadge(effParking ? "CONFIRMED" : undefined)}
+                    <button
+                      type="button"
+                      onClick={() => setEditingField(editingField === "parking" ? null : "parking")}
+                      className="p-1 text-gray-400 hover:text-gray-600 rounded"
+                      aria-label="Edit Parking"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+                {editingField === "parking" && (
+                  <div className="mt-2 p-2.5 bg-gray-50 rounded-lg space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: "Free Parking Required", val: "Free on-site parking required" },
+                        { label: "Valet Parking", val: "Valet parking preferred" },
+                        { label: "Not Needed", val: "No parking needed" },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => handleSendCorrection("parking", opt.val)}
+                          className="px-2 py-1 bg-white border border-gray-200 hover:border-[#4B5F9B] hover:text-[#4B5F9B] text-[11px] rounded font-medium transition-colors"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 11. Beachfront & Coastal Access */}
+              <div className="pb-2 border-b border-gray-50">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Palmtree className="w-3.5 h-3.5 text-gray-400" />
+                    <span className="text-gray-600">Beachfront:</span>
+                    <span className="font-semibold text-gray-900">
+                      {effBeachfront ? "Direct Beachfront Access" : "Not requested"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {effBeachfront && renderPriorityBadge(effBeachfrontPriority)}
+                    {renderCertaintyBadge(effBeachfront ? "CONFIRMED" : undefined)}
+                    <button
+                      type="button"
+                      onClick={() => setEditingField(editingField === "beachfront" ? null : "beachfront")}
+                      className="p-1 text-gray-400 hover:text-gray-600 rounded"
+                      aria-label="Edit Beachfront"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+                {editingField === "beachfront" && (
+                  <div className="mt-2 p-2.5 bg-gray-50 rounded-lg space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: "Beachfront Required", val: "Direct beachfront access required" },
+                        { label: "Walking Distance", val: "Walking distance to beach" },
+                        { label: "Not Needed", val: "No beach requirement" },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => handleSendCorrection("beachfront", opt.val)}
+                          className="px-2 py-1 bg-white border border-gray-200 hover:border-[#4B5F9B] hover:text-[#4B5F9B] text-[11px] rounded font-medium transition-colors"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 12. Accessibility & Mobility */}
+              <div className="pb-2 border-b border-gray-50">
+                <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Accessibility className="w-3.5 h-3.5 text-gray-400" />
                     <span className="text-gray-600">Accessibility:</span>
                     <span className="font-semibold text-gray-900">
-                      {[
-                        travelIntent.accessibility.accessibleRoom && "Accessible room",
-                        travelIntent.accessibility.accessibleBathroom && "Roll-in shower",
-                        travelIntent.accessibility.elevatorRequired && "Elevator access",
-                      ]
-                        .filter(Boolean)
-                        .join(", ")}
+                      {effAccessibility ? effAccessibilityLabel : "Not requested"}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    {renderPriorityBadge(travelIntent.accessibility.priority)}
+                    {effAccessibility && renderPriorityBadge(effAccessibilityPriority)}
+                    {renderCertaintyBadge(effAccessibility ? "CONFIRMED" : undefined)}
+                    <button
+                      type="button"
+                      onClick={() => setEditingField(editingField === "accessibility" ? null : "accessibility")}
+                      className="p-1 text-gray-400 hover:text-gray-600 rounded"
+                      aria-label="Edit Accessibility"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                    </button>
                   </div>
                 </div>
-              )}
+                {editingField === "accessibility" && (
+                  <div className="mt-2 p-2.5 bg-gray-50 rounded-lg space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: "Accessible Room", val: "Wheelchair accessible room required" },
+                        { label: "Roll-in Shower", val: "Roll-in shower required" },
+                        { label: "Elevator Access", val: "Elevator access required" },
+                        { label: "Not Needed", val: "No accessibility requirement" },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => handleSendCorrection("accessibility", opt.val)}
+                          className="px-2 py-1 bg-white border border-gray-200 hover:border-[#4B5F9B] hover:text-[#4B5F9B] text-[11px] rounded font-medium transition-colors"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 13. Fitness & Spa */}
+              <div className="pb-2 border-b border-gray-50">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Dumbbell className="w-3.5 h-3.5 text-gray-400" />
+                    <span className="text-gray-600">Fitness & Spa:</span>
+                    <span className="font-semibold text-gray-900">
+                      {effFitnessSpa ? effFitnessSpaLabel : "Not requested"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {effFitnessSpa && renderPriorityBadge(effFitnessSpaPriority)}
+                    {renderCertaintyBadge(effFitnessSpa ? "CONFIRMED" : undefined)}
+                    <button
+                      type="button"
+                      onClick={() => setEditingField(editingField === "fitness" ? null : "fitness")}
+                      className="p-1 text-gray-400 hover:text-gray-600 rounded"
+                      aria-label="Edit Fitness / Spa"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+                {editingField === "fitness" && (
+                  <div className="mt-2 p-2.5 bg-gray-50 rounded-lg space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: "Fitness Center", val: "Fitness center and gym required" },
+                        { label: "Spa Services", val: "Spa and wellness services required" },
+                        { label: "Not Needed", val: "No fitness or spa needed" },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => handleSendCorrection("fitness", opt.val)}
+                          className="px-2 py-1 bg-white border border-gray-200 hover:border-[#4B5F9B] hover:text-[#4B5F9B] text-[11px] rounded font-medium transition-colors"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 14. Pet-Friendly */}
+              <div>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Dog className="w-3.5 h-3.5 text-gray-400" />
+                    <span className="text-gray-600">Pet-Friendly:</span>
+                    <span className="font-semibold text-gray-900">
+                      {effPetFriendly ? "Pet-Friendly Accommodations" : "Not requested"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {effPetFriendly && renderPriorityBadge(effPetFriendlyPriority)}
+                    {renderCertaintyBadge(effPetFriendly ? "CONFIRMED" : undefined)}
+                    <button
+                      type="button"
+                      onClick={() => setEditingField(editingField === "pet_friendly" ? null : "pet_friendly")}
+                      className="p-1 text-gray-400 hover:text-gray-600 rounded"
+                      aria-label="Edit Pet Friendly"
+                    >
+                      <Edit2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+                {editingField === "pet_friendly" && (
+                  <div className="mt-2 p-2.5 bg-gray-50 rounded-lg space-y-2">
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { label: "Pet-Friendly Required", val: "Pet-friendly hotel required" },
+                        { label: "Not Needed", val: "No pets traveling" },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => handleSendCorrection("pet_friendly", opt.val)}
+                          className="px-2 py-1 bg-white border border-gray-200 hover:border-[#4B5F9B] hover:text-[#4B5F9B] text-[11px] rounded font-medium transition-colors"
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
