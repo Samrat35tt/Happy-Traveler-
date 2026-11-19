@@ -261,8 +261,9 @@ async function runBrowserTest() {
       document.cookie = 'sb-placeholder-project-auth-token=base64-' + encodedSession + '; path=/; max-age=3600; SameSite=Lax';
     })()`);
 
-    // Reload page to let App hydrate directly with authenticated test user
-    await client.send('Page.reload');
+    // The initial unauthenticated visit may have redirected to /login.
+    // Navigate back to the app root after seeding the test session.
+    await client.send('Page.navigate', { url: 'http://127.0.0.1:' + APP_PORT + '/' });
     await sleep(3000);
 
     const authCheck = await evaluate(`(() => {
