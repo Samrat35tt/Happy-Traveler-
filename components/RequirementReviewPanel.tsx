@@ -1290,7 +1290,7 @@ export function RequirementReviewPanel({
             <p className="text-xs text-gray-800">
               {effMaxBudget ? (
                 <span className="font-semibold">
-                  Max ${effMaxBudget} {travelIntent?.budget?.currency || "USD"} {(travelIntent?.budget?.budgetType === "TOTAL_STAY" || travelIntent?.budget?.budgetType === "TOTAL_TRIP") ? "for the total stay" : "per night"}
+                  Max ${effMaxBudget} {travelIntent?.budget?.currency || "USD"} {(canonBudget?.budget_metadata?.scope === "TOTAL_STAY" || travelIntent?.budget?.budgetType === "TOTAL_STAY" || travelIntent?.budget?.budgetType === "TOTAL_TRIP") ? "for the total stay" : "per night"}
                   <span className="text-gray-500 font-normal"> (Static rate; excludes taxes & resort fees)</span>
                 </span>
               ) : (
