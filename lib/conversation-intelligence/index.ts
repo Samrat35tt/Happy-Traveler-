@@ -213,7 +213,10 @@ export function ensureCanonicalContext(
           value: req.value,
           classification: req.priority as RequirementClassification,
           source_type: 'explicit',
-          status: 'CONFIRMED',
+          status: req.status === 'PENDING_CONFIRMATION' ? 'NEEDS_CLARIFICATION'
+            : req.status === 'DETECTED' ? 'DETECTED'
+            : req.status === 'CONFLICTED' ? 'CONTRADICTED'
+            : 'CONFIRMED',
           confidence: req.confidence ?? 0.95,
           source_message_id: req.source_message_id,
           created_at: req.created_at,
@@ -312,11 +315,15 @@ export function adaptContextToCanonicalState(
 
   for (const r of ctx.requirements) {
     const travelReq: TravelRequirement = {
-      requirement_id: r.id || `req_${r.field}_${Date.now()}`,
+      requirement_id: r.id || `req_${r.field}_${r.source_message_id || r.created_at || 'legacy'}`,
       field: r.field,
       value: r.value,
       priority: r.classification,
-      status: r.status === 'REMOVED' ? 'REMOVED' : 'ACTIVE',
+      status: r.status === 'REMOVED' ? 'REMOVED'
+        : r.status === 'NEEDS_CLARIFICATION' ? 'PENDING_CONFIRMATION'
+        : r.status === 'DETECTED' ? 'DETECTED'
+        : r.status === 'CONTRADICTED' ? 'CONFLICTED'
+        : 'ACTIVE',
       provenance: r.source_type.toUpperCase() as any,
       confidence: r.confidence,
       source_message_id: r.source_message_id || null,
