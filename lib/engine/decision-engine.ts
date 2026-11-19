@@ -428,13 +428,20 @@ function generateRequirementSummaryText(
     }
   }
 
-  const connecting = connectingReq ? Boolean(connectingReq.value) : false;
+  const isTombstoned = (field: string) => {
+    const rem = activeCanonicalState?.removed_requirements
+      ? (Array.isArray(activeCanonicalState.removed_requirements) ? activeCanonicalState.removed_requirements : Object.values(activeCanonicalState.removed_requirements))
+      : [];
+    return rem.some((r: any) => r.field === field);
+  };
+
+  const connecting = !isTombstoned('connecting_rooms') && connectingReq ? Boolean(connectingReq.value) : false;
   const isConnectingGuaranteed = connectingReq ? connectingReq.priority === 'MUST_HAVE' : false;
-  const kitchen = kitchenReq ? Boolean(kitchenReq.value) : false;
-  const laundry = laundryReq ? Boolean(laundryReq.value) : false;
-  const pool = poolReq ? Boolean(poolReq.value) : false;
-  const parking = parkingReq ? Boolean(parkingReq.value) : false;
-  const breakfast = breakfastReq ? Boolean(breakfastReq.value) : false;
+  const kitchen = !isTombstoned('kitchen') && kitchenReq ? Boolean(kitchenReq.value && kitchenReq.value !== 'NONE') : false;
+  const laundry = !isTombstoned('laundry') && laundryReq ? Boolean(laundryReq.value && laundryReq.value !== 'NONE') : false;
+  const pool = !isTombstoned('pool') && poolReq ? Boolean(poolReq.value) : false;
+  const parking = !isTombstoned('parking') && parkingReq ? Boolean(parkingReq.value) : false;
+  const breakfast = !isTombstoned('breakfast') && breakfastReq ? Boolean(breakfastReq.value) : false;
 
   const datesVal = datesReq?.value
     ? (typeof datesReq.value === 'string'
@@ -793,6 +800,9 @@ export async function runHappyTravelerEngine(
       }
     }
   }
+
+  // Authoritative re-suppression of tombstoned requirements after merging canonical intent
+  applyGenericTombstoneSuppression(parsedIntent, activeCanonicalState);
 
   // Re-classify with merged intent (now that destination and full context are resolved)
   const classification = classifyUserMessage(userMessage, {

@@ -182,8 +182,17 @@ export async function understandTravelRequirements(
   const detectedLanguage = detectLanguage(userMessage);
   const isBengali = detectedLanguage === 'bn' || detectedLanguage === 'mixed';
 
+  // Reconcile destination from: 1) canonical conversation state (authoritative), 2) explicit update in current turn, 3) conversationHistory, 4) familyContext
+  const activeCanonicalDest = familyContext?.canonicalState?.active_requirements
+    ? Object.values(familyContext.canonicalState.active_requirements).find((r: any) => r.field === 'destination' && (r.status === 'ACTIVE' || r.status === 'DETECTED'))
+    : null;
+  const knownDest = activeCanonicalDest?.value || familyContext?.destination;
+
   // 1. Initial Input Classification
-  const preClassification = classifyUserMessage(userMessage, { history });
+  const preClassification = classifyUserMessage(userMessage, {
+    history,
+    currentIntent: knownDest ? ({ destination: knownDest } as any) : undefined,
+  });
 
   // 2. Resolve Fine-Grained Phase 6 Intent
   const intent = resolvePhase6Intent(preClassification.category, userMessage, history);
@@ -214,10 +223,6 @@ export async function understandTravelRequirements(
   };
 
   // Reconcile destination from: 1) canonical conversation state (authoritative), 2) explicit update in current turn, 3) conversationHistory, 4) familyContext
-  const activeCanonicalDest = familyContext?.canonicalState?.active_requirements
-    ? Object.values(familyContext.canonicalState.active_requirements).find((r: any) => r.field === 'destination' && (r.status === 'ACTIVE' || r.status === 'DETECTED'))
-    : null;
-
   const isNewSearch = isNewSearchRequest(userMessage);
   if (activeCanonicalDest?.value) {
     travelIntent.destination.resolvedDestination = activeCanonicalDest.value;
@@ -309,6 +314,40 @@ export async function understandTravelRequirements(
     travelIntent.laundry.certainty = 'CONFIRMED';
   }
 
+  // Handle explicit removals in authoritative canonical state
+  const removedReqs = familyContext?.canonicalState?.removed_requirements
+    ? Object.values(familyContext.canonicalState.removed_requirements)
+    : [];
+  const isRemovedInCanonical = (field: string) => removedReqs.some((r: any) => r.field === field);
+
+  if (isRemovedInCanonical('kitchen') || !canonKitchen) {
+    if (isRemovedInCanonical('kitchen')) {
+      travelIntent.kitchen = { type: 'NONE', priority: 'NOT_SPECIFIED', certainty: 'CONFIRMED' };
+    }
+  }
+  if (isRemovedInCanonical('laundry') || !canonLaundry) {
+    if (isRemovedInCanonical('laundry')) {
+      travelIntent.laundry = { type: 'NONE', priority: 'NOT_SPECIFIED', certainty: 'CONFIRMED' };
+    }
+  }
+  if (isRemovedInCanonical('pool')) {
+    travelIntent.kidsFacilities.pool = { requested: false, kidsPoolRequired: false, priority: 'NOT_SPECIFIED', certainty: 'CONFIRMED' };
+  }
+  if (isRemovedInCanonical('kids_club')) {
+    travelIntent.kidsFacilities.kidsClub = { requested: false, priority: 'NOT_SPECIFIED', certainty: 'CONFIRMED' };
+  }
+  if (isRemovedInCanonical('infant_care') || isRemovedInCanonical('crib')) {
+    travelIntent.infantCare = {
+      ...travelIntent.infantCare,
+      cribOrCot: { requested: false, type: 'NONE', priority: 'NOT_SPECIFIED', certainty: 'CONFIRMED' },
+      infantCare: { requested: false, supervisedRequired: false, priority: 'NOT_SPECIFIED', certainty: 'CONFIRMED' },
+      babysitting: { requested: false, priority: 'NOT_SPECIFIED', certainty: 'CONFIRMED' },
+    };
+  }
+  if (isRemovedInCanonical('breakfast')) {
+    travelIntent.dining = { ...travelIntent.dining, childFriendlyDining: false };
+  }
+
   // Comparisons operate across named hotels, not a single required destination
   if (intent === 'RESULT_COMPARISON' || preClassification.category === 'RESULT_COMPARISON') {
     if (!travelIntent.destination.resolvedDestination) {
@@ -336,6 +375,7 @@ export async function understandTravelRequirements(
     clarificationPrompt: missingInfo.clarificationPrompt,
     isDestinationCleared: preClassification.isDestinationCleared,
     unresolvedConflict: missingInfo.items.some(i => i.category === 'CONTRADICTORY'),
+    isExplicitSearchAuthorized: Boolean(preClassification.isSearchAuthorized),
   });
 
   // 8. Resolve Orchestration Action
@@ -521,13 +561,13 @@ export async function understandTravelRequirements(
     preferredCategory: travelIntent.accommodation.hotelCategory,
     keyAmenities: (() => {
       const amenities: string[] = [];
-      if (travelIntent.kidsFacilities.pool.requested) amenities.push('Pool');
-      if (travelIntent.kidsFacilities.kidsClub.requested) amenities.push('Kids Club');
-      if (travelIntent.kitchen.type !== 'NONE' && travelIntent.kitchen.type !== 'UNKNOWN') amenities.push('Kitchen');
-      if (travelIntent.laundry.type !== 'NONE' && travelIntent.laundry.type !== 'UNKNOWN') amenities.push('Laundry');
-      if (/\bbreakfast\b/i.test(userMessage) || /ব্রেকফাস্ট|নাস্তা/.test(userMessage)) amenities.push('Breakfast');
-      if (/\bparking|garage\b/i.test(userMessage) || /পার্কিং/.test(userMessage)) amenities.push('Parking');
-      if (travelIntent.accommodation.connectingRooms.requested) amenities.push('Connecting Rooms');
+      if (travelIntent.kidsFacilities.pool.requested && !isRemovedInCanonical('pool')) amenities.push('Pool');
+      if (travelIntent.kidsFacilities.kidsClub.requested && !isRemovedInCanonical('kids_club')) amenities.push('Kids Club');
+      if (travelIntent.kitchen.type !== 'NONE' && travelIntent.kitchen.type !== 'UNKNOWN' && !isRemovedInCanonical('kitchen')) amenities.push('Kitchen');
+      if (travelIntent.laundry.type !== 'NONE' && travelIntent.laundry.type !== 'UNKNOWN' && !isRemovedInCanonical('laundry')) amenities.push('Laundry');
+      if (!isRemovedInCanonical('breakfast') && !/\b(?:don'?t\s+need|no\s+longer\s+need|without|no|forget|remove)\s+(?:free\s+|complimentary\s+)?breakfast\b/i.test(userMessage) && (/\bbreakfast\b/i.test(userMessage) || /ব্রেকফাস্ট|নাস্তা/.test(userMessage))) amenities.push('Breakfast');
+      if (!isRemovedInCanonical('parking') && !/\b(?:don'?t\s+need|no\s+longer\s+need|without|no|forget|remove)\s+(?:free\s+)?parking\b/i.test(userMessage) && (/\bparking|garage\b/i.test(userMessage) || /পার্কিং/.test(userMessage))) amenities.push('Parking');
+      if (travelIntent.accommodation.connectingRooms.requested && !isRemovedInCanonical('connecting_rooms')) amenities.push('Connecting Rooms');
       return amenities;
     })(),
     summaryOfIntent: userMessage.slice(0, 100),

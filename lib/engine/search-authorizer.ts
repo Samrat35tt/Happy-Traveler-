@@ -14,6 +14,7 @@ export interface AuthorizerInput {
   clarificationPrompt?: string;
   isDestinationCleared?: boolean;
   unresolvedConflict?: boolean;
+  isExplicitSearchAuthorized?: boolean;
 }
 
 /**
@@ -105,7 +106,18 @@ export function evaluateSearchAuthorization(input: AuthorizerInput): SearchAutho
     };
   }
 
-  // 6. Valid Hotel Search Intent
+  // 6. Explicit Search Gate (Phase 2 Invariant: Context updates, corrections, and recalls never authorize hotel retrieval)
+  if (!input.isExplicitSearchAuthorized) {
+    return {
+      isSearchAuthorized: false,
+      searchBlockReason: 'Trip criteria recorded. Awaiting explicit user search instruction before querying inventory.',
+      requiredDataAvailable: true,
+      retrievalScope: 'NONE',
+      clarificationRequired: false,
+    };
+  }
+
+  // 7. Valid Hotel Search Intent
   const searchIntents: Set<Phase6Intent> = new Set([
     'NEW_TRAVEL_SEARCH',
     'FOLLOW_UP_SEARCH',
@@ -120,7 +132,7 @@ export function evaluateSearchAuthorization(input: AuthorizerInput): SearchAutho
     'CLARIFICATION_RESPONSE',
   ]);
 
-  if (searchIntents.has(intent) || messageType === 'HOTEL_SEARCH' || messageType === 'FOLLOW_UP' || messageType === 'CONTEXT_CORRECTION' || messageType === 'FAMILY_TRAVEL_REQUIREMENT') {
+  if (searchIntents.has(intent) || messageType === 'HOTEL_SEARCH' || messageType === 'FOLLOW_UP') {
     return {
       isSearchAuthorized: true,
       requiredDataAvailable: true,

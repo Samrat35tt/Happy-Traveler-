@@ -114,13 +114,19 @@ export function mergeContextEntities(
   let travelers = existing.travelers;
   if (fresh.travelers) {
     if (!existing.travelers) {
-      travelers = fresh.travelers;
+      travelers = {
+        ...fresh.travelers,
+        value: {
+          ...fresh.travelers.value,
+          adults: fresh.travelers.value.adults > 0 ? fresh.travelers.value.adults : 2,
+        },
+      };
       changes.push('TRAVELERS_ADDED');
       historyEntries.push({
         event_id: genId(),
         field: 'travelers',
         event: 'DETECTED',
-        new_value: fresh.travelers.value,
+        new_value: travelers.value,
         occurred_at: now,
         source_message_id: turnMessageId,
       });
@@ -130,7 +136,7 @@ export function mergeContextEntities(
       const isChanged = eT.adults !== fT.adults || eT.children_count !== fT.children_count || JSON.stringify(eT.children) !== JSON.stringify(fT.children);
 
       if (isChanged) {
-        const mergedAdults = fT.adults > 0 ? fT.adults : eT.adults;
+        const mergedAdults = fT.adults > 0 ? fT.adults : (eT.adults > 0 ? eT.adults : 2);
         let mergedChildren = [...eT.children];
         let mergedCount = eT.children_count;
 

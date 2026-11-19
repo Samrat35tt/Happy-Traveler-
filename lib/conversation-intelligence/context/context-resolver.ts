@@ -163,12 +163,34 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
 
   // Kids club removal
   if (
-    /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without)\s+(?:a\s+|an\s+|the\s+)?kids?\s*club\b/i.test(lower)
+    /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required|do\s+not\s+add|don'?t\s+add)\s+(?:a\s+|an\s+|the\s+)?kids?\s*club\b/i.test(lower) ||
+    /\bkids?\s*club\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
+    /(?:কিডস\s*ক্লাব)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw)
   ) {
     updatedRequirementsResult = removeRequirementWithTombstone(
       updatedRequirementsResult.activeRequirements,
       updatedRequirementsResult.removedRequirements,
       'kids_club',
+      sourceMessageId
+    );
+  }
+
+  // Infant care / crib removal
+  if (
+    /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required|do\s+not\s+add|don'?t\s+add)\s+(?:a\s+|an\s+|the\s+)?(?:infant\s*care|crib|baby\s*gear|babysitt(?:ing|er)|nursery|daycare)\b/i.test(lower) ||
+    /\b(?:infant\s*care|crib|baby\s*gear)\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
+    /(?:শিশু\s*যত্ন|দোলনা)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw)
+  ) {
+    updatedRequirementsResult = removeRequirementWithTombstone(
+      updatedRequirementsResult.activeRequirements,
+      updatedRequirementsResult.removedRequirements,
+      'infant_care',
+      sourceMessageId
+    );
+    updatedRequirementsResult = removeRequirementWithTombstone(
+      updatedRequirementsResult.activeRequirements,
+      updatedRequirementsResult.removedRequirements,
+      'crib',
       sourceMessageId
     );
   }

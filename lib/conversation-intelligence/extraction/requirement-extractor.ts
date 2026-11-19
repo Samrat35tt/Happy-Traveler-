@@ -216,7 +216,9 @@ export function extractRequirementsFromMessage(
   // 7. Kids Club / Supervised Childcare
   if (/\b(?:kids?\s*club|children'?s\s*club|supervised\s*(?:childcare|activities))\b|কিডস\s*ক্লাব/i.test(lower)) {
     const isNegated =
-      /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required)\s+(?:a\s+|an\s+|the\s+)?kids?\s*club\b/i.test(lower);
+      /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required|do\s+not\s+add|don'?t\s+add|do\s+not\s+include|don'?t\s+include|do\s+not\s+want|don'?t\s+want)\b/i.test(lower) ||
+      /\bkids?\s*club\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
+      /(?:কিডস\s*ক্লাব)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw);
 
     if (!isNegated) {
       const priority = determinePriority(lower);
@@ -237,19 +239,51 @@ export function extractRequirementsFromMessage(
 
   // 8. Crib / Pack 'n Play
   if (/\b(?:crib|pack\s*['n-]\s*play|baby\s*bed)\b|ক্রিব|বেবি\s*কট/i.test(lower)) {
-    const priority = determinePriority(lower);
-    requirements.push({
-      name: 'crib',
-      field: 'crib',
-      value: true,
-      classification: priority,
-      source_type: 'explicit',
-      status: 'CONFIRMED',
-      confidence: 0.95,
-      source_message_id: sourceMessageId,
-      created_at: now,
-      updated_at: now,
-    });
+    const isNegated =
+      /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required|do\s+not\s+add|don'?t\s+add|do\s+not\s+include|don'?t\s+include|do\s+not\s+want|don'?t\s+want)\b/i.test(lower) ||
+      /\b(?:crib|pack\s*['n-]\s*play)\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
+      /(?:ক্রিব|দোলনা)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw);
+
+    if (!isNegated) {
+      const priority = determinePriority(lower);
+      requirements.push({
+        name: 'crib',
+        field: 'crib',
+        value: true,
+        classification: priority,
+        source_type: 'explicit',
+        status: 'CONFIRMED',
+        confidence: 0.95,
+        source_message_id: sourceMessageId,
+        created_at: now,
+        updated_at: now,
+      });
+    }
+  }
+
+  // 8b. Supervised Infant Care / Babysitting
+  if (/\b(?:supervised\s*infant\s*care|infant\s*care|babysitt(?:ing|er)|nursery|daycare)\b|শিশু\s*যত্ন/i.test(lower)) {
+    const isNegated =
+      /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required|do\s+not\s+add|don'?t\s+add|do\s+not\s+include|don'?t\s+include|do\s+not\s+want|don'?t\s+want)\b/i.test(lower) ||
+      /\b(?:infant\s*care|babysitt(?:ing|er))\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
+      /(?:শিশু\s*যত্ন|বেবিসিটিং)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw);
+
+    if (!isNegated) {
+      const isBabysitting = /\bbabysitt/i.test(lower);
+      const priority = determinePriority(lower);
+      requirements.push({
+        name: isBabysitting ? 'babysitting' : 'infant_care',
+        field: isBabysitting ? 'babysitting' : 'infant_care',
+        value: true,
+        classification: priority,
+        source_type: 'explicit',
+        status: 'CONFIRMED',
+        confidence: 0.95,
+        source_message_id: sourceMessageId,
+        created_at: now,
+        updated_at: now,
+      });
+    }
   }
 
   // 9. Accessibility Features

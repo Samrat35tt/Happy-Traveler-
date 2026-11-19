@@ -119,7 +119,7 @@ export function isGeneralQuestion(text: string): { isGeneral: boolean; type?: 'J
   // General casual trivia/off-topic questions that don't relate to travel
   if (
     /^(?:who\s+is|what\s+is|why\s+is|how\s+does|how\s+many|when\s+was)\b/i.test(lower) &&
-    !/hotel|resort|vacation|flight|trip|stay|travel|room|beach|orlando|miami|san diego|tampa|hawaii|cancun/i.test(lower)
+    !/hotel|resort|vacation|flight|trip|stay|travel|room|beach|orlando|miami|san diego|tampa|hawaii|cancun|budget|requirement|preference|detail|booking|amenit|child|kid|adult|guest|family|বাজেট|শর্ত/i.test(lower)
   ) {
     return { isGeneral: true, type: 'GENERAL' };
   }
@@ -396,7 +396,18 @@ export function classifyUserMessage(
     };
   }
 
-  // 7. General Questions / Jokes / Weather
+  // 7a. Requirement Recall / Summary Request ("What are my requirements so far?", "Summarize my requirements", "What is my current budget?")
+  if (isRequirementRecallRequest(rawText)) {
+    return {
+      category: 'REQUIREMENT_RECALL',
+      decision: 'ANSWER',
+      confidence: 0.98,
+      reasoning: 'User requested a recap or summary of confirmed travel requirements without initiating hotel search.',
+      isSearchAuthorized: false,
+    };
+  }
+
+  // 7b. General Questions / Jokes / Weather
   const generalCheck = isGeneralQuestion(rawText);
   if (generalCheck.isGeneral) {
     if (generalCheck.type === 'WEATHER') {
@@ -441,17 +452,6 @@ export function classifyUserMessage(
       isSearchAuthorized: true,
       comparisonHotelNames: compCheck.hotelNames,
       isComparison: true,
-    };
-  }
-
-  // 8c. Requirement Recall / Summary Request ("What are my requirements so far?", "Summarize my requirements")
-  if (isRequirementRecallRequest(rawText)) {
-    return {
-      category: 'REQUIREMENT_RECALL',
-      decision: 'ANSWER',
-      confidence: 0.98,
-      reasoning: 'User requested a recap or summary of confirmed travel requirements without initiating hotel search.',
-      isSearchAuthorized: false,
     };
   }
 
@@ -551,8 +551,17 @@ export function classifyUserMessage(
   }
 
   // 15. Hotel Search (Default travel category when searching or asking for accommodations)
+  const hasHistoryDestination = Boolean(
+    options.history && options.history.some((m: any) => {
+      const text = String(m.text || m.content || '').toLowerCase();
+      return /orlando|miami|san diego|tampa|hawaii|cancun|new york|paris|london|dubai|cox'?s\s*bazar/i.test(text) ||
+        /(?:অরল্যান্ডো|কক্সবাজার|মায়ামি|স্যান\s*ডিয়েগো)/.test(text);
+    })
+  );
+
   const destMentioned = Boolean(
     options.currentIntent?.destination ||
+    hasHistoryDestination ||
     /\b(?:in|at|to)\s+[a-z\s,]+/i.test(lower) ||
     /orlando|miami|san diego|tampa|hawaii|cancun|new york|paris|london|dubai|cox'?s\s*bazar/i.test(lower) ||
     /(?:অরল্যান্ডো|কক্সবাজার|মায়ামি|স্যান\s*ডিয়েগো)/.test(rawText)

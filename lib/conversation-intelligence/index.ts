@@ -317,7 +317,7 @@ export function adaptContextToCanonicalState(
       value: r.value,
       priority: r.classification,
       status: r.status === 'REMOVED' ? 'REMOVED' : (r.status === 'NEEDS_CLARIFICATION' || r.classification === 'UNDECIDED' ? 'PENDING_CONFIRMATION' : 'ACTIVE'),
-      provenance: r.source_type.toUpperCase() as any,
+      provenance: ((r.source_type || 'explicit') as string).toUpperCase() as any,
       confidence: r.confidence,
       source_message_id: r.source_message_id || null,
       created_at: r.created_at || new Date().toISOString(),

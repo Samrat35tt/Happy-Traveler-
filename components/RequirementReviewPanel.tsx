@@ -130,12 +130,12 @@ export function RequirementReviewPanel({
     ? (effAdults + effChildren)
     : (travelIntent?.familyComposition?.totalGuests ?? (effAdults + effChildren));
 
-  const effMaxBudget = (typeof canonBudget?.value === 'number' ? canonBudget.value : null)
-    ?? travelIntent?.budget?.maxBudget
-    ?? canonicalState?.budget?.max_budget_per_night
-    ?? parsedIntent?.maxBudgetPerNight;
-
   const canonBudgetMeta = (canonBudget as any)?.budget_metadata;
+  const effMaxBudget = canonBudgetMeta?.amount
+    ?? (typeof canonBudget?.value === 'number' ? canonBudget.value : null)
+    ?? travelIntent?.budget?.maxBudget
+    ?? (canonicalState?.budget?.scope === 'TOTAL_STAY' ? canonicalState?.budget?.amount : canonicalState?.budget?.max_budget_per_night)
+    ?? parsedIntent?.maxBudgetPerNight;
   const effBudgetScope: 'TOTAL_STAY' | 'PER_NIGHT' =
     canonBudgetMeta?.scope === 'TOTAL_STAY' ? 'TOTAL_STAY' :
     canonBudgetMeta?.scope === 'PER_NIGHT' ? 'PER_NIGHT' :
@@ -170,41 +170,60 @@ export function RequirementReviewPanel({
   const effConnectingPriority = travelIntent?.accommodation?.connectingRooms?.priority
     ?? (effConnectingGuaranteed ? "MANDATORY" : (effConnectingRequested ? "PREFERRED" : undefined));
 
-  const effKitchen = canonKitchen && canonKitchen.value
-    ? (typeof canonKitchen.value === 'string' ? canonKitchen.value : "FULL_KITCHEN")
-    : (travelIntent?.kitchen?.type && travelIntent.kitchen.type !== "NONE"
-      ? travelIntent.kitchen.type
-      : (canonicalState?.amenities?.kitchen || parsedIntent?.requiresKitchen ? "FULL_KITCHEN" : null));
+  const isRemoved = (fieldName: string): boolean => {
+    if (!canonicalState?.removed_requirements) return false;
+    const removedList = Array.isArray(canonicalState.removed_requirements)
+      ? canonicalState.removed_requirements
+      : Object.values(canonicalState.removed_requirements);
+    return removedList.some((r: any) => r.field === fieldName);
+  };
 
-  const effLaundry = canonLaundry && canonLaundry.value
-    ? (typeof canonLaundry.value === 'string' ? canonLaundry.value : "IN_SUITE_WASHER_DRYER")
-    : (travelIntent?.laundry?.type && travelIntent.laundry.type !== "NONE"
-      ? travelIntent.laundry.type
-      : (canonicalState?.amenities?.laundry || parsedIntent?.requiresLaundry ? "IN_SUITE_WASHER_DRYER" : null));
+  const hasCanonical = Boolean(canonicalState && (canonicalState.active_requirements || canonicalState.schema_version));
 
-  const effPool = canonPool && canonPool.value
-    ? true
-    : Boolean(parsedIntent?.requiresPool);
+  const effKitchen = isRemoved('kitchen') ? null : (
+    canonKitchen && canonKitchen.value && canonKitchen.value !== 'NONE'
+      ? (typeof canonKitchen.value === 'string' ? canonKitchen.value : "FULL_KITCHEN")
+      : (!hasCanonical && travelIntent?.kitchen?.type && travelIntent.kitchen.type !== "NONE"
+        ? travelIntent.kitchen.type
+        : (!hasCanonical && parsedIntent?.requiresKitchen ? "FULL_KITCHEN" : null))
+  );
+
+  const effLaundry = isRemoved('laundry') ? null : (
+    canonLaundry && canonLaundry.value && canonLaundry.value !== 'NONE'
+      ? (typeof canonLaundry.value === 'string' ? canonLaundry.value : "IN_SUITE_WASHER_DRYER")
+      : (!hasCanonical && travelIntent?.laundry?.type && travelIntent.laundry.type !== "NONE"
+        ? travelIntent.laundry.type
+        : (!hasCanonical && parsedIntent?.requiresLaundry ? "IN_SUITE_WASHER_DRYER" : null))
+  );
+
+  const effPool = isRemoved('pool') ? false : (
+    canonPool && canonPool.value
+      ? true
+      : (!hasCanonical ? Boolean(parsedIntent?.requiresPool) : false)
+  );
 
   // Kids Club
-  const effKidsClub = Boolean(
-    canonKidsClub?.value ||
-    travelIntent?.kidsFacilities?.kidsClub?.requested ||
-    parsedIntent?.requiresKidsClub
+  const effKidsClub = isRemoved('kids_club') ? false : (
+    canonKidsClub && canonKidsClub.value
+      ? true
+      : (!hasCanonical ? Boolean(travelIntent?.kidsFacilities?.kidsClub?.requested || parsedIntent?.requiresKidsClub) : false)
   );
   const effKidsClubPriority = canonKidsClub?.priority === 'MUST_HAVE' || travelIntent?.kidsFacilities?.kidsClub?.priority === 'MANDATORY' ? 'MANDATORY' : 'PREFERRED';
 
   // Infant Care & Baby Gear
-  const effInfantCare = Boolean(
-    canonInfantCare?.value ||
-    travelIntent?.infantCare?.cribOrCot?.requested ||
-    travelIntent?.infantCare?.infantCare?.requested ||
-    travelIntent?.infantCare?.babysitting?.requested ||
-    parsedIntent?.requiresCrib ||
-    parsedIntent?.requiresInfantCare ||
-    parsedIntent?.requiresBabysitting
+  const effInfantCare = (isRemoved('infant_care') || isRemoved('crib')) ? false : (
+    (canonInfantCare && canonInfantCare.value) || (getReq('crib') && getReq('crib')?.value)
+      ? true
+      : (!hasCanonical ? Boolean(
+          travelIntent?.infantCare?.cribOrCot?.requested ||
+          travelIntent?.infantCare?.infantCare?.requested ||
+          travelIntent?.infantCare?.babysitting?.requested ||
+          parsedIntent?.requiresCrib ||
+          parsedIntent?.requiresInfantCare ||
+          parsedIntent?.requiresBabysitting
+        ) : false)
   );
-  const effInfantCareLabel = travelIntent?.infantCare?.cribOrCot?.requested || parsedIntent?.requiresCrib
+  const effInfantCareLabel = travelIntent?.infantCare?.cribOrCot?.requested || parsedIntent?.requiresCrib || getReq('crib')?.value
     ? "Baby Crib & Nursery Gear"
     : travelIntent?.infantCare?.babysitting?.requested || parsedIntent?.requiresBabysitting
     ? "Babysitting Services"

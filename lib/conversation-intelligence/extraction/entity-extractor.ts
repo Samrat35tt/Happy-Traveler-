@@ -320,7 +320,7 @@ export function extractTripEntities(
   if (adultsFound || childrenFound) {
     result.travelers = {
       value: {
-        adults: adultsFound ? adults : (childrenFound ? 0 : 2),
+        adults: adultsFound ? adults : (relationalMatch ? 0 : 2),
         children_count: childCount,
         children,
       },
