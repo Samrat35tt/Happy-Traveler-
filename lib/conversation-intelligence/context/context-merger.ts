@@ -133,15 +133,30 @@ export function mergeContextEntities(
       if (isChanged) {
         // If fresh only has children or only adults, merge sensibly
         const mergedAdults = fT.adults > 0 ? fT.adults : eT.adults;
-        const indexedAgeCorrection = userMessage.match(/\b(first|older|eldest|oldest|second|younger|youngest)\s+child\s+(?:is|age(?:d)?\s*)\s*([0-9]+)\b/i);
+        const indexedAgeCorrection = userMessage.match(/\b(first|older|eldest|oldest|second|younger|youngest)\s+child\s+(?:is\s+(?:actually\s+)?|age(?:d)?\s*)([0-9]+)\b/i);
         let mergedChildren = fT.children.length > 0 ? fT.children : eT.children;
         let mergedCount = fT.children_count > 0 ? fT.children_count : (fT.children.length > 0 ? fT.children.length : eT.children_count);
 
         // A correction to one identified child must not replace the whole children array.
         if (indexedAgeCorrection && fT.children.length === 1 && eT.children.length > 1) {
-          const childIndex = /^(?:second|younger|youngest)$/i.test(indexedAgeCorrection[1]) ? 1 : 0;
+          const relation = indexedAgeCorrection[1].toLowerCase();
+          const knownAges = eT.children
+            .map((child, index) => ({ age: child.age, index }))
+            .filter((item): item is { age: number; index: number } => typeof item.age === 'number');
+          let childIndex = relation === 'second' ? 1 : 0;
+          if (relation === 'younger' || relation === 'youngest') {
+            childIndex = knownAges.length
+              ? knownAges.reduce((best, item) => item.age < best.age ? item : best).index
+              : eT.children.length - 1;
+          } else if (relation === 'older' || relation === 'eldest' || relation === 'oldest') {
+            childIndex = knownAges.length
+              ? knownAges.reduce((best, item) => item.age > best.age ? item : best).index
+              : 0;
+          }
           mergedChildren = [...eT.children];
-          mergedChildren[childIndex] = fT.children[0];
+          if (childIndex >= 0 && childIndex < mergedChildren.length) {
+            mergedChildren[childIndex] = fT.children[0];
+          }
           mergedCount = eT.children_count;
         }
 
