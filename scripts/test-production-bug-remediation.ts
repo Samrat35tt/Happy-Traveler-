@@ -19,6 +19,7 @@ import { classifyContextChange } from '../lib/engine/canonical-state/change-clas
 import { evaluateMandatoryRequirements, resolveHotelPriceClassification } from '../lib/engine/rag-engine';
 import { validateHotelCardData } from '../lib/engine/hotel-validator';
 import { HotelRecord, ParsedTripIntent } from '../lib/engine/types';
+import { clearHotelRegistry, syncAddedHotel } from '../lib/engine/hotel-registry';
 
 let totalTests = 0;
 let passedTests = 0;
@@ -788,7 +789,23 @@ async function runRemediationTests() {
   testAssert('9.5 Bengali Turn 1 destination + occupancy decision is SEARCH', turn1BengaliResult.decision === 'SEARCH');
   testAssert('9.6 Bengali Turn 1 destination + occupancy isSearchAuthorized is true', turn1BengaliResult.isSearchAuthorized === true);
 
-  // 9.3 Turn 1 execution produces recommended hotel cards immediately
+  // 9.3 Turn 1 execution produces recommended hotel cards immediately.
+  // Seed a deterministic local fixture so CI does not depend on external Supabase availability.
+  clearHotelRegistry();
+  syncAddedHotel({
+    id: 'HT-2-CI-ORLANDO-FAMILY',
+    name: 'Orlando Family CI Test Hotel',
+    destination: 'Orlando, FL',
+    location: 'Orlando, FL',
+    category: 'Hotel',
+    status: 'Active',
+    rating: 4.5,
+    review_count: 25,
+    starting_price: 250,
+    room_setup: 'Synthetic capacity 6',
+    amenities: [],
+  });
+
   const turn1EngineResult = await runHappyTravelerEngine('Orlando for 2 adults and 2 kids', {
     conversationHistory: [],
     sessionId: 'session-turn1-cards-test',
