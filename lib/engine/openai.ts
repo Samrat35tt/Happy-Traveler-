@@ -231,10 +231,16 @@ Extraction Rules:
     const explicitlyRejectsKidsClub =
       /\b(?:do\s+not\s+add|don't\s+add|dont\s+add|do\s+not\s+need|don't\s+need|dont\s+need|no\s+longer\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,45}\b(?:kids?\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities))\b/i.test(userMessage);
     const keyAmenities = Array.isArray(parsed.keyAmenities) ? [...parsed.keyAmenities] : [];
-    if (explicitlyRejectsKidsClub) {
-      for (let i = keyAmenities.length - 1; i >= 0; i--) {
-        if (/kids?\s*club|children['’\s]*club/i.test(String(keyAmenities[i]))) keyAmenities.splice(i, 1);
-      }
+    const rejectedAmenityMatchers: Array<{ rejected: boolean; pattern: RegExp }> = [
+      { rejected: explicitlyRejectsKidsClub, pattern: /kids?\s*club|children['’\s]*club/i },
+      { rejected: explicitlyRejectsPool, pattern: /pool|swimming/i },
+      { rejected: explicitlyRejectsKitchen, pattern: /kitchen/i },
+      { rejected: explicitlyRejectsLaundry, pattern: /laundry|washer|dryer/i },
+      { rejected: /\b(?:no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,30}\b(?:free\s+|complimentary\s+)?breakfast\b/i.test(userMessage), pattern: /breakfast/i },
+    ];
+    for (let i = keyAmenities.length - 1; i >= 0; i--) {
+      const amenity = String(keyAmenities[i]);
+      if (rejectedAmenityMatchers.some(rule => rule.rejected && rule.pattern.test(amenity))) keyAmenities.splice(i, 1);
     }
     if (reqPool && !keyAmenities.includes('Pool')) keyAmenities.push('Pool');
 
