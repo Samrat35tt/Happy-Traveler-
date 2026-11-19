@@ -112,4 +112,41 @@ test('first-child age correction preserves the second child', () => {
   assert.equal(merged.travelers?.value.children_count, 2);
 });
 
+
+test('Bengali child count is recognized by the input classifier', () => {
+  const result = classifyUserMessage('Kids দুটো, age 4 আর 9', { history });
+  assert.equal(result.category, 'FAMILY_TRAVEL_REQUIREMENT');
+  assert.equal(result.isSearchAuthorized, false);
+});
+
+test('younger-child correction updates the youngest child and preserves siblings', () => {
+  const existing = {
+    travelers: {
+      value: {
+        adults: 2,
+        children_count: 2,
+        children: [
+          { age: 4, age_band: 'child_4_12' as const },
+          { age: 9, age_band: 'child_4_12' as const },
+        ],
+      },
+      source_message_id: 'old-message',
+      source_type: 'explicit' as const,
+      confidence: 0.98,
+      confirmation_status: 'confirmed' as const,
+      updated_at: '2026-01-01T00:00:00.000Z',
+    },
+  };
+  const message = 'The younger child is actually 5';
+  const fresh = extractTripEntities(message, 'new-message');
+  const merged = mergeContextEntities(existing, fresh, 'new-message', message);
+  assert.deepEqual(merged.travelers?.value.children.map(child => child.age), [5, 9]);
+  assert.equal(merged.travelers?.value.children_count, 2);
+});
+
+test('removing a swimming pool does not create a new active pool requirement', () => {
+  const items = extractRequirementsFromMessage('We no longer need a swimming pool.');
+  assert.equal(items.some(item => item.field === 'pool'), false);
+});
+
 console.log('Phase 2 context regression tests completed.');
