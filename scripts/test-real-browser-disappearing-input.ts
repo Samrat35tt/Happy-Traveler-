@@ -491,6 +491,42 @@ async function runBrowserTest() {
 
     // 11. Step 8: Visual Hotel Card Rendering Verification
     console.log('\n--- Step 8: Visual Hotel Card System Rendering Verification ---');
+    // This browser test validates the UI contract, not Supabase authentication or
+    // inventory availability. Stub only /api/chat with a deterministic response.
+    await evaluate(`(() => {
+      const originalFetch = window.fetch.bind(window);
+      window.fetch = (input, init = {}) => {
+        const url = typeof input === 'string' ? input : input.url;
+        if (String(url).endsWith('/api/chat') && String(init.method || 'GET').toUpperCase() === 'POST') {
+          return Promise.resolve(new Response(JSON.stringify({
+            success: true,
+            assistantMessageId: 'browser-test-assistant-2',
+            data: {
+              reply: 'Here is a family-friendly hotel option in Orlando.',
+              responseType: 'HOTEL_SEARCH_RESULTS',
+              recommendedHotels: [{
+                id: 'browser-test-orlando-1',
+                name: 'Orlando Family Test Hotel',
+                destination: 'Orlando, FL',
+                location: 'Orlando, FL',
+                category: 'Hotel',
+                status: 'Active',
+                rating: 4.5,
+                review_count: 25,
+                starting_price: 250,
+                amenities: [],
+                kids_club_age_range: 'Not available in our database.',
+                infant_care_status: 'Not available in our database.',
+                connecting_rooms_status: 'Not available in our database.',
+                isSynthetic: true
+              }],
+              potentialMatches: []
+            }
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return originalFetch(input, init);
+      };
+    })()`);
     // Click 'New Chat' button
     await evaluate(`(() => {
       const newChatBtn = Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('New Chat'));
