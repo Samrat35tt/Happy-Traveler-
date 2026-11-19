@@ -5,6 +5,7 @@ import { extractTripEntities } from '../lib/conversation-intelligence/extraction
 import { mergeContextEntities } from '../lib/conversation-intelligence/context/context-merger';
 import { fallbackRuleBasedParser } from '../lib/engine/openai';
 import { removeRequirementWithTombstone } from '../lib/conversation-intelligence/requirements/requirement-lifecycle';
+import { evaluateSearchAuthorization } from '../lib/engine/search-authorizer';
 
 const history = [{ sender: 'user' as const, text: 'We are planning a family trip to Miami.' }];
 
@@ -12,6 +13,39 @@ function test(name: string, fn: () => void) {
   fn();
   console.log(`PASS ${name}`);
 }
+
+// The Review Panel and retrieval engine must use the same explicit authorization policy.
+const validDestinationTravelIntent = { destination: { resolvedDestination: 'Orlando, FL' } } as any;
+
+test('family composition updates never authorize inventory search', () => {
+  const result = evaluateSearchAuthorization({
+    messageType: 'FAMILY_TRAVEL_REQUIREMENT',
+    intent: 'FAMILY_COMPOSITION_CHANGE',
+    travelIntent: validDestinationTravelIntent,
+    hasCriticalMissing: false,
+  });
+  assert.equal(result.isSearchAuthorized, false);
+});
+
+test('ordinary follow-up constraints never authorize inventory search', () => {
+  const result = evaluateSearchAuthorization({
+    messageType: 'FOLLOW_UP',
+    intent: 'FOLLOW_UP_SEARCH',
+    travelIntent: validDestinationTravelIntent,
+    hasCriticalMissing: false,
+  });
+  assert.equal(result.isSearchAuthorized, false);
+});
+
+test('explicit hotel search authorizes inventory search', () => {
+  const result = evaluateSearchAuthorization({
+    messageType: 'HOTEL_SEARCH',
+    intent: 'NEW_TRAVEL_SEARCH',
+    travelIntent: validDestinationTravelIntent,
+    hasCriticalMissing: false,
+  });
+  assert.equal(result.isSearchAuthorized, true);
+});
 
 // Search authorization must be explicit; context updates never authorize inventory retrieval.
 test('budget update does not authorize hotel search', () => {
