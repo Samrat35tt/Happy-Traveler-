@@ -617,7 +617,7 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     const start = Math.max(0, match.index - 70);
     const end = Math.min(lower.length, match.index + match[0].length + 70);
     const windowText = lower.slice(start, end);
-    const prefTerms = /\b(ideally|preferably|prefer|preference|would be nice|nice to have|if possible|bonus if|would love|great to have|optional|if available|open to|flexible on)\b/i;
+    const prefTerms = /\b(ideally|preferably|prefer|preference|would be nice|would be useful|useful|nice to have|if possible|bonus if|would love|great to have|optional|if available|open to|flexible on)\b/i;
     const mandatoryTerms = /\b(must|strictly|required|mandatory|dealbreaker|need to have|have to have|essential|only|guaranteed)\b/i;
     return prefTerms.test(windowText) && !mandatoryTerms.test(windowText);
   };
