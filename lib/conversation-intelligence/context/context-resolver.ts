@@ -101,6 +101,14 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
       sourceMessageId
     );
   }
+  if (/\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|do\s+not\s+need|drop)\s+(?:(?:a|an|the)\s+)?(?:complimentary\s+|free\s+)?breakfast\b/i.test(lower)) {
+    updatedRequirementsResult = removeRequirementWithTombstone(
+      updatedRequirementsResult.activeRequirements,
+      updatedRequirementsResult.removedRequirements,
+      'breakfast',
+      sourceMessageId
+    );
+  }
 
   // 8. Readiness Evaluation
   const missingMandatory: string[] = [];
