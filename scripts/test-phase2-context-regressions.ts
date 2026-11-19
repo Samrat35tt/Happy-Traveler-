@@ -4,6 +4,7 @@ import { extractRequirementsFromMessage } from '../lib/conversation-intelligence
 import { extractTripEntities } from '../lib/conversation-intelligence/extraction/entity-extractor';
 import { mergeContextEntities } from '../lib/conversation-intelligence/context/context-merger';
 import { fallbackRuleBasedParser } from '../lib/engine/openai';
+import { resolveConversationTurn } from '../lib/conversation-intelligence/context/context-resolver';
 
 const history = [{ sender: 'user' as const, text: 'We are planning a family trip to Miami.' }];
 
@@ -50,6 +51,16 @@ test('explicit hotel search authorizes retrieval', () => {
   assert.equal(result.isSearchAuthorized, true);
 });
 
+test('destination and occupancy on a first turn do not implicitly authorize hotel search', () => {
+  const result = classifyUserMessage('We are going to Miami with 2 children, ages 4 and 9');
+  assert.equal(result.isSearchAuthorized, false);
+});
+
+test('explicit search remains authorized when destination and occupancy are present', () => {
+  const result = classifyUserMessage('Find hotels in Miami for 2 children, ages 4 and 9');
+  assert.equal(result.isSearchAuthorized, true);
+});
+
 // Requirement extraction must preserve modality and handle additions/removals.
 test('breakfast is extracted as a mandatory requirement when required', () => {
   const items = extractRequirementsFromMessage('Complimentary breakfast is required.');
@@ -66,6 +77,71 @@ test('useful laundry service is preferred, not mandatory', () => {
 test('removing a full kitchen does not re-extract it as active', () => {
   const items = extractRequirementsFromMessage('We no longer need a full kitchen.');
   assert.equal(items.some(item => item.field === 'kitchen'), false);
+});
+
+test('removing laundry service does not leave it in fallback intent', () => {
+  const intent = fallbackRuleBasedParser('We no longer need laundry service.', []);
+  assert.equal(intent.requiresLaundry, false);
+  assert.equal(intent.keyAmenities?.includes('Laundry'), false);
+});
+
+test('removing a pool does not leave it in fallback intent', () => {
+  const intent = fallbackRuleBasedParser('We no longer need a pool.', []);
+  assert.equal(intent.requiresPool, false);
+  assert.equal(intent.keyAmenities?.includes('Pool'), false);
+});
+
+test('removing breakfast does not leave it in fallback amenities', () => {
+  const intent = fallbackRuleBasedParser('We no longer need breakfast.', []);
+  assert.equal(intent.keyAmenities?.includes('Breakfast'), false);
+});
+
+test('removing a kitchen does not leave it in fallback amenities', () => {
+  const intent = fallbackRuleBasedParser('We no longer need a full kitchen.', []);
+  assert.equal(intent.requiresKitchen, false);
+  assert.equal(intent.keyAmenities?.includes('Kitchen'), false);
+});
+
+test('removing laundry service tombstones the existing canonical requirement', () => {
+  const existingContext: any = {
+    conversation_id: 'test-conversation',
+    turn_id: 'old-turn',
+    state_version: 1,
+    intent: { primary: 'FAMILY_TRAVEL', secondary: [], confidence: 0.9 },
+    context: {
+      destination: {
+        value: 'Miami',
+        source_message_id: 'old-message',
+        source_type: 'explicit',
+        confidence: 0.98,
+        confirmation_status: 'confirmed',
+        updated_at: '2026-01-01T00:00:00.000Z',
+      },
+    },
+    requirements: [{
+      id: 'req_laundry',
+      name: 'laundry_service',
+      field: 'laundry',
+      value: 'LAUNDRY_SERVICE',
+      classification: 'PREFERRED',
+      source_type: 'explicit',
+      status: 'CONFIRMED',
+      confidence: 0.95,
+      source_message_id: 'old-message',
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-01T00:00:00.000Z',
+    }],
+    lifecycle_history: [],
+  };
+  const updated = resolveConversationTurn({
+    conversationId: 'test-conversation',
+    turnId: 'new-turn',
+    userMessage: 'We no longer need laundry service.',
+    existingContext,
+    sourceMessageId: 'new-message',
+  });
+  const laundry = updated.requirements.find(item => item.field === 'laundry');
+  assert.equal(laundry?.status, 'REMOVED');
 });
 
 test('infant age alone does not create a supervised infant-care requirement', () => {
