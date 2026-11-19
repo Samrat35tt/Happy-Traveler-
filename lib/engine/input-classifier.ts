@@ -537,13 +537,6 @@ export function classifyUserMessage(
     /(?:অরল্যান্ডো|কক্সবাজার|মায়ামি|স্যান\s*ডিয়েগো)/.test(rawText)
   );
 
-  const hasTravelCriteria =
-    hasOccupancyMention ||
-    /\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|night|nights|weekend|week|next\s+month|tomorrow)\b/i.test(lower) ||
-    /\$[0-9]+|\b(?:budget|dollars?|per\s+night|nightly)\b/i.test(lower) ||
-    /\b(?:connecting\s*rooms?|kitchen|pool|laundry|crib|breakfast|parking|kids\s*club|infant\s*care)\b/i.test(lower) ||
-    /(?:প্রাপ্তবয়স্ক|বাচ্চা|শিশু|বাজেট|কানেক্টিং|সুইমিং\s*পুল|রান্নাঘর)/.test(rawText);
-
   // Destination and occupancy are trip context, not search authorization.
   // Inventory retrieval requires an explicit hotel-search request.
   if (hasSearchKeywords) {
