@@ -62,7 +62,7 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
 
   // 6. Context Merging (Module 04)
   const existingEntities = existingContext?.context || {};
-  const mergedEntities = mergeContextEntities(existingEntities, freshEntities, sourceMessageId);
+  const mergedEntities = mergeContextEntities(existingEntities, freshEntities, sourceMessageId, userMessage);
 
   // 7. Requirement Lifecycle & Tombstones (Module 06)
   const existingActive = existingContext?.requirements?.filter(r => r.status !== 'REMOVED') || [];
