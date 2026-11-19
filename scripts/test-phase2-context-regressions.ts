@@ -80,6 +80,35 @@ test('explicit supervised infant care remains a requirement', () => {
   assert.equal(intent.requiresInfantCare, true);
 });
 
+test('negated full kitchen is absent from fallback intent and amenities', () => {
+  const intent = fallbackRuleBasedParser('We no longer need a full kitchen.', []);
+  assert.equal(intent.requiresKitchen, false);
+  assert.equal(intent.requiresFullKitchen, false);
+  assert.equal(intent.keyAmenities.includes('Kitchen'), false);
+});
+
+test('negated breakfast is absent from fallback amenities', () => {
+  const intent = fallbackRuleBasedParser("We don't need breakfast anymore.", []);
+  assert.equal(intent.keyAmenities.includes('Breakfast'), false);
+});
+
+test('laundry service described as useful is a preference in fallback intent', () => {
+  const intent = fallbackRuleBasedParser('Laundry service would be useful.', []);
+  assert.ok(intent.preferenceRequirements.includes('laundry_service'));
+  assert.equal(intent.mandatoryRequirements.includes('laundry_service'), false);
+});
+
+test('total accommodation budget preserves total-stay scope', () => {
+  const extracted = extractTripEntities('Our total accommodation budget is $1,800.');
+  assert.equal(extracted.budget?.value.scope, 'total_stay');
+  assert.equal(extracted.budget?.value.amount, 1800);
+});
+
+test('breakfast removal is not re-extracted as an active requirement', () => {
+  const items = extractRequirementsFromMessage("We don't need breakfast anymore.");
+  assert.equal(items.some(item => item.field === 'breakfast'), false);
+});
+
 // Bengali numerals and connectors must preserve both children and their ages.
 test('Bengali child count and age connectors are normalized', () => {
   const extracted = extractTripEntities('Kids দুটো, age 4 আর 9');
