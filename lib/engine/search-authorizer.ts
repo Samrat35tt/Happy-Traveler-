@@ -106,21 +106,13 @@ export function evaluateSearchAuthorization(input: AuthorizerInput): SearchAutho
   }
 
   // 6. Valid Hotel Search Intent
-  const searchIntents: Set<Phase6Intent> = new Set([
-    'NEW_TRAVEL_SEARCH',
-    'FOLLOW_UP_SEARCH',
-    'DESTINATION_CHANGE',
-    'DATE_CHANGE',
-    'FAMILY_COMPOSITION_CHANGE',
-    'REQUIREMENT_CHANGE',
-    'BUDGET_CHANGE',
-    'SEARCH_RESULTS_REQUEST',
-    'CORRECTION',
-    'RETRACTION',
-    'CLARIFICATION_RESPONSE',
-  ]);
-
-  if (searchIntents.has(intent) || messageType === 'HOTEL_SEARCH' || messageType === 'FOLLOW_UP' || messageType === 'CONTEXT_CORRECTION' || messageType === 'FAMILY_TRAVEL_REQUIREMENT') {
+  // Phase 2 rule: context changes are not search permission. The orchestrator may
+  // label a requirement update as FAMILY_COMPOSITION_CHANGE, BUDGET_CHANGE,
+  // RETRACTION, CORRECTION, or even FOLLOW_UP_SEARCH for conversational routing.
+  // Only the input classifier's explicit HOTEL_SEARCH category authorizes catalog
+  // retrieval. This keeps the Review Panel authorization banner aligned with the
+  // final execution gate in decision-engine.ts.
+  if (messageType === 'HOTEL_SEARCH') {
     return {
       isSearchAuthorized: true,
       requiredDataAvailable: true,
