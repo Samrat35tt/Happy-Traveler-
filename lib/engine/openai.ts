@@ -190,8 +190,10 @@ Extraction Rules:
     const reqLaundry = Boolean(parsed.requiresLaundry || parsed.requiresInSuiteLaundry);
     const requiresCrib = Boolean(parsed.requiresCrib);
     const requiresBabysitting = Boolean(parsed.requiresBabysitting);
-    const requiresInfantCareOrBabysitting = Boolean(parsed.requiresInfantCareOrBabysitting || (parsed.requiresInfantCare && parsed.requiresBabysitting));
-    const requiresInfantCare = Boolean(parsed.requiresInfantCare);
+    const explicitInfantCareSignal = /\b(?:infant\s*care|supervised\s*infant\s*care|nursery|daycare|cr[eè]che)\b|শিশু\s*যত্ন/i.test(userMessage);
+    const requiresInfantCare = explicitInfantCareSignal && Boolean(parsed.requiresInfantCare);
+    const explicitCareOrBabysitting = /\b(?:infant\s*care\s*or\s*babysitting|babysitting\s*or\s*infant\s*care)\b/i.test(userMessage);
+    const requiresInfantCareOrBabysitting = explicitCareOrBabysitting || (requiresInfantCare && Boolean(parsed.requiresBabysitting));
     const requiresElevator = Boolean(parsed.requiresElevator);
     const requiresStepFreeAccess = Boolean(parsed.requiresStepFreeAccess);
     const requiresAccessibleRoom = Boolean(parsed.requiresAccessibleRoom);
@@ -404,11 +406,9 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   const requiresSupervisedInfantCare = /supervised\s*infant|infant\s*care\s*center|nursery|daycare|cr[eè]che/i.test(lower);
   const requiresBottleWarming = /bottle\s*warm|warm(?:ing)?\s*bottles/i.test(lower);
   const requiresBabyFoodPrep = /baby\s*food\s*prep|baby\s*food|puree|baby\s*puree/i.test(lower);
-  const requiresInfantCare = requiresSupervisedInfantCare || /infant\s*care|শিশু\s*যত্ন/i.test(lower) ||
-    (!requiresCrib && !requiresPackAndPlay && !requiresBabysitting && (
-      detectedAges.some(a => a <= 2) ||
-      /baby|infant|নবজাতক|কোলের\s*বাচ্চা/i.test(lower)
-    ));
+  // An infant's age or mention of a baby does not imply a need for supervised infant care.
+  // Crib / bassinet / Pack 'n Play remains a separate baby-gear requirement.
+  const requiresInfantCare = requiresSupervisedInfantCare || /infant\s*care|শিশু\s*যত্ন/i.test(lower);
   const requiresInfantCareOrBabysitting = /infant\s*care\s*or\s*babysitt|babysitt\s*or\s*infant\s*care/i.test(lower) || (requiresInfantCare && requiresBabysitting);
 
   // 3b. Accessibility Requirements
