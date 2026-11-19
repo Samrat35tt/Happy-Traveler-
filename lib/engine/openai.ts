@@ -214,9 +214,9 @@ Extraction Rules:
     if (requiresElevator) mandatoryRequirements.push('elevator');
     if (requiresStepFreeAccess) mandatoryRequirements.push('step_free');
     if (requiresAccessibleRoom) mandatoryRequirements.push('accessible_room');
-    if (parsed.requiresFullKitchenOnly) mandatoryRequirements.push('full_kitchen');
+    if (!removesKitchen && parsed.requiresFullKitchenOnly) mandatoryRequirements.push('full_kitchen');
     else if (reqKitchen) mandatoryRequirements.push('kitchen');
-    if (parsed.requiresInSuiteLaundry) mandatoryRequirements.push('in_suite_laundry');
+    if (!removesLaundry && parsed.requiresInSuiteLaundry) mandatoryRequirements.push('in_suite_laundry');
     else if (reqLaundry) mandatoryRequirements.push('laundry');
 
     const reqPool = !removesPool && Boolean(parsed.requiresPool || /pool|swimming|splash\s*(?:pad|area)|water\s*park|সুইমিং\s*পুল/i.test(userMessage));
@@ -260,10 +260,10 @@ Extraction Rules:
       mandatoryRequirements,
       requiresConnectingRooms: Boolean(parsed.requiresConnectingRooms),
       requiresKitchen: reqKitchen,
-      requiresKitchenetteOrFull: Boolean(parsed.requiresKitchenetteOrFull || reqKitchen),
-      requiresFullKitchenOnly: Boolean(parsed.requiresFullKitchenOnly),
+      requiresKitchenetteOrFull: !removesKitchen && Boolean(parsed.requiresKitchenetteOrFull || reqKitchen),
+      requiresFullKitchenOnly: !removesKitchen && Boolean(parsed.requiresFullKitchenOnly),
       requiresLaundry: reqLaundry,
-      requiresInSuiteLaundry: Boolean(parsed.requiresInSuiteLaundry),
+      requiresInSuiteLaundry: !removesLaundry && Boolean(parsed.requiresInSuiteLaundry),
       hasTeens: Boolean(parsed.hasTeens) || finalKidsAges.some((a: number) => a >= 13 && a <= 17),
       requiresKidsClub: Boolean(parsed.requiresKidsClub || /kids\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities)|কিডস\s*ক্লাব/i.test(userMessage)),
       requiresPool: reqPool,
