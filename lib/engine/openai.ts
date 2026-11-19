@@ -597,7 +597,7 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   if (!/\b(?:no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,30}\b(?:free\s+|complimentary\s+)?breakfast\b/i.test(lower) &&
       (lower.includes('breakfast') || lower.includes('নাস্তা'))) keyAmenities.push('Breakfast');
   if (lower.includes('shuttle') || lower.includes('শাটল')) keyAmenities.push('Shuttle');
-  if (lower.includes('kitchen') || lower.includes('রান্নাঘর')) keyAmenities.push('Kitchen');
+  if (!explicitlyRejectsKitchen && (lower.includes('kitchen') || lower.includes('রান্নাঘর'))) keyAmenities.push('Kitchen');
   if (lower.includes('parking') || lower.includes('গ্যারেজ')) keyAmenities.push('Parking');
   if (lower.includes('pet-friendly') || lower.includes('pet friendly') || lower.includes('dog')) keyAmenities.push('Pet Friendly');
   if (lower.includes('gym') || lower.includes('fitness')) keyAmenities.push('Fitness Center');
