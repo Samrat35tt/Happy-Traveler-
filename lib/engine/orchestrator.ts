@@ -491,7 +491,7 @@ export async function understandTravelRequirements(
     totalGuests: travelIntent.familyComposition.totalGuests,
     minRoomCapacity: travelIntent.familyComposition.totalGuests,
     hasMandatoryCapacity: Boolean(travelIntent.familyComposition.totalGuests && travelIntent.familyComposition.totalGuests > 0),
-    requiresInfantCare: travelIntent.infantCare.infantCare.requested || travelIntent.familyComposition.ageBands.infants > 0,
+    requiresInfantCare: travelIntent.infantCare.infantCare.requested,
     requiresBabysitting: travelIntent.infantCare.babysitting.requested,
     requiresCrib: travelIntent.infantCare.cribOrCot.requested,
     requiresConnectingRooms: travelIntent.accommodation.connectingRooms.requested,
