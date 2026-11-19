@@ -152,7 +152,10 @@ export function extractRequirementsFromMessage(
   }
 
   // 6. Kids Club / Supervised Childcare
-  if (/\b(?:kids?\s*club|children'?s\s*club|supervised\s*(?:childcare|activities))\b/i.test(lower)) {
+  const explicitlyRejectsKidsClub =
+    /\b(?:do\s+not\s+add|don't\s+add|dont\s+add|do\s+not\s+need|don't\s+need|dont\s+need|no\s+longer\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,45}\b(?:kids?\s*club|children'?s\s*club|supervised\s*(?:childcare|activities))\b/i.test(lower) ||
+    /\b(?:kids?\s*club|children'?s\s*club|supervised\s*(?:childcare|activities))\b.{0,30}\b(?:not\s+needed|not\s+required|unnecessary)\b/i.test(lower);
+  if (!explicitlyRejectsKidsClub && /\b(?:kids?\s*club|children'?s\s*club|supervised\s*(?:childcare|activities))\b/i.test(lower)) {
     const priority = determinePriority(lower);
     requirements.push({
       name: 'kids_club',
