@@ -419,14 +419,13 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   const requiresCrib = /crib|wooden\s*crib|full[- ]size\s*crib|bassinet/i.test(lower) || (/pack\s*['’n\s-]*play|pack-and-play/i.test(lower) && !lower.includes('only pack-and-play'));
   const requiresPackAndPlay = /pack\s*['’n\s-]*play|pack-and-play|pack\s*and\s*play|playpen|portable\s*playard/i.test(lower);
   const requiresBabysitting = /babysitt|babysit|বেবিসিটিং/i.test(lower);
-  const requiresSupervisedInfantCare = !explicitlyRejectsInfantCare && /supervised\s*infant|infant\s*care\s*center|nursery|daycare|cr[eè]che/i.test(lower);
-  const requiresBottleWarming = /bottle\s*warm|warm(?:ing)?\s*bottles/i.test(lower);
-  const requiresBabyFoodPrep = /baby\s*food\s*prep|baby\s*food|puree|baby\s*puree/i.test(lower);
-  // An infant's age or mention of a baby does not imply a need for supervised infant care.
-  // Crib / bassinet / Pack 'n Play remains a separate baby-gear requirement.
+  // A negative mention must not be promoted into a supervised-care requirement.
   const explicitlyRejectsInfantCare =
     /\b(?:do\s+not\s+add|don't\s+add|dont\s+add|do\s+not\s+need|don't\s+need|dont\s+need|no\s+longer\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,45}\b(?:supervised\s+)?infant\s*care\b/i.test(lower) ||
     /\b(?:supervised\s+)?infant\s*care\b.{0,30}\b(?:not\s+needed|not\s+required|unnecessary)\b/i.test(lower);
+  const requiresSupervisedInfantCare = !explicitlyRejectsInfantCare && /supervised\s*infant|infant\s*care\s*center|nursery|daycare|cr[eè]che/i.test(lower);
+  const requiresBottleWarming = /bottle\s*warm|warm(?:ing)?\s*bottles/i.test(lower);
+  const requiresBabyFoodPrep = /baby\s*food\s*prep|baby\s*food|puree|baby\s*puree/i.test(lower);
   const requiresInfantCare = !explicitlyRejectsInfantCare && (requiresSupervisedInfantCare || /infant\s*care|শিশু\s*যত্ন/i.test(lower));
   const requiresInfantCareOrBabysitting = /infant\s*care\s*or\s*babysitt|babysitt\s*or\s*infant\s*care/i.test(lower) || (requiresInfantCare && requiresBabysitting);
 
@@ -527,13 +526,13 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   const requiresAllergyDining = /allergy|allergies|dietary|gluten-free|nut-free|dairy-free/i.test(lower);
 
   // 4c. Kitchen Classification Requirements
+  const explicitlyRejectsKitchen =
+    /\b(?:no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,35}\b(?:full\s+|small\s+)?kitchen\b/i.test(lower);
   const requiresFullKitchenOnly = !explicitlyRejectsKitchen && /full\s*kitchen\s*only|strictly\s*full\s*kitchen/i.test(lower);
   const requiresFullKitchen = !explicitlyRejectsKitchen && (requiresFullKitchenOnly || /full\s*kitchen|fully\s*equipped\s*kitchen|full-size\s*refrigerator/i.test(lower));
   const requiresKitchenette = !explicitlyRejectsKitchen && /kitchenette/i.test(lower);
-  const requiresMiniFridgeOnly = /mini[- ]fridge(?:\s*only)?|small\s*fridge(?:\s*only)?/i.test(lower);
-  const requiresMicrowaveOnly = /microwave(?:\s*only)?/i.test(lower);
-  const explicitlyRejectsKitchen =
-    /\b(?:no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,35}\b(?:full\s+|small\s+)?kitchen\b/i.test(lower);
+  const requiresMiniFridgeOnly = !explicitlyRejectsKitchen && /mini[- ]fridge(?:\s*only)?|small\s*fridge(?:\s*only)?/i.test(lower);
+  const requiresMicrowaveOnly = !explicitlyRejectsKitchen && /microwave(?:\s*only)?/i.test(lower);
   const requiresKitchenetteOrFull = !explicitlyRejectsKitchen && (requiresKitchenette || requiresFullKitchen || /cook|stove|kitchen|রান্নাঘর/i.test(lower));
   const requiresKitchen = !explicitlyRejectsKitchen && (requiresKitchenetteOrFull || requiresFullKitchenOnly);
 
