@@ -2,7 +2,7 @@
 
 **Status:** WP0–WP2 implemented on the Phase 3 feature branch; verification pending.
 
-WP0 source audit is complete. WP1 operation contracts and WP2 change-classification/lifecycle safeguards are implemented. First CI execution confirmed all 11 WP2 tests, all 10 WP1 tests, ESLint, strict TypeScript and Next.js build passed. The Phase 2 regression suite then exposed a duration-correction edge case (`7 nights, not 5` remained at 5); the classifier was corrected and a regression test added. The post-fix CI rerun is in progress; WP2 is not yet cleared for WP3.
+WP0 source audit is complete. WP1 operation contracts and WP2 change-classification/lifecycle safeguards are implemented. First CI execution confirmed all 11 WP2 tests, all 10 WP1 tests, ESLint, strict TypeScript and Next.js build passed. The Phase 2 regression suite then exposed a duration-correction edge case (`7 nights, not 5` remained at 5); the classifier was corrected and a regression test added. The first correction fixed the duration replacement case, and the regression suite then exposed a second defect: the parsed-intent adapter returned an unrounded `$2,000 / 7` nightly average (`285.714285…`) while the canonical state correctly rounded it to currency precision (`285.71`). The adapter now rounds to two decimals. A fresh CI run for both fixes is pending; WP2 is not yet cleared for WP3.
 
 ## 1. Branch and baseline
 
@@ -147,7 +147,7 @@ No test should be described as passing unless its command has actually been run 
 |---|---|---|
 | WP0 — Baseline audit | Complete (source inspection) | Call graph, operation inventory, occupancy/date contract findings, integration defects and file-level reuse/modify/retire map documented below; no tests run |
 | WP1 — Operation registry/contracts | Implemented; tests added, not executed | Registry, fail-closed readiness, operation-scoped conflicts and contract test file committed; execution evidence pending |
-| WP2 — Missing/ambiguity/conflict | Implemented; partial CI pass; regression rerun in progress | 11/11 WP2 tests passed; 10/10 WP1 tests passed; ESLint, `tsc --noEmit` and Next.js build passed. Phase 2 regression exposed a stay-duration correction bug (`7 nights, not 5`); detector fix and dedicated test committed; post-fix CI rerun pending |
+| WP2 — Missing/ambiguity/conflict | Implemented; partial CI pass; regression rerun in progress | 11/11 WP2 tests passed; 10/10 WP1 tests passed; ESLint, `tsc --noEmit` and Next.js build passed. Phase 2 regression exposed two defects: `7 nights, not 5` was treated as a contradiction, and parsed-intent nightly average was not rounded to cents. Both code fixes are committed; dedicated duration test added; full post-fix CI rerun pending |
 | WP3 — Clarification | Not started | CL suite passes |
 | WP4 — Readiness | Not started | Every supported operation has explicit policy |
 | WP5 — Permission gate | Not started | RP negative authorization tests pass |
