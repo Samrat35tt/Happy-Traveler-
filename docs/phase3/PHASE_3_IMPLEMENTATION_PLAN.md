@@ -1,8 +1,10 @@
 # Phase 3 — Implementation Plan & Progress Control
 
-**Status:** WP0–WP2 implemented on the Phase 3 feature branch; verification pending.
+**Status:** WP0–WP3 implemented on the Phase 3 feature branch; GitHub validation is green. No merge or production deployment has been performed.
 
-WP0 source audit is complete. WP1 operation contracts and WP2 change-classification/lifecycle safeguards are implemented. First CI execution confirmed all 11 WP2 tests, all 10 WP1 tests, ESLint, strict TypeScript and Next.js build passed. The Phase 2 regression suite then exposed a duration-correction edge case (`7 nights, not 5` remained at 5); the classifier was corrected and a regression test added. The first correction fixed the duration replacement case, and the regression suite then exposed a second defect: the parsed-intent adapter returned an unrounded `$2,000 / 7` nightly average (`285.714285…`) while the canonical state correctly rounded it to currency precision (`285.71`). The adapter now rounds to two decimals. The next regression run also exposed inconsistent month casing in canonical date output (`june 10` vs `June 10`); month names are now normalized for display. A fresh CI run covering all three fixes is pending; WP2 is not yet cleared for WP3.
+WP0 source audit, WP1 operation registry, WP2 change classification/lifecycle safeguards, and WP3 intelligent clarification management are implemented. The latest validated Phase 3 branch commit is `fb7e3f62302f905efd8afe721310e01a5c80cb16`. WP1/WP2/WP3 targeted tests, Phase 2 context regressions, ESLint, strict TypeScript, Next.js production build, full regression/quality suites, and real browser automation all pass. Regression work also preserved the Phase 2 numeric budget contract, corrected duration replacement and currency rounding, normalized month casing, and added Bengali per-night budget extraction coverage.
+
+WP3 adds stable clarification question IDs, operation/turn metadata, field-matched response resolution, stale-question protection, duplicate-question suppression, one rephrased retry after uncertainty/low confidence, safe abandonment for skip/flexible responses, and context-aware prompts for pending confirmations and conflicts. Clarification records now survive the Phase 2 context resolver and canonical-state adapter, and the Phase 2 API path invokes the manager rather than bypassing it. The WP3 targeted suite contains 14 tests.
 
 ## 1. Branch and baseline
 
@@ -66,17 +68,33 @@ Tasks:
 Exit gate: MI, AM and CO test groups pass.
 
 ### WP3 — Clarification manager
-**Likely files:** canonical-state clarification manager, decision/clarification integration, tests.
+**Status:** Implemented and validated on the Phase 3 branch.
 
-Tasks:
-- Track question ID, target field, reason, attempt and state version.
-- Link a short answer to the active pending question.
-- Resolve only when the response maps to the field.
-- Use a deterministic fallback question.
-- Avoid asking for optional information as mandatory.
-- Preserve Phase 4's future ability to implement broader recovery.
+Files:
+- `lib/engine/canonical-state/clarification-manager.ts`
+- `lib/engine/canonical-state/readiness-evaluator.ts`
+- `lib/engine/canonical-state/canonical-state-engine.ts`
+- `lib/engine/decision-engine.ts`
+- `lib/conversation-intelligence/types.ts`
+- `lib/conversation-intelligence/context/context-resolver.ts`
+- `lib/conversation-intelligence/index.ts`
+- `scripts/test-phase3-clarification-manager.ts`
 
-Exit gate: CL test group passes; no duplicate question or false resolution.
+Implemented:
+- Track stable question ID, target field, operation, attempt count, and last asked turn.
+- Link responses to the currently pending field; reject stale question IDs and unrelated-field answers.
+- Resolve only when a matching explicit signal is supported by the operation readiness result.
+- Use deterministic, context-aware prompts for missing, low-confidence, and conflicted values.
+- Suppress duplicate questions; permit one rephrased retry after uncertainty/low confidence; abandon after the configured attempt limit.
+- Treat skip/flexible responses as an explicit choice to stop asking, with a safe next step.
+- Apply skip/uncertainty to the latest pending question only.
+- Do not ask for recommended/optional fields as mandatory.
+- Preserve clarification records through Phase 2 context reconstruction, API turn resolution, canonical adaptation, and persistence.
+- Invoke the manager on the main API decision path even when Phase 2 has already applied requirement transitions.
+
+Validation: 14 targeted WP3 tests pass, alongside WP1/WP2 tests, Phase 2 regressions, strict TypeScript, lint, production build, full regression/quality suite, and browser automation.
+
+Exit gate: passed for the implemented CL scenarios; remaining matrix items continue to be tracked as acceptance coverage rather than assumed complete.
 
 ### WP4 — Action-specific readiness
 **Likely files:** readiness evaluator, operation registry, canonical-state engine, tests.
