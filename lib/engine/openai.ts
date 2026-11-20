@@ -187,7 +187,7 @@ Extraction Rules:
 
     const parsed = JSON.parse(response.choices[0]?.message?.content || '{}');
     const explicitPerNightBudget = /\b(?:per\s*night|nightly|a\s*night|each\s*night)\b/i.test(userMessage);
-    const explicitTotalStayBudget = !explicitPerNightBudget && /\b(?:total|entire\s+stay|whole\s+stay|whole\s+trip|for\s+the\s+entire\s+stay)\b/i.test(userMessage);
+    const explicitTotalStayBudget = !explicitPerNightBudget && /\b(?:total\s+(?:accommodation\s+)?budget|entire\s+stay|whole\s+stay|whole\s+trip|all\s+together)\b/i.test(userMessage);
     const explicitBudgetAmount = userMessage.match(/\$\s*([0-9][0-9,]*)|\b(?:budget|accommodation)\D{0,24}([0-9][0-9,]*)/i);
     const finalTotalStayBudget = explicitTotalStayBudget
       ? (typeof parsed.totalStayBudget === 'number' ? parsed.totalStayBudget : explicitBudgetAmount ? parseInt((explicitBudgetAmount[1] || explicitBudgetAmount[2]).replace(/,/g, ''), 10) : null)
@@ -617,7 +617,7 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   }
 
   const explicitPerNightBudget = /\b(?:per\s*night|nightly|a\s*night|each\s*night)\b/i.test(lower);
-  const explicitTotalStayBudget = !explicitPerNightBudget && /\b(?:total|entire\s+stay|whole\s+stay|whole\s+trip|for\s+the\s+entire\s+stay)\b/i.test(lower);
+  const explicitTotalStayBudget = !explicitPerNightBudget && /\b(?:total\s+(?:accommodation\s+)?budget|entire\s+stay|whole\s+stay|whole\s+trip|all\s+together)\b/i.test(lower);
   const totalStayBudget = explicitTotalStayBudget ? maxBudget : null;
   if (explicitTotalStayBudget) maxBudget = null;
 
