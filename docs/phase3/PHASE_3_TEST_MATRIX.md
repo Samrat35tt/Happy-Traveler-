@@ -104,3 +104,20 @@ Before production release:
 - Browser/end-to-end suite passes.
 - No unresolved critical authorization or state-isolation defects remain.
 - Production deployment is separately approved.
+
+
+## 8. Additional tests from WP0 dispatch audit
+
+| ID | Scenario | Expected result |
+|---|---|---|
+| WP0-01 | Phase 6 schema validation returns invalid but extraction produced a plausible destination | No validated intent is consumed for execution; no specialist dispatch |
+| WP0-02 | Canonical context adapter returns schema_version=1 | Main API still runs the one authoritative canonical validation turn; readiness/clarification cannot be bypassed |
+| WP0-03 | Comparison branch is selected while a relevant comparison target is missing | Comparison-specific readiness blocks before executeHotelComparison |
+| WP0-04 | Comparison branch has two named targets but one is not identifiable in current result/context | Block or ask for a resolvable target; do not invoke comparison specialist |
+| WP0-05 | HOTEL_INFORMATION question is asked | Must not be reported as verified evidence retrieval unless an evidence source was actually queried |
+| WP0-06 | LIVE_AVAILABILITY is requested while no provider dispatch is configured | UNSUPPORTED_OPERATION; no availability provider call and no fabricated availability |
+| WP0-07 | Broad catalog discovery has destination and explicit search intent but no dates/occupancy | May retrieve candidates; do not assert room suitability without occupancy/capacity evidence |
+| WP0-08 | Party composition is supplied and a candidate has no documented room capacity | Capacity remains UNKNOWN / needs-verification; do not treat candidate as confirmed fit |
+| WP0-09 | Party composition is not supplied for broad discovery | Do not force an occupancy questionnaire unless the selected operation's approved policy requires it |
+| WP0-10 | A conflict exists in a field irrelevant to a general travel question or independent hotel fact question | Do not globally block the unrelated operation |
+
