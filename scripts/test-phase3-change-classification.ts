@@ -126,3 +126,23 @@ test('total-stay and per-night budget scopes are retained as separate compatible
   assert.equal(nightly?.value?.amount, 400);
   assert.equal(result.readiness.status, 'READY');
 });
+
+test('a contradictory answer does not falsely resolve a pending clarification', () => {
+  const initial = stateWith(requirement('adults_count', 2), requirement('destination', 'Orlando, FL'));
+  const now = new Date(0).toISOString();
+  initial.clarifications.adults_count = {
+    field: 'adults_count',
+    reason: 'Resolve the party count',
+    ask_count: 1,
+    previous_question: 'How many adults?',
+    previous_customer_response: null,
+    status: 'PENDING',
+    created_at: now,
+    updated_at: now,
+  };
+  const result = processCanonicalConversationTurn(initial, {
+    userMessage: '3 adults',
+    targetOperation: 'HOTEL_DISCOVERY',
+  });
+  assert.equal(result.updatedState.clarifications.adults_count.status, 'PENDING');
+});
