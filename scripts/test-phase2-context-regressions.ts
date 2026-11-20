@@ -244,6 +244,8 @@ test('total-stay budget is never converted to nightly without duration', () => {
   assert.equal(extracted.budget?.value.amount, 2000);
   assert.equal(extracted.budget?.value.scope, 'total_stay');
   assert.equal(extracted.budget?.value.calculated_per_night, undefined);
+  const merged = mergeContextEntities({}, extracted, 'budget-no-duration', 'Our total accommodation budget is $2,000 for the entire stay.');
+  assert.equal(merged.nightly_budget, undefined);
 });
 
 test('five-night duration is independent of travel dates', () => {
