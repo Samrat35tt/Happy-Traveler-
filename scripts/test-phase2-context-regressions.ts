@@ -443,7 +443,7 @@ test('context adapter round-trip preserves explicit scope and separate duration 
   assert.equal(budget?.value.scope, 'TOTAL_STAY');
   assert.equal(duration?.value.nights, 5);
   assert.equal(adapted.nightly_budget?.amount, 400);
-  assert.equal(budget?.budget_metadata?.calculated_per_night, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(budget?.budget_metadata ?? {}, 'calculated_per_night'), false);
 });
 
 test('canonical context reconstruction does not infer nightly scope from amount', () => {
