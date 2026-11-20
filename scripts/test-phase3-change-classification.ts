@@ -113,3 +113,16 @@ test('party-composition conflicts block hotel discovery', () => {
   assert.equal(result.readiness.status, 'CONFLICTED');
   assert.equal(result.shouldProceedWithSearch, false);
 });
+
+test('total-stay and per-night budget scopes are retained as separate compatible constraints', () => {
+  const initial = stateWith(requirement('budget', { amount: 2000, currency: 'USD', scope: 'TOTAL_STAY' }), requirement('destination', 'Orlando, FL'));
+  const result = processCanonicalConversationTurn(initial, {
+    userMessage: 'Maximum budget is $400 per night',
+    targetOperation: 'HOTEL_DISCOVERY',
+  });
+  const total = Object.values(result.updatedState.active_requirements).find((r) => r.field === 'budget');
+  const nightly = Object.values(result.updatedState.active_requirements).find((r) => r.field === 'budget_per_night');
+  assert.equal(total?.value?.amount, 2000);
+  assert.equal(nightly?.value?.amount, 400);
+  assert.equal(result.readiness.status, 'READY');
+});
