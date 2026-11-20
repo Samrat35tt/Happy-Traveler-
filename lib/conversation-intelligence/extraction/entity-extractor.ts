@@ -364,7 +364,7 @@ export function extractTripEntities(
 
     // Determine scope
     const isPerNight = /\b(?:per\s*night|\/night|a\s*night|nightly)\b/i.test(normalized) || /(?:প্রতি\s*রাত|\/রাত)/.test(raw);
-    const isTotal = /\b(?:total|entire\s*stay|total\s*budget|all\s*together|total\s+accommodation\s+budget)\b/i.test(normalized) || /(?:টোটাল|মোট|সম্পূর্ণ)/.test(raw);
+    const isTotal = /\b(?:total\s+(?:accommodation\s+)?budget|entire\s+stay|whole\s+stay|whole\s+trip|all\s+together)\b/i.test(normalized) || /(?:টোটাল\s*বাজেট|মোট\s*(?:আবাসন\s*)?বাজেট|সম্পূর্ণ\s*(?:থাকা|ভ্রমণ)|পুরো\s*(?:থাকা|ভ্রমণ))/.test(raw);
     const scope: 'total_stay' | 'per_night' = isPerNight ? 'per_night' : isTotal ? 'total_stay' : (amount > 600 ? 'total_stay' : 'per_night');
 
     let calculatedPerNight: number | undefined;
