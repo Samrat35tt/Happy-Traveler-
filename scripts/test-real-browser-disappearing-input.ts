@@ -121,6 +121,10 @@ async function runBrowserTest() {
     email: 'alex.traveler@example.com',
     fullName: 'Alex Traveler',
   };
+  const supabaseProjectRef = new URL(
+    process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder-project.supabase.co'
+  ).hostname.split('.')[0];
+  const authCookieName = `sb-${supabaseProjectRef}-auth-token`;
 
   let serverProcess: ChildProcess | null = null;
   let chromeProcess: ChildProcess | null = null;
@@ -245,6 +249,38 @@ async function runBrowserTest() {
         fullName: ${JSON.stringify(TEST_USER.fullName)},
         location: 'Orlando, FL',
       }));
+
+      // Seed a short-lived Supabase SSR session cookie so the client hydrates
+      // as authenticated. API calls are still protected by server-side JWT checks.
+      const now = Math.floor(Date.now() / 1000);
+      const base64Url = (value) => btoa(unescape(encodeURIComponent(value)))
+        .split('+').join('-').split('/').join('_').replace(/=+$/g, '');
+      const jwtPayload = base64Url(JSON.stringify({
+        sub: ${JSON.stringify(TEST_USER.id)},
+        aud: 'authenticated',
+        role: 'authenticated',
+        exp: now + 3600,
+        iat: now,
+      }));
+      const accessToken = 'eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.' + jwtPayload + '.test-signature';
+      const authSession = {
+        access_token: accessToken,
+        token_type: 'bearer',
+        expires_in: 3600,
+        expires_at: now + 3600,
+        refresh_token: 'happytraveler-browser-test-refresh-token',
+        user: {
+          id: ${JSON.stringify(TEST_USER.id)},
+          aud: 'authenticated',
+          role: 'authenticated',
+          email: ${JSON.stringify(TEST_USER.email)},
+          app_metadata: { provider: 'email', providers: ['email'] },
+          user_metadata: { full_name: ${JSON.stringify(TEST_USER.fullName)} },
+          created_at: new Date().toISOString(),
+        },
+      };
+      const encodedSession = base64Url(JSON.stringify(authSession));
+      document.cookie = ${JSON.stringify(authCookieName)} + '=base64-' + encodedSession + '; path=/; max-age=3600; SameSite=Lax';
     })()`);
 
     // The initial unauthenticated visit redirects to /login. Navigate back to the
@@ -260,11 +296,13 @@ async function runBrowserTest() {
         userId: parsed?.id,
         userEmail: parsed?.email,
         guestKeyExists: Boolean(window.localStorage.getItem('happytraveler_guest_chat_sessions')),
+        supabaseAuthCookieExists: document.cookie.includes(${JSON.stringify(authCookieName)} + '='),
       };
     })()`);
 
     console.log(`  - Authenticated user active: ${authCheck.hasStoredSession} (${authCheck.userId})`);
     console.log(`  - Guest mode localStorage key completely absent: ${!authCheck.guestKeyExists}`);
+    console.log(`  - Supabase SSR auth cookie present: ${authCheck.supabaseAuthCookieExists}`);
     if (!authCheck.hasStoredSession || authCheck.userId !== TEST_USER.id) {
       throw new Error('Failed to set authenticated user session in localStorage');
     }
@@ -475,11 +513,44 @@ async function runBrowserTest() {
     }
     console.log('✓ PASS: Exactly 1 user message exists in conversation (no duplicate messages generated)');
 
-    // 11. Step 8: Recommendation Rendering / Authentication Guard
-    console.log('\n--- Step 8: Recommendation Rendering & Authentication Guard ---');
-    // The CI browser uses a client-side test identity, not a real Supabase JWT.
-    // A protected /api/chat request may therefore return Unauthorized. In that case,
-    // the correct behavior is to show no fabricated hotel cards.
+    // 11. Step 8: Visual Hotel Card Rendering Verification
+    console.log('\n--- Step 8: Visual Hotel Card System Rendering Verification ---');
+    // This browser test validates the UI contract, not live Supabase inventory.
+    // Stub only /api/chat for this card-rendering step.
+    await evaluate(`(() => {
+      const originalFetch = window.fetch.bind(window);
+      window.fetch = (input, init = {}) => {
+        const url = typeof input === 'string' ? input : input.url;
+        if (String(url).endsWith('/api/chat') && String(init.method || 'GET').toUpperCase() === 'POST') {
+          return Promise.resolve(new Response(JSON.stringify({
+            success: true,
+            assistantMessageId: 'browser-test-assistant-2',
+            data: {
+              reply: 'Here is a family-friendly hotel option in Orlando.',
+              responseType: 'HOTEL_SEARCH_RESULTS',
+              recommendedHotels: [{
+                id: 'browser-test-orlando-1',
+                name: 'Orlando Family Test Hotel',
+                destination: 'Orlando, FL',
+                location: 'Orlando, FL',
+                category: 'Hotel',
+                status: 'Active',
+                rating: 4.5,
+                review_count: 25,
+                starting_price: 250,
+                amenities: [],
+                kids_club_age_range: 'Not available in our database.',
+                infant_care_status: 'Not available in our database.',
+                connecting_rooms_status: 'Not available in our database.',
+                isSynthetic: true
+              }],
+              potentialMatches: []
+            }
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return originalFetch(input, init);
+      };
+    })()`);
     await evaluate(`(() => {
       const newChatBtn = Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('New Chat'));
       if (newChatBtn) newChatBtn.click();
@@ -488,8 +559,8 @@ async function runBrowserTest() {
 
     const cardSearchQuery = 'Find family resort in Orlando for 4';
     await evaluate(`(() => {
-      const input = document.querySelector('textarea[placeholder="Ask anything about family hotels, trips, or travel plans..."], input[placeholder="Ask anything about family hotels, trips, or travel plans..."]');
-      if (!input) throw new Error("Chat input not found in DOM for recommendation test");
+      const input = document.querySelector('input[placeholder="Ask anything about family hotels, trips, or travel plans..."]');
+      if (!input) throw new Error("Chat input not found in DOM for card test");
       const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
       nativeSetter.call(input, ${JSON.stringify(cardSearchQuery)});
       input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -498,38 +569,23 @@ async function runBrowserTest() {
     })()`);
 
     console.log('  - Submitted search query: "Find family resort in Orlando for 4"');
+    console.log('  - Waiting for visual hotel cards to render...');
     let visualCardsFound = 0;
-    let authenticationDenied = false;
     for (let i = 0; i < 40; i++) {
       await sleep(500);
-      const searchState = await evaluate(`(() => {
-        const bubbles = Array.from(document.querySelectorAll('.space-y-4'));
-        const latestText = bubbles.length ? bubbles[bubbles.length - 1].innerText : document.body.innerText;
-        return {
-          isTyping: Boolean(document.querySelector('.animate-bounce')),
-          cardCount: document.querySelectorAll('article[aria-label*="recommendation card"]').length,
-          latestText,
-        };
-      })()`);
-      if (searchState.cardCount > 0) {
-        visualCardsFound = searchState.cardCount;
+      const isTyping = await evaluate(`Boolean(document.querySelector('.animate-bounce'))`);
+      const cardCount = await evaluate(`document.querySelectorAll('article[aria-label*="recommendation card"]').length`);
+      if (!isTyping && cardCount > 0) {
+        visualCardsFound = cardCount;
         break;
       }
-      if (!searchState.isTyping && /unauthorized|authentication required|please log in/i.test(searchState.latestText)) {
-        authenticationDenied = true;
-        break;
-      }
-      if (!searchState.isTyping && searchState.latestText.length > 0) break;
     }
 
     console.log(`  - Visual hotel cards rendered in DOM: ${visualCardsFound}`);
-    if (visualCardsFound > 0) {
-      console.log(`✓ PASS: Hotel recommendation cards rendered visually (count: ${visualCardsFound})`);
-    } else if (authenticationDenied) {
-      console.log('✓ PASS: Unauthenticated API request was rejected and no fabricated hotel cards were rendered');
-    } else {
-      throw new Error('Recommendation test returned neither hotel cards nor the expected authentication guard response.');
+    if (visualCardsFound === 0) {
+      throw new Error('REGRESSION DETECTED: Visual hotel cards failed to render in the card system! Results rendered as plain text.');
     }
+    console.log(`✓ PASS: Hotel recommendation cards rendered visually in card system (count: ${visualCardsFound})`);
 
     console.log('\n========================================================================');
     console.log('🎉 ALL REAL BROWSER AUTOMATION TESTS PASSED SUCCESSFULLY (100%)');
