@@ -337,4 +337,38 @@ test('canonical mapping calculates average nightly budget only with total scope 
   assert.equal(parsed.maxBudgetPerNight, null);
 });
 
+
+test('fallback parser keeps total-stay budget out of nightly filter', () => {
+  const intent = fallbackRuleBasedParser('Our total accommodation budget is $2,000 for the entire stay.', []);
+  assert.equal(intent.budgetAmount, 2000);
+  assert.equal(intent.budgetScope, 'TOTAL_STAY');
+  assert.equal(intent.totalStayBudget, 2000);
+  assert.equal(intent.maxBudgetPerNight, null);
+});
+
+test('fallback parser does not infer nightly scope from amount alone', () => {
+  const intent = fallbackRuleBasedParser('Our budget is $300.', []);
+  assert.equal(intent.budgetAmount, 300);
+  assert.equal(intent.budgetScope, 'UNSPECIFIED');
+  assert.equal(intent.maxBudgetPerNight, null);
+});
+
+test('fallback parser accepts an explicitly nightly budget', () => {
+  const intent = fallbackRuleBasedParser('Our budget is $300 per night.', []);
+  assert.equal(intent.budgetScope, 'PER_NIGHT');
+  assert.equal(intent.maxBudgetPerNight, 300);
+});
+
+test('fallback parser extracts one week as seven nights', () => {
+  const intent = fallbackRuleBasedParser('We will stay for one week.', []);
+  assert.equal(intent.stayDurationNights, 7);
+  assert.equal(intent.stayDurationDays, null);
+});
+
+test('fallback parser preserves six days without converting to nights', () => {
+  const intent = fallbackRuleBasedParser('We will stay for 6 days.', []);
+  assert.equal(intent.stayDurationNights, null);
+  assert.equal(intent.stayDurationDays, 6);
+});
+
 console.log('Phase 2 context regression tests completed.');
