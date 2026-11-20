@@ -95,7 +95,6 @@ export interface StructuredBudget {
   amount: number;
   currency: string;
   scope: 'total_stay' | 'per_night' | 'unspecified';
-  calculated_per_night?: number;
 }
 
 export interface DecomposedInformation {
