@@ -162,8 +162,10 @@ export function RequirementReviewPanel({
   const effStayDays = (typeof durationReq?.value?.days === 'number' ? durationReq.value.days : null)
     ?? parsedIntent?.stayDurationDays
     ?? null;
-  const effAverageNightlyBudget = effTotalStayBudget !== null && effStayNights !== null && effStayNights > 0
-    ? effTotalStayBudget / effStayNights
+  const effAverageNightlyBudget = effTotalStayBudget !== null
+    ? (canonicalState?.nightly_budget?.is_derived && typeof canonicalState.nightly_budget.amount === 'number'
+      ? canonicalState.nightly_budget.amount
+      : parsedIntent?.averageNightlyBudget ?? null)
     : null;
 
   const effIsBudgetMandatory = canonBudget
