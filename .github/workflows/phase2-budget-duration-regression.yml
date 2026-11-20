@@ -1,0 +1,32 @@
+name: Phase 2 Budget and Duration Regression
+
+on:
+  push:
+    branches:
+      - fix/phase2-context-and-search-authorization
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'lib/conversation-intelligence/**'
+      - 'lib/engine/**'
+      - 'components/RequirementReviewPanel.tsx'
+      - 'scripts/test-phase2-context-regressions.ts'
+      - '.github/workflows/phase2-budget-duration-regression.yml'
+
+jobs:
+  budget-duration-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Run budget and duration regressions
+        run: npx tsx scripts/test-phase2-context-regressions.ts
