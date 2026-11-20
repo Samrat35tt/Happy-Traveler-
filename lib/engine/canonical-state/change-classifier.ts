@@ -1238,13 +1238,13 @@ export function classifyContextChange(
   }
 
   // ─── 4. INDEPENDENT TRAVEL-DATE EXTRACTION ──────────────────────────────────
-  const arrivalMatch = lower.match(/\b(?:arrive|arrival|check-?in)\s+(?:on\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})\b/i);
-  const departureMatch = lower.match(/\b(?:leave|leaving|depart|departure|check-?out)\s+(?:on\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})\b/i);
+  const arrivalMatch = text.match(/\b(?:arrive|arrival|check-?in)\s+(?:on\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})\b/i);
+  const departureMatch = text.match(/\b(?:leave|leaving|depart|departure|check-?out)\s+(?:on\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})\b/i);
   if (arrivalMatch && departureMatch) {
     const dateValue = {
-      checkIn: arrivalMatch[1] + ' ' + arrivalMatch[2],
-      checkOut: departureMatch[1] + ' ' + departureMatch[2],
-      formatted: arrivalMatch[1] + ' ' + arrivalMatch[2] + ' to ' + departureMatch[1] + ' ' + departureMatch[2],
+      checkIn: arrivalMatch[1].charAt(0).toUpperCase() + arrivalMatch[1].slice(1).toLowerCase() + ' ' + arrivalMatch[2],
+      checkOut: departureMatch[1].charAt(0).toUpperCase() + departureMatch[1].slice(1).toLowerCase() + ' ' + departureMatch[2],
+      formatted: arrivalMatch[1].charAt(0).toUpperCase() + arrivalMatch[1].slice(1).toLowerCase() + ' ' + arrivalMatch[2] + ' to ' + departureMatch[1].charAt(0).toUpperCase() + departureMatch[1].slice(1).toLowerCase() + ' ' + departureMatch[2],
     };
     const existingDates = getActiveRequirementForField(state, 'dates');
     const sameDates = existingDates?.value?.checkIn === dateValue.checkIn &&
