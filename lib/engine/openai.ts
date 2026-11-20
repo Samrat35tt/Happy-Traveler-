@@ -114,6 +114,7 @@ JSON schema required:
   "maxBudgetPerNight": number | null,
   "budgetAmount": number | null,
   "budgetScope": "TOTAL_STAY" | "PER_NIGHT" | "UNSPECIFIED",
+  "totalStayBudget": number | null,
   "stayDurationNights": number | null,
   "stayDurationDays": number | null,
   "minRating": number | null,
@@ -192,7 +193,17 @@ Extraction Rules:
         parsed.totalStayBudget = parsed.budgetScope === 'TOTAL_STAY' ? amount : null;
         parsed.maxBudgetPerNight = explicitPerNight ? amount : null;
       }
-    } else if (!explicitPerNight) {
+    } else if (explicitPerNight) {
+      const amount = typeof parsed.budgetAmount === 'number' ? parsed.budgetAmount : parsed.maxBudgetPerNight;
+      parsed.budgetAmount = typeof amount === 'number' ? amount : null;
+      parsed.budgetScope = 'PER_NIGHT';
+      parsed.totalStayBudget = null;
+      parsed.maxBudgetPerNight = typeof amount === 'number' ? amount : null;
+    } else {
+      const amount = typeof parsed.budgetAmount === 'number' ? parsed.budgetAmount : parsed.totalStayBudget;
+      parsed.budgetAmount = typeof amount === 'number' ? amount : null;
+      parsed.budgetScope = explicitTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
+      parsed.totalStayBudget = explicitTotalStay && typeof amount === 'number' ? amount : null;
       parsed.maxBudgetPerNight = null;
     }
     const numberWords: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
