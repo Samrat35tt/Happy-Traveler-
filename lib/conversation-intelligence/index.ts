@@ -46,7 +46,7 @@ export function ensureCanonicalContext(
       const requirements: ExtractedRequirementItem[] = [];
       if (raw.active_requirements) {
         for (const [id, req] of Object.entries(raw.active_requirements as Record<string, TravelRequirement>)) {
-          if (['destination', 'dates', 'adults_count', 'children_count', 'kids_ages', 'budget'].includes(req.field)) continue;
+          if (['destination', 'dates', 'adults_count', 'children_count', 'kids_ages', 'budget', 'stay_duration'].includes(req.field)) continue;
           requirements.push({
             id: req.requirement_id || id,
             name: req.field,
@@ -136,6 +136,7 @@ export function ensureCanonicalContext(
       const childrenReq = active.find(r => r.field === 'children_count');
       const kidsAgesReq = active.find(r => r.field === 'kids_ages');
       const budgetReq = active.find(r => r.field === 'budget');
+      const stayDurationReq = active.find(r => r.field === 'stay_duration');
 
       const reconstructedContext: CanonicalConversationContext['context'] = {};
 
@@ -169,38 +170,96 @@ export function ensureCanonicalContext(
       }
 
       if (datesReq) {
-        const dVal = typeof datesReq.value === 'string' ? datesReq.value : '';
-        const parts = dVal.split(/\s+(?:to|-|–)\s+/i);
-        reconstructedContext.travel_dates = {
+        const dVal = datesReq.value;
+        const parts = typeof dVal === 'string' ? dVal.split(/\s+(?:to|-|–)\s+/i) : [];
+        const checkIn = typeof dVal === 'object' ? (dVal.checkIn || dVal.check_in) : parts[0]?.trim();
+        const checkOut = typeof dVal === 'object' ? (dVal.checkOut || dVal.check_out) : parts[1]?.trim();
+        if (checkIn || checkOut) {
+          reconstructedContext.travel_dates = {
+            value: { check_in: checkIn || '', check_out: checkOut || '' },
+            source_message_id: datesReq.source_message_id,
+            source_type: 'explicit',
+            confidence: 0.95,
+            confirmation_status: 'confirmed',
+            updated_at: datesReq.updated_at || now,
+          };
+        }
+      }
+
+      if (stayDurationReq) {
+        reconstructedContext.stay_duration = {
           value: {
-            check_in: parts[0]?.trim() || 'Unspecified',
-            check_out: parts[1]?.trim() || 'Unspecified',
+            nights: typeof stayDurationReq.value?.nights === 'number' ? stayDurationReq.value.nights : null,
+            days: typeof stayDurationReq.value?.days === 'number' ? stayDurationReq.value.days : null,
+            source: 'user_explicit',
+            status: 'CONFIRMED',
           },
-          source_message_id: datesReq.source_message_id,
+          source_message_id: stayDurationReq.source_message_id,
           source_type: 'explicit',
-          confidence: 0.95,
+          confidence: stayDurationReq.confidence ?? 0.98,
           confirmation_status: 'confirmed',
-          updated_at: datesReq.updated_at || now,
+          updated_at: stayDurationReq.updated_at || now,
         };
       }
 
       if (budgetReq) {
         const meta = budgetReq.budget_metadata;
-        const bAmount = meta?.amount ?? (typeof budgetReq.value === 'number' ? budgetReq.value : typeof budgetReq.value === 'object' && budgetReq.value?.amount ? budgetReq.value.amount : 0);
-        const bScope = meta?.scope ? (meta.scope.toLowerCase() as 'total_stay' | 'per_night') : (typeof budgetReq.value === 'object' && budgetReq.value?.scope ? (budgetReq.value.scope.toLowerCase() as any) : (bAmount > 600 ? 'total_stay' : 'per_night'));
+        const value = budgetReq.value;
+        const bAmount = typeof value === 'object' && value !== null && typeof value.amount === 'number'
+          ? value.amount
+          : (typeof value === 'number' ? value : meta?.amount ?? 0);
+        const rawScope = typeof value === 'object' && value !== null ? value.scope : meta?.scope;
+        const bScope = rawScope ? String(rawScope).toLowerCase() : 'unspecified';
+        const bCurrency = (typeof value === 'object' && value !== null ? value.currency : null) || meta?.currency || 'USD';
         reconstructedContext.budget = {
           value: {
             amount: bAmount,
-            currency: meta?.currency || 'USD',
-            scope: bScope,
-            calculated_per_night: meta?.calculated_per_night,
+            currency: bCurrency,
+            scope: bScope === 'total_stay' || bScope === 'per_night' ? bScope : 'unspecified',
           },
           source_message_id: budgetReq.source_message_id,
           source_type: 'explicit',
-          confidence: 0.96,
+          confidence: budgetReq.confidence ?? 0.96,
           confirmation_status: 'confirmed',
           updated_at: budgetReq.updated_at || now,
         };
+
+        const canonicalNightly = raw.nightly_budget;
+        const nights = stayDurationReq?.value?.nights;
+        if (canonicalNightly && typeof canonicalNightly.amount === 'number') {
+          reconstructedContext.nightly_budget = {
+            value: {
+              amount: canonicalNightly.amount,
+              currency: canonicalNightly.currency || bCurrency,
+              scope: 'per_night',
+              is_derived: Boolean(canonicalNightly.is_derived),
+              source: canonicalNightly.source || (canonicalNightly.is_derived ? 'calculated_average' : 'user_explicit'),
+            },
+            source_message_id: budgetReq.source_message_id,
+            source_type: canonicalNightly.is_derived ? 'inferred' : 'explicit',
+            confidence: 1,
+            confirmation_status: canonicalNightly.is_derived ? 'detected' : 'confirmed',
+            updated_at: now,
+          };
+        } else if (bScope === 'per_night' && bAmount > 0) {
+          reconstructedContext.nightly_budget = {
+            value: { amount: bAmount, currency: bCurrency, scope: 'per_night', is_derived: false, source: 'user_explicit' },
+            source_message_id: budgetReq.source_message_id,
+            source_type: 'explicit',
+            confidence: budgetReq.confidence ?? 0.96,
+            confirmation_status: 'confirmed',
+            updated_at: now,
+          };
+        } else if (bScope === 'total_stay' && bAmount > 0 && typeof nights === 'number' && nights > 0) {
+          reconstructedContext.nightly_budget = {
+            value: { amount: Math.round((bAmount / nights) * 100) / 100, currency: bCurrency, scope: 'per_night', is_derived: true, source: 'calculated_average' },
+            source_message_id: budgetReq.source_message_id,
+            source_type: 'inferred',
+            confidence: 1,
+            confirmation_status: 'detected',
+            updated_at: now,
+          };
+        }
       }
 
       const requirements: ExtractedRequirementItem[] = [];
