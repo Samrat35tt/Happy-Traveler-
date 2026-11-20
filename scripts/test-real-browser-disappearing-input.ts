@@ -229,8 +229,9 @@ async function runBrowserTest() {
       }));
     })()`);
 
-    // Reload page to let App hydrate directly with authenticated test user
-    await client.send('Page.reload');
+    // The initial unauthenticated visit redirects to /login. Navigate back to the
+    // app root after seeding the user-scoped test session so the chat page hydrates.
+    await client.send('Page.navigate', { url: `http://127.0.0.1:${APP_PORT}` });
     await sleep(3000);
 
     const authCheck = await evaluate(`(() => {
