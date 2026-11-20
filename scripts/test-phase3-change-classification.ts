@@ -146,3 +146,49 @@ test('a contradictory answer does not falsely resolve a pending clarification', 
   });
   assert.equal(result.updatedState.clarifications.adults_count.status, 'PENDING');
 });
+
+
+test('explicit but low-confidence new requirements remain unconfirmed', () => {
+  const initial = createEmptyCanonicalState('wp2-explicit-low-confidence');
+  const result = applyRequirementTransition(initial, {
+    field: 'kitchen',
+    value: true,
+    provenance: 'EXPLICIT',
+    confidence: 0.6,
+    reason: 'Low-confidence explicit extraction fixture',
+  });
+  assert.equal(result.requirement.status, 'PENDING_CONFIRMATION');
+  assert.equal(result.requirement.confirmed_at, null);
+});
+
+test('explicit but low-confidence corrections remain unconfirmed', () => {
+  const initial = stateWith(requirement('adults_count', 2));
+  const result = applyRequirementTransition(initial, {
+    field: 'adults_count',
+    value: 3,
+    provenance: 'EXPLICIT',
+    confidence: 0.6,
+    isCorrection: true,
+    reason: 'Low-confidence correction fixture',
+  });
+  assert.equal(result.requirement.status, 'PENDING_CONFIRMATION');
+  assert.equal(result.requirement.value, 3);
+  assert.equal(result.requirement.confirmed_at, null);
+});
+
+test('explicit but low-confidence re-additions remain unconfirmed', () => {
+  const initial = createEmptyCanonicalState('wp2-low-confidence-readdition');
+  const removed = requirement('kitchen', true);
+  removed.status = 'REMOVED';
+  removed.removed_at = new Date(0).toISOString();
+  initial.removed_requirements[removed.requirement_id] = removed;
+  const result = applyRequirementTransition(initial, {
+    field: 'kitchen',
+    value: true,
+    provenance: 'EXPLICIT',
+    confidence: 0.6,
+    reason: 'Low-confidence re-addition fixture',
+  });
+  assert.equal(result.requirement.status, 'PENDING_CONFIRMATION');
+  assert.equal(result.requirement.confirmed_at, null);
+});
