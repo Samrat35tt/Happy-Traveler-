@@ -331,19 +331,11 @@ export function extractTripEntities(
     const isTotal = /\b(?:total|entire\s*stay|total\s*budget|all\s*together|total\s+accommodation\s+budget)\b/i.test(lower);
     const scope: 'total_stay' | 'per_night' | 'unspecified' = isPerNight ? 'per_night' : isTotal ? 'total_stay' : 'unspecified';
 
-    let calculatedPerNight: number | undefined;
-    if (scope === 'per_night') {
-      calculatedPerNight = amount;
-    } else if (scope === 'total_stay' && result.stay_duration?.value.nights && result.stay_duration.value.nights > 0) {
-      calculatedPerNight = Math.round((amount / result.stay_duration.value.nights) * 100) / 100;
-    }
-
     result.budget = {
       value: {
         amount,
         currency: 'USD',
         scope,
-        calculated_per_night: calculatedPerNight,
       },
       source_message_id: sourceMessageId,
       source_type: 'explicit',
