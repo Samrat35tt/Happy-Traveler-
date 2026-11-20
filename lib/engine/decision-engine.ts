@@ -396,6 +396,7 @@ function generateRequirementSummaryText(
   const kidsAgesReq = getActiveRequirementForField(activeCanonicalState, 'kids_ages');
   const budgetReq = getActiveRequirementForField(activeCanonicalState, 'budget');
   const datesReq = getActiveRequirementForField(activeCanonicalState, 'dates');
+  const stayDurationReq = getActiveRequirementForField(activeCanonicalState, 'stay_duration_nights');
   const connectingReq = getActiveRequirementForField(activeCanonicalState, 'connecting_rooms');
   const kitchenReq = getActiveRequirementForField(activeCanonicalState, 'kitchen');
   const laundryReq = getActiveRequirementForField(activeCanonicalState, 'laundry');
@@ -408,23 +409,26 @@ function generateRequirementSummaryText(
   const children = typeof childrenReq?.value === 'number' ? childrenReq.value : 0;
   const kidsAges = Array.isArray(kidsAgesReq?.value) ? kidsAgesReq.value : [];
 
+  const stayDurationNights = typeof stayDurationReq?.value === 'number' && stayDurationReq.value > 0
+    ? stayDurationReq.value
+    : undefined;
   let budgetDisplay = 'No budget specified';
   if (budgetReq) {
     const isBudgetMandatory = budgetReq.priority === 'MUST_HAVE';
     const meta = (budgetReq as any)?.budget_metadata;
-    if (meta && meta.scope === 'TOTAL_STAY') {
-      const nightly = meta.calculated_per_night ? ` (approx. $${meta.calculated_per_night}/night)` : '';
-      budgetDisplay = `$${meta.amount.toLocaleString()} total stay${nightly} (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
-    } else if (typeof budgetReq.value === 'object' && budgetReq.value !== null && (budgetReq.value.scope === 'TOTAL_STAY' || budgetReq.value.scope === 'total_stay')) {
-      const nightly = budgetReq.value.calculated_per_night ? ` (approx. $${budgetReq.value.calculated_per_night}/night)` : '';
-      budgetDisplay = `$${budgetReq.value.amount.toLocaleString()} total stay${nightly} (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
-    } else if (typeof budgetReq.value === 'number' && budgetReq.value > 600) {
-      budgetDisplay = `$${budgetReq.value.toLocaleString()} total stay (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
-    } else {
-      const amt = meta?.amount ?? (typeof budgetReq.value === 'number' ? budgetReq.value : budgetReq.value?.amount);
-      if (amt) {
-        budgetDisplay = `$${amt}/night (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
-      }
+    const value = budgetReq.value;
+    const amount = meta?.amount ?? (typeof value === 'number' ? value : value?.amount);
+    const scope = meta?.scope ?? value?.scope;
+    if (amount && (scope === 'TOTAL_STAY' || scope === 'total_stay' || (typeof value === 'number' && value > 600))) {
+      const averageNightly = stayDurationNights
+        ? Math.round((amount / stayDurationNights) * 100) / 100
+        : undefined;
+      const nightly = averageNightly !== undefined
+        ? ` (approx. $${averageNightly.toLocaleString('en-US', { maximumFractionDigits: 2 })}/night for ${stayDurationNights} nights)`
+        : '';
+      budgetDisplay = `$${amount.toLocaleString()} total stay${nightly} (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
+    } else if (amount) {
+      budgetDisplay = `$${amount.toLocaleString()}/night (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
     }
   }
 
@@ -470,7 +474,8 @@ function generateRequirementSummaryText(
   text += `• Party Size: ${adults} ${adults === 1 ? 'adult' : 'adults'}` +
     (children > 0 ? `, ${children} ${children === 1 ? 'child' : 'children'}` : '') +
     (kidsAges.length > 0 ? ` (ages: ${kidsAges.join(', ')})` : '') + `\n`;
-  if (datesVal) text += `• Travel Dates: ${datesVal}\n`;
+  if (datesVal && datesVal !== 'Unspecified to Unspecified') text += `• Travel Dates: ${datesVal}\n`;
+  if (stayDurationNights) text += `• Stay Duration: ${stayDurationNights} ${stayDurationNights === 1 ? 'night' : 'nights'}\n`;
   text += `• Accommodation Budget: ${budgetDisplay}\n`;
   if (connecting) text += `• Room Accommodation: ${isConnectingGuaranteed ? 'Two separate connecting rooms (Guaranteed connecting doors)' : 'Two separate connecting rooms'}\n`;
   if (kitchen) text += `• Kitchen: Full kitchen / cooking facilities required (${kitchenReq?.priority === 'MUST_HAVE' ? 'Mandatory' : 'Preferred'})\n`;
