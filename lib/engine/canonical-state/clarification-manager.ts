@@ -288,7 +288,10 @@ export function manageClarificationForReadiness(
       signal.confidence >= 0.8
     );
 
-    if (matchingSignal) {
+    const stillRequired = input.readiness.missing_mandatory_fields.includes(field) ||
+      input.readiness.conflicted_fields.includes(field);
+
+    if (matchingSignal && !stillRequired) {
       nextState = recordClarificationResponse(nextState, {
         field,
         response: input.userMessage,
@@ -296,6 +299,15 @@ export function manageClarificationForReadiness(
         questionId: clarification.question_id,
         sourceMessageId: input.sourceMessageId,
         responseType: 'ANSWER',
+      });
+    } else if (matchingSignal && stillRequired) {
+      nextState = recordClarificationResponse(nextState, {
+        field,
+        response: input.userMessage,
+        isResolved: false,
+        questionId: clarification.question_id,
+        sourceMessageId: input.sourceMessageId,
+        responseType: 'LOW_CONFIDENCE',
       });
     } else if (
       field === latestPendingField &&
