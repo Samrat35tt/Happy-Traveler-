@@ -243,7 +243,7 @@ test('total-stay budget is never converted to nightly without duration', () => {
   const extracted = extractTripEntities('Our total accommodation budget is $2,000 for the entire stay.');
   assert.equal(extracted.budget?.value.amount, 2000);
   assert.equal(extracted.budget?.value.scope, 'total_stay');
-  assert.equal(extracted.budget?.value.calculated_per_night, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(extracted.budget?.value ?? {}, 'calculated_per_night'), false);
   const merged = mergeContextEntities({}, extracted, 'budget-no-duration', 'Our total accommodation budget is $2,000 for the entire stay.');
   assert.equal(merged.nightly_budget, undefined);
 });
@@ -278,7 +278,7 @@ test('total budget and five nights produce a derived $400 average without changi
   const merged = mergeContextEntities({ stay_duration: initial.stay_duration }, budget, 'budget', 'Our total accommodation budget is $2,000 for the entire stay.');
   assert.equal(merged.budget?.value.amount, 2000);
   assert.equal(merged.budget?.value.scope, 'total_stay');
-  assert.equal(merged.budget?.value.calculated_per_night, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(merged.budget?.value ?? {}, 'calculated_per_night'), false);
   assert.equal(merged.nightly_budget?.value.amount, 400);
   assert.equal(merged.nightly_budget?.value.is_derived, true);
 });
@@ -291,7 +291,7 @@ test('changing duration recalculates average and preserves total budget', () => 
   const corrected = mergeContextEntities({ stay_duration: first.stay_duration, budget: first.budget }, duration7, 'duration', 'We will stay for 7 nights, not 5.');
   assert.equal(corrected.budget?.value.amount, 2000);
   assert.equal(corrected.stay_duration?.value.nights, 7);
-  assert.equal(corrected.budget?.value.calculated_per_night, undefined);
+  assert.equal(Object.prototype.hasOwnProperty.call(corrected.budget?.value ?? {}, 'calculated_per_night'), false);
   assert.equal(corrected.nightly_budget?.value.amount, 285.71);
 });
 
