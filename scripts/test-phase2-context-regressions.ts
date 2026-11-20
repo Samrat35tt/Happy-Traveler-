@@ -312,8 +312,9 @@ test('canonical classifier preserves total budget scope and parses comma-separat
   const state = createEmptyCanonicalState('budget-test');
   const result = classifyContextChange('Our total accommodation budget is now $2,000 for the entire stay.', state);
   const budget = result.signals.find(signal => signal.field === 'budget');
-  assert.equal(budget?.value.amount, 2000);
-  assert.equal(budget?.value.scope, 'TOTAL_STAY');
+  assert.equal(budget?.value, 2000);
+  assert.equal(budget?.budget_metadata?.amount, 2000);
+  assert.equal(budget?.budget_metadata?.scope, 'TOTAL_STAY');
 });
 
 test('canonical classifier extracts five nights without adding dates', () => {
