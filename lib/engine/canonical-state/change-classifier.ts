@@ -19,6 +19,7 @@ export interface ClassifiedSignal {
   changeType: ContextChangeType;
   field: RequirementField;
   value: any;
+  budget_metadata?: TravelRequirement['budget_metadata'];
   priority: RequirementPriority;
   provenance: RequirementProvenance;
   confidence: number;
@@ -1321,7 +1322,8 @@ export function classifyContextChange(
     const explicitlyPerNight = /\b(?:per\s+night|\/night|nightly|a\s+night)\b/i.test(lower);
     const explicitlyTotalStay = /\b(?:total(?:\s+accommodation)?\s+budget|entire\s+stay|whole\s+stay|for\s+the\s+entire\s+stay|total\s+stay|all\s+nights)\b/i.test(lower);
     const scope = explicitlyPerNight ? 'PER_NIGHT' : explicitlyTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
-    const value = { amount: budgetAmount, currency: 'USD', scope };
+    const value = budgetAmount;
+     const budget_metadata = scope === 'UNSPECIFIED' ? undefined : { amount: budgetAmount, currency: 'USD', scope };
     const existingBudget = getActiveRequirementForField(state, 'budget');
     const oldAmount = typeof existingBudget?.value === 'number' ? existingBudget.value : existingBudget?.value?.amount;
     const oldScope = existingBudget?.budget_metadata?.scope || existingBudget?.value?.scope || 'UNSPECIFIED';
@@ -1330,6 +1332,7 @@ export function classifyContextChange(
       changeType: sameBudget ? 'EXISTING_INFORMATION' : (existingBudget ? 'CORRECTION' : 'ADDITION'),
       field: 'budget',
       value,
+      budget_metadata,
       priority: 'MUST_HAVE',
       provenance: 'EXPLICIT',
       confidence: 1.0,
