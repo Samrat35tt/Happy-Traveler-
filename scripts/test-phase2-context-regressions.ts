@@ -6,6 +6,9 @@ import { mergeContextEntities } from '../lib/conversation-intelligence/context/c
 import { fallbackRuleBasedParser } from '../lib/engine/openai';
 import { removeRequirementWithTombstone } from '../lib/conversation-intelligence/requirements/requirement-lifecycle';
 import { evaluateSearchAuthorization } from '../lib/engine/search-authorizer';
+import { classifyContextChange } from '../lib/engine/canonical-state/change-classifier';
+import { createEmptyCanonicalState, getActiveRequirementForField } from '../lib/engine/canonical-state/lifecycle-engine';
+import { processCanonicalConversationTurn, mapCanonicalStateToParsedIntent } from '../lib/engine/canonical-state/canonical-state-engine';
 
 const history = [{ sender: 'user' as const, text: 'We are planning a family trip to Miami.' }];
 
@@ -233,6 +236,105 @@ test('explicitly removing Kids Club creates a requirement tombstone', () => {
   const result = removeRequirementWithTombstone(active, [], 'kids_club', 'remove-message');
   assert.equal(result.activeRequirements.length, 0);
   assert.equal(result.removedRequirements[0]?.status, 'REMOVED');
+});
+
+
+test('total-stay budget is never converted to nightly without duration', () => {
+  const extracted = extractTripEntities('Our total accommodation budget is $2,000 for the entire stay.');
+  assert.equal(extracted.budget?.value.amount, 2000);
+  assert.equal(extracted.budget?.value.scope, 'total_stay');
+  assert.equal(extracted.budget?.value.calculated_per_night, undefined);
+});
+
+test('five-night duration is independent of travel dates', () => {
+  const extracted = extractTripEntities('We will stay for 5 nights.');
+  assert.equal(extracted.stay_duration?.value.nights, 5);
+  assert.equal(extracted.travel_dates, undefined);
+});
+
+test('one week is normalized to seven nights', () => {
+  const extracted = extractTripEntities('We will stay for one week.');
+  assert.equal(extracted.stay_duration?.value.nights, 7);
+});
+
+test('six days remains a day duration and does not invent nights', () => {
+  const extracted = extractTripEntities('We will stay for 6 days.');
+  assert.equal(extracted.stay_duration?.value.days, 6);
+  assert.equal(extracted.stay_duration?.value.nights, null);
+});
+
+test('duration correction replaces five nights with seven nights', () => {
+  const first = extractTripEntities('We will stay for 5 nights.');
+  const corrected = extractTripEntities('We will stay for 7 nights, not 5.');
+  const merged = mergeContextEntities({ stay_duration: first.stay_duration }, corrected, 'duration-correction', 'We will stay for 7 nights, not 5.');
+  assert.equal(merged.stay_duration?.value.nights, 7);
+});
+
+test('total budget and five nights produce a derived $400 average without changing total', () => {
+  const initial = extractTripEntities('We will stay for 5 nights.');
+  const budget = extractTripEntities('Our total accommodation budget is $2,000 for the entire stay.');
+  const merged = mergeContextEntities({ stay_duration: initial.stay_duration }, budget, 'budget', 'Our total accommodation budget is $2,000 for the entire stay.');
+  assert.equal(merged.budget?.value.amount, 2000);
+  assert.equal(merged.budget?.value.scope, 'total_stay');
+  assert.equal(merged.budget?.value.calculated_per_night, 400);
+});
+
+test('changing duration recalculates average and preserves total budget', () => {
+  const duration5 = extractTripEntities('We will stay for 5 nights.');
+  const budget = extractTripEntities('Our total accommodation budget is $2,000 for the entire stay.');
+  const first = mergeContextEntities({ stay_duration: duration5.stay_duration }, budget, 'budget', 'budget');
+  const duration7 = extractTripEntities('We will stay for 7 nights, not 5.');
+  const corrected = mergeContextEntities({ stay_duration: first.stay_duration, budget: first.budget }, duration7, 'duration', 'We will stay for 7 nights, not 5.');
+  assert.equal(corrected.budget?.value.amount, 2000);
+  assert.equal(corrected.stay_duration?.value.nights, 7);
+  assert.equal(corrected.budget?.value.calculated_per_night, 285.71);
+});
+
+test('changing total budget preserves duration and recalculates average', () => {
+  const duration = extractTripEntities('We will stay for 5 nights.');
+  const budget2k = extractTripEntities('Our total accommodation budget is $2,000 for the entire stay.');
+  const first = mergeContextEntities({ stay_duration: duration.stay_duration }, budget2k, 'budget-1', 'budget');
+  const budget25 = extractTripEntities('Update the total accommodation budget to $2,500 for the entire stay.');
+  const corrected = mergeContextEntities({ stay_duration: first.stay_duration, budget: first.budget }, budget25, 'budget-2', 'Update the total accommodation budget to $2,500 for the entire stay.');
+  assert.equal(corrected.budget?.value.amount, 2500);
+  assert.equal(corrected.stay_duration?.value.nights, 5);
+  assert.equal(corrected.budget?.value.calculated_per_night, 500);
+});
+
+test('canonical classifier preserves total budget scope and parses comma-separated amounts', () => {
+  const state = createEmptyCanonicalState('budget-test');
+  const result = classifyContextChange('Our total accommodation budget is now $2,000 for the entire stay.', state);
+  const budget = result.signals.find(signal => signal.field === 'budget');
+  assert.equal(budget?.value.amount, 2000);
+  assert.equal(budget?.value.scope, 'TOTAL_STAY');
+});
+
+test('canonical classifier extracts five nights without adding dates', () => {
+  const state = createEmptyCanonicalState('duration-test');
+  const result = classifyContextChange('We will stay for 5 nights.', state);
+  const duration = result.signals.find(signal => signal.field === 'stay_duration');
+  assert.equal(duration?.value.nights, 5);
+  assert.equal(result.signals.some(signal => signal.field === 'dates'), false);
+});
+
+test('canonical duration correction replaces five nights with seven', () => {
+  const first = processCanonicalConversationTurn(createEmptyCanonicalState('duration-correction'), { userMessage: 'We will stay for 5 nights.' });
+  const second = processCanonicalConversationTurn(first.updatedState, { userMessage: 'We will stay for 7 nights, not 5.' });
+  assert.equal(getActiveRequirementForField(second.updatedState, 'stay_duration')?.value.nights, 7);
+});
+
+test('canonical mapping calculates average nightly budget only with total scope and known nights', () => {
+  let state = createEmptyCanonicalState('canonical-budget');
+  state = processCanonicalConversationTurn(state, { userMessage: 'Our total accommodation budget is $2,000 for the entire stay.' }).updatedState;
+  let parsed = mapCanonicalStateToParsedIntent(state);
+  assert.equal(parsed.maxBudgetPerNight, null);
+  assert.equal(parsed.averageNightlyBudget, null);
+  state = processCanonicalConversationTurn(state, { userMessage: 'We will stay for 5 nights.' }).updatedState;
+  parsed = mapCanonicalStateToParsedIntent(state);
+  assert.equal(parsed.totalStayBudget, 2000);
+  assert.equal(parsed.stayDurationNights, 5);
+  assert.equal(parsed.averageNightlyBudget, 400);
+  assert.equal(parsed.maxBudgetPerNight, null);
 });
 
 console.log('Phase 2 context regression tests completed.');
