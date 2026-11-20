@@ -9,6 +9,7 @@ import { evaluateSearchAuthorization } from '../lib/engine/search-authorizer';
 import { classifyContextChange } from '../lib/engine/canonical-state/change-classifier';
 import { createEmptyCanonicalState, getActiveRequirementForField } from '../lib/engine/canonical-state/lifecycle-engine';
 import { processCanonicalConversationTurn, mapCanonicalStateToParsedIntent } from '../lib/engine/canonical-state/canonical-state-engine';
+import { ensureCanonicalContext } from '../lib/conversation-intelligence';
 
 const history = [{ sender: 'user' as const, text: 'We are planning a family trip to Miami.' }];
 
@@ -406,6 +407,29 @@ test('canonical classifier stores arrival and departure dates independently', ()
   assert.equal(dates?.value.checkIn, 'June 10');
   assert.equal(dates?.value.checkOut, 'June 15');
   assert.equal(result.signals.some(signal => signal.field === 'stay_duration'), false);
+});
+
+
+test('canonical context reconstruction preserves separate budget, duration and nightly budget', () => {
+  let state = createEmptyCanonicalState('reconstruct-budget');
+  state = processCanonicalConversationTurn(state, { userMessage: 'Our total accommodation budget is $2,000 for the entire stay.' }).updatedState;
+  state = processCanonicalConversationTurn(state, { userMessage: 'We will stay for 5 nights.' }).updatedState;
+  const context = ensureCanonicalContext(state, 'reconstruct-budget');
+  assert.equal(context.context.budget?.value.amount, 2000);
+  assert.equal(context.context.budget?.value.scope, 'total_stay');
+  assert.equal(context.context.stay_duration?.value.nights, 5);
+  assert.equal(context.context.nightly_budget?.value.amount, 400);
+  assert.equal(context.context.nightly_budget?.value.is_derived, true);
+  assert.equal(Object.prototype.hasOwnProperty.call(context.context.budget?.value ?? {}, 'calculated_per_night'), false);
+});
+
+test('canonical context reconstruction does not infer nightly scope from amount', () => {
+  let state = createEmptyCanonicalState('reconstruct-unscoped-budget');
+  state = processCanonicalConversationTurn(state, { userMessage: 'Our budget is $300.' }).updatedState;
+  const context = ensureCanonicalContext(state, 'reconstruct-unscoped-budget');
+  assert.equal(context.context.budget?.value.amount, 300);
+  assert.equal(context.context.budget?.value.scope, 'unspecified');
+  assert.equal(context.context.nightly_budget, undefined);
 });
 
 console.log('Phase 2 context regression tests completed.');
