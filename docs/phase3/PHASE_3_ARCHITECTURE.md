@@ -127,3 +127,69 @@ Phase 3 does not rebuild Phase 2 extraction, redesign hotel matching, implement 
 - Unit, integration and end-to-end acceptance tests pass.
 - Existing Phase 2 regression tests remain green.
 - No production deployment occurs until explicit release approval.
+
+
+## 2.1 WP0 — Detailed dispatch audit (source inspection)
+
+The audited main request path is:
+
+    app/api/chat/route.ts
+      -> ensureCanonicalContext / resolveConversationTurn / adaptContextToCanonicalState
+      -> runHappyTravelerEngine
+           -> schema-versioned canonical state skips processCanonicalConversationTurn
+           -> understandTravelRequirements
+                -> evaluateMissingInformation
+                -> evaluateSearchAuthorization
+                -> validateTravelRequirementOutput (records validity; does not stop intent construction)
+           -> classifyUserMessage
+           -> operation branches:
+                -> RESULT_COMPARISON -> executeHotelComparison
+                -> comparison attribute follow-up -> executeComparisonAttributeFollowUp
+                -> HOTEL_INFORMATION -> generateNonSearchResponse (no evidence-provider dispatch identified)
+                -> missing destination -> clarification
+                -> not search-authorized -> requirement summary/context response
+                -> search-authorized -> retrieveHotelsFromDatabase
+                     -> evaluateHotelRAG per candidate
+                     -> mandatory eligibility filter and rank
+                     -> synthesizePersonalizedReply
+                     -> executeMatchingEngine (secondary Phase 7 integration)
+      -> commit_chat_turn
+
+### Operation support actually found
+
+| Operation | Evidence in current path | Phase 3 treatment |
+|---|---|---|
+| General travel/conversation | Decision-engine fast paths | Answer-only |
+| Destination discovery | Classifier + orchestrator next-action mapping | Supported without a resolved destination |
+| Hotel catalog discovery | Final classifier authorization -> retrieveHotelsFromDatabase -> RAG eligibility | Supported; destination required; dates/occupancy not blanket prerequisites |
+| Hotel information | HOTEL_INFORMATION branch returns generateNonSearchResponse | Current answer path; distinct evidence retrieval not found |
+| Hotel comparison | executeHotelComparison branch | Supported specialist operation; own target/evidence readiness |
+| Comparison attribute follow-up | executeComparisonAttributeFollowUp | Supported follow-up path; not broad discovery |
+| Live availability | Enum and readiness case only | No provider dispatch identified; deny as unsupported until integrated |
+| Amenity verification | Evidence and RAG data structures | No separate user-facing operation dispatch identified |
+
+### Readiness and permission defects confirmed
+
+- The context adapter emits schema_version: 1; the decision engine interprets that as a completed canonical turn and skips processCanonicalConversationTurn(). This bypasses canonical readiness evaluation and clarification tracking on the main API path.
+- The system has overlapping readiness/authorization signals: adapted context readiness, evaluateMissingInformation(), evaluateSearchAuthorization(), and final classification.isSearchAuthorized. The final catalog dispatch is not guarded by one unified result.
+- Schema validation is recorded as isValid / validationErrors, but the orchestrator still returns a reconciled parsed intent and the decision engine does not deny dispatch when isValid === false.
+- Comparison dispatch happens before the final catalog search gate, so it needs a dedicated permission check rather than inheriting the catalog check.
+- The readiness evaluator blocks on any conflict, including unrelated fields, and returns READY for unknown operations in its default branch.
+- The hotel information authorizer describes evidence retrieval, while the inspected decision-engine branch generates a non-search response; no separate evidence retriever is called there.
+
+### Occupancy / dates / ages
+
+The structured missing-information evaluator marks family composition as optional and dates as optional for broad hotel search. The catalog retriever queries by destination and active status; it does not apply guest ages, occupancy or stay dates as SQL retrieval constraints. When party composition is supplied, the orchestrator maps total guests to minRoomCapacity and sets hasMandatoryCapacity; the decision engine then evaluates each candidate's documented room capacity through evaluateHotelRAG. Therefore, missing occupancy does not block broad catalog discovery, but supplied occupancy can become a hard property eligibility condition. Child ages are carried in the intent but were not found to be a blanket prerequisite for catalog retrieval. Dates are not used by the inspected catalog query and no live-rate lookup was identified.
+
+### File-level change ownership
+
+- Reuse canonical lifecycle, change classification, clarification manager and state types; consolidate their use through the canonical turn facade.
+- Modify the API route, context adapter, canonical-state facade/readiness evaluator, orchestrator, decision engine and aligned type contracts to enforce one server-owned decision.
+- Keep the input classifier as an intent signal, not as permission.
+- Retain the hotel retriever as candidate retrieval only and RAG as deterministic eligibility/evidence evaluation.
+- Keep the matching engine as a specialist pipeline but require upstream permission before calling it.
+- Migrate and then retire the overlapping missing-information/search-authorizer blocking roles; do not create another validator.
+- Do not treat live availability as supported until a provider dispatch and parameter contract exist.
+
+Source files inspected include app/api/chat/route.ts, lib/conversation-intelligence/index.ts, lib/engine/decision-engine.ts, lib/engine/orchestrator.ts, lib/engine/clarification-engine.ts, lib/engine/search-authorizer.ts, lib/engine/canonical-state/types.ts, lib/engine/canonical-state/canonical-state-engine.ts, lib/engine/canonical-state/readiness-evaluator.ts, lib/engine/canonical-state/lifecycle-engine.ts, lib/engine/input-classifier.ts, lib/engine/types.ts, lib/engine/hotel-retriever.ts, lib/engine/rag-engine.ts, and lib/matching/matching-engine.ts.
+
