@@ -11,7 +11,7 @@ concurrency:
 
 jobs:
   phase3-validation:
-    name: WP2 Tests, Phase 2 Regression & TypeScript
+    name: WP1–WP3 Tests, Phase 2 Regression & TypeScript
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -37,6 +37,9 @@ jobs:
 
       - name: WP1 operation-registry tests
         run: npx tsx scripts/test-phase3-operation-registry.ts
+
+      - name: WP3 clarification-manager tests
+        run: npx tsx scripts/test-phase3-clarification-manager.ts
 
       - name: Phase 2 context regression tests
         run: npx tsx scripts/test-phase2-context-regressions.ts
