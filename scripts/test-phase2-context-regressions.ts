@@ -330,12 +330,24 @@ test('canonical duration correction replaces five nights with seven', () => {
   assert.equal(second.updatedState.nightly_budget, null);
 });
 
+test('canonical nightly average recalculates when duration changes from five to seven nights', () => {
+  let state = createEmptyCanonicalState('canonical-duration-recalc');
+  state = processCanonicalConversationTurn(state, { userMessage: 'Our total accommodation budget is $2,000 for the entire stay.' }).updatedState;
+  state = processCanonicalConversationTurn(state, { userMessage: 'We will stay for 5 nights.' }).updatedState;
+  assert.equal(state.nightly_budget?.amount, 400);
+  state = processCanonicalConversationTurn(state, { userMessage: 'We will stay for 7 nights, not 5.' }).updatedState;
+  assert.equal(state.nightly_budget?.amount, 285.71);
+  assert.equal(getActiveRequirementForField(state, 'budget')?.value.amount, 2000);
+  assert.equal(getActiveRequirementForField(state, 'stay_duration')?.value.nights, 7);
+});
+
 test('canonical mapping calculates average nightly budget only with total scope and known nights', () => {
   let state = createEmptyCanonicalState('canonical-budget');
   state = processCanonicalConversationTurn(state, { userMessage: 'Our total accommodation budget is $2,000 for the entire stay.' }).updatedState;
   let parsed = mapCanonicalStateToParsedIntent(state);
   assert.equal(parsed.maxBudgetPerNight, null);
   assert.equal(parsed.averageNightlyBudget, null);
+  assert.equal(state.nightly_budget, null);
   state = processCanonicalConversationTurn(state, { userMessage: 'We will stay for 5 nights.' }).updatedState;
   parsed = mapCanonicalStateToParsedIntent(state);
   assert.equal(parsed.totalStayBudget, 2000);
