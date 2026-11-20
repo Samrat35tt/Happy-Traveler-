@@ -128,6 +128,8 @@ export type ContextChangeType =
   | 'TRAVELERS_UPDATED'
   | 'BUDGET_ADDED'
   | 'BUDGET_UPDATED'
+  | 'DURATION_ADDED'
+  | 'DURATION_UPDATED'
   | 'REQUIREMENTS_ADDED'
   | 'REQUIREMENTS_UPDATED'
   | 'REQUIREMENTS_REMOVED'
@@ -170,6 +172,7 @@ export interface CanonicalConversationContext {
   context: {
     destination?: EntityMetadata<string>;
     travel_dates?: EntityMetadata<StructuredDates>;
+    stay_duration_nights?: EntityMetadata<number>;
     travelers?: EntityMetadata<StructuredTravelers>;
     budget?: EntityMetadata<StructuredBudget>;
     trip_type?: EntityMetadata<string>;
