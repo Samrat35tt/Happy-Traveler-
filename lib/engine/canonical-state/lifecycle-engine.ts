@@ -360,7 +360,7 @@ export function applyRequirementTransition(
   }
 
   // ─── 5. CONFIRMATION OF PENDING REQUIREMENT ───────────────────────────────────
-  if (existingActive && input.isConfirmation) {
+  if (existingActive && input.isConfirmation && input.provenance === 'EXPLICIT' && (input.confidence ?? 1.0) >= 0.8) {
     eventType = 'CONFIRMED';
     newStatus = 'ACTIVE';
 
@@ -457,7 +457,7 @@ export function applyRequirementTransition(
   if (!existingActive) {
     eventType = 'DETECTED';
     // Provenance rule: INFERRED or UNKNOWN must NEVER silently become ACTIVE or CONFIRMED
-    newStatus = input.provenance === 'EXPLICIT' ? 'ACTIVE' : 'PENDING_CONFIRMATION';
+    newStatus = input.provenance === 'EXPLICIT' && (input.confidence ?? 1.0) >= 0.8 ? 'ACTIVE' : 'PENDING_CONFIRMATION';
 
     requirement = {
       requirement_id: crypto.randomUUID(),
