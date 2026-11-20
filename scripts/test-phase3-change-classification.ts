@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { createEmptyCanonicalState, applyRequirementTransition } from '../lib/engine/canonical-state/lifecycle-engine';
+import { processCanonicalConversationTurn } from '../lib/engine/canonical-state/canonical-state-engine';
+import { CanonicalConversationState, TravelRequirement } from '../lib/engine/canonical-state/types';
+
+function test(name: string, fn: () => void) {
+  fn();
+  console.log(`PASS ${name}`);
+}
+
+function requirement(field: string, value: unknown, confidence = 1): TravelRequirement {
+  const now = new Date(0).toISOString();
+  return {
+    requirement_id: field,
+    field,
+    value,
+    priority: 'MUST_HAVE',
+    status: 'ACTIVE',
+    provenance: 'EXPLICIT',
+    confidence,
+    source_message_id: 'wp2-fixture',
+    created_at: now,
+    updated_at: now,
+    confirmed_at: now,
+    removed_at: null,
+    supersedes_requirement_id: null,
+  };
+}
+
+function stateWith(...requirements: TravelRequirement[]): CanonicalConversationState {
+  const state = createEmptyCanonicalState('wp2-test');
+  state.active_requirements = Object.fromEntries(requirements.map((r) => [r.requirement_id, r]));
+  return state;
+}
+
+test('different adults count without correction language becomes a contradiction and preserves both values', () => {
+  const initial = stateWith(requirement('adults_count', 2), requirement('destination', 'Orlando, FL'));
+  const result = processCanonicalConversationTurn(initial, {
+    userMessage: '3 adults',
+    targetOperation: 'HOTEL_DISCOVERY',
+  });
+  const adults = Object.values(result.updatedState.active_requirements).find((r) => r.field === 'adults_count');
+  assert.equal(adults?.status, 'CONFLICTED');
+  assert.equal(adults?.value, 2);
+  assert.equal(adults?.conflicting_value, 3);
+  assert.equal(result.readiness.status, 'CONFLICTED');
+  assert.equal(result.shouldProceedWithSearch, false);
+});
+
+test('explicit correction language replaces the prior value', () => {
+  const initial = stateWith(requirement('adults_count', 2), requirement('destination', 'Orlando, FL'));
+  const result = processCanonicalConversationTurn(initial, {
+    userMessage: 'Actually, 3 adults',
+    targetOperation: 'HOTEL_DISCOVERY',
+  });
+  const adults = Object.values(result.updatedState.active_requirements).find((r) => r.field === 'adults_count');
+  assert.equal(adults?.status, 'ACTIVE');
+  assert.equal(adults?.value, 3);
+  assert.equal(result.shouldProceedWithSearch, true);
+});
+
+test('explicit correction resolves a prior conflict', () => {
+  const conflicted = requirement('adults_count', 2);
+  conflicted.status = 'CONFLICTED';
+  conflicted.conflicting_value = 3;
+  const initial = stateWith(conflicted, requirement('destination', 'Orlando, FL'));
+  const result = processCanonicalConversationTurn(initial, {
+    userMessage: 'Actually, 4 adults',
+    targetOperation: 'HOTEL_DISCOVERY',
+  });
+  const adults = Object.values(result.updatedState.active_requirements).find((r) => r.field === 'adults_count');
+  assert.equal(adults?.status, 'ACTIVE');
+  assert.equal(adults?.value, 4);
+  assert.equal(adults?.conflicting_value, undefined);
+});
+
+test('tentative kitchen language remains undecided and pending confirmation', () => {
+  const initial = stateWith(requirement('destination', 'Orlando, FL'));
+  const result = processCanonicalConversationTurn(initial, {
+    userMessage: 'A kitchen could be useful',
+    targetOperation: 'HOTEL_DISCOVERY',
+  });
+  const kitchen = Object.values(result.updatedState.active_requirements).find((r) => r.field === 'kitchen');
+  assert.equal(kitchen?.priority, 'UNDECIDED');
+  assert.equal(kitchen?.status, 'PENDING_CONFIRMATION');
+  assert.equal(result.shouldProceedWithSearch, true);
+});
+
+test('low-confidence inferred requirements cannot become active', () => {
+  const initial = createEmptyCanonicalState('wp2-low-confidence');
+  const result = applyRequirementTransition(initial, {
+    field: 'destination',
+    value: 'Orlando, FL',
+    provenance: 'INFERRED',
+    confidence: 0.55,
+    reason: 'Low-confidence extraction fixture',
+  });
+  const destination = Object.values(result.updatedState.active_requirements).find((r) => r.field === 'destination');
+  assert.equal(destination?.status, 'PENDING_CONFIRMATION');
+  assert.equal(destination?.confirmed_at, null);
+});
+
+test('party-composition conflicts block hotel discovery', () => {
+  const party = requirement('party', 'Adults only');
+  party.field = 'party_composition';
+  party.status = 'CONFLICTED';
+  party.conflicting_value = 'Family with children';
+  const initial = stateWith(party, requirement('destination', 'Orlando, FL'));
+  const result = processCanonicalConversationTurn(initial, {
+    userMessage: 'Find hotels',
+    targetOperation: 'HOTEL_DISCOVERY',
+  });
+  assert.equal(result.readiness.status, 'CONFLICTED');
+  assert.equal(result.shouldProceedWithSearch, false);
+});
