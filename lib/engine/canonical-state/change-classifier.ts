@@ -820,7 +820,7 @@ export function classifyContextChange(
         reason: 'Kitchen already active',
         isCorrection: false,
         isRemoval: false,
-        isConfirmation: true,
+        isConfirmation: !isKitchenTentative,
         isReaddition: false,
       });
     } else {
