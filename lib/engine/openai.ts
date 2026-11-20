@@ -180,23 +180,24 @@ Extraction Rules:
 
     const parsed = JSON.parse(response.choices[0]?.message?.content || '{}');
     // Deterministic scope guard: model output cannot promote an unscoped/total amount to nightly.
-    const explicitPerNight = /\\b(?:per\\s+night|\\/night|nightly|a\\s+night)\\b/i.test(userMessage);
-    const explicitTotalStay = /\\b(?:total(?:\\s+accommodation)?\\s+budget|entire\\s+stay|whole\\s+stay|total\\s+stay|all\\s+nights)\\b/i.test(userMessage);
-    const rawBudgetMatch = userMessage.match(/\\$\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)/i) ||
-      userMessage.match(/\\b(?:budget|cap|limit)\\s*(?:is|of|to|:|=)?\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)/i);
+    const explicitPerNight = /\b(?:per\s+night|\/night|nightly|a\s+night)\b/i.test(userMessage);
+    const explicitTotalStay = /\b(?:total(?:\s+accommodation)?\s+budget|entire\s+stay|whole\s+stay|total\s+stay|all\s+nights)\b/i.test(userMessage);
+    const rawBudgetMatch = userMessage.match(/\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i) ||
+      userMessage.match(/\b(?:budget|cap|limit)\s*(?:is|of|to|:|=)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i);
     if (rawBudgetMatch) {
       const amount = Number(rawBudgetMatch[1].replace(/,/g, ''));
       if (Number.isFinite(amount) && amount > 0) {
         parsed.budgetAmount = amount;
         parsed.budgetScope = explicitPerNight ? 'PER_NIGHT' : explicitTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
+        parsed.totalStayBudget = parsed.budgetScope === 'TOTAL_STAY' ? amount : null;
         parsed.maxBudgetPerNight = explicitPerNight ? amount : null;
       }
     } else if (!explicitPerNight) {
       parsed.maxBudgetPerNight = null;
     }
     const numberWords: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
-    const durationMatch = userMessage.toLowerCase().match(/\\b(?:stay(?:ing)?|spend(?:ing)?|trip|visit(?:ing)?)\\s+(?:for\\s+)?(\\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\\s*(nights?|days?|weeks?)\\b/i) ||
-      userMessage.toLowerCase().match(/\\b(\\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]?(nights?|days?|weeks?)\\b/i);
+    const durationMatch = userMessage.toLowerCase().match(/\b(?:stay(?:ing)?|spend(?:ing)?|trip|visit(?:ing)?)\s+(?:for\s+)?(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(nights?|days?|weeks?)\b/i) ||
+      userMessage.toLowerCase().match(/\b(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]?(nights?|days?|weeks?)\b/i);
     if (durationMatch) {
       const count = numberWords[durationMatch[1].toLowerCase()] ?? parseInt(durationMatch[1], 10);
       const unit = durationMatch[2].toLowerCase();
@@ -610,16 +611,16 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   }
 
   // Budget scope is explicit; an amount alone is never a nightly limit.
-  const explicitPerNight = /\\b(?:per\\s+night|\\/night|nightly|a\\s+night)\\b/i.test(lower);
-  const explicitTotalStay = /\\b(?:total(?:\\s+accommodation)?\\s+budget|entire\\s+stay|whole\\s+stay|total\\s+stay|all\\s+nights)\\b/i.test(lower);
+  const explicitPerNight = /\b(?:per\s+night|\/night|nightly|a\s+night)\b/i.test(lower);
+  const explicitTotalStay = /\b(?:total(?:\s+accommodation)?\s+budget|entire\s+stay|whole\s+stay|total\s+stay|all\s+nights)\b/i.test(lower);
   const budgetAmount = maxBudget;
   const budgetScope = explicitPerNight ? 'PER_NIGHT' : explicitTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
   const totalStayBudget = budgetScope === 'TOTAL_STAY' ? budgetAmount : null;
   maxBudget = budgetScope === 'PER_NIGHT' ? budgetAmount : null;
 
   const durationWords: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
-  const durationMatch = lower.match(/\\b(?:stay(?:ing)?|spend(?:ing)?|trip|visit(?:ing)?)\\s+(?:for\\s+)?(\\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\\s*(nights?|days?|weeks?)\\b/i) ||
-    lower.match(/\\b(\\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]?(nights?|days?|weeks?)\\b/i);
+  const durationMatch = lower.match(/\b(?:stay(?:ing)?|spend(?:ing)?|trip|visit(?:ing)?)\s+(?:for\s+)?(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(nights?|days?|weeks?)\b/i) ||
+    lower.match(/\b(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]?(nights?|days?|weeks?)\b/i);
   let stayDurationNights: number | null = null;
   let stayDurationDays: number | null = null;
   if (durationMatch) {
@@ -791,7 +792,7 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     else mandatoryRequirements.push('kids_club');
   }
 
-  const hasMandatoryBudget = Boolean(maxBudget !== null && (lower.includes('under') || lower.includes('below') || lower.includes('max') || lower.includes('strictly') || lower.includes('budget') || lower.includes('বাজেট')));
+  const hasMandatoryBudget = Boolean(budgetAmount !== null && (lower.includes('under') || lower.includes('below') || lower.includes('max') || lower.includes('strictly') || lower.includes('budget') || lower.includes('বাজেট')));
   if (hasMandatoryBudget) mandatoryRequirements.push('budget');
 
   return {
