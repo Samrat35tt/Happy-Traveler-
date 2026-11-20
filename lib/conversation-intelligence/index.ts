@@ -578,12 +578,13 @@ export function adaptContextToCanonicalState(
 
   if (ctx.context.budget) {
     const b = ctx.context.budget.value;
-    const bId = `req_budget_${ctx.conversation_id}`;
-    const budgetScope = b.scope === 'total_stay' ? 'TOTAL_STAY' : 'PER_NIGHT';
+    const budgetScope = b.scope === 'total_stay' ? 'TOTAL_STAY'
+      : b.scope === 'per_night' ? 'PER_NIGHT' : 'UNSPECIFIED';
+    const bId = \`req_budget_\${ctx.conversation_id}\`;
     activeReqs[bId] = {
       requirement_id: bId,
       field: 'budget',
-      value: b.amount, // Preserves original user amount (e.g. 1500)
+      value: { amount: b.amount, currency: b.currency || 'USD', scope: budgetScope },
       priority: 'MUST_HAVE',
       status: 'ACTIVE',
       provenance: 'EXPLICIT',
@@ -594,22 +595,54 @@ export function adaptContextToCanonicalState(
       confirmed_at: ctx.context.budget.updated_at,
       removed_at: null,
       supersedes_requirement_id: null,
-      budget_metadata: {
-        amount: b.amount,
-        currency: b.currency || 'USD',
-        scope: budgetScope,
-        calculated_per_night: b.calculated_per_night,
-      },
+      ...(budgetScope !== 'UNSPECIFIED' ? {
+        budget_metadata: {
+          amount: b.amount,
+          currency: b.currency || 'USD',
+          scope: budgetScope,
+        },
+      } : {}),
     };
   }
 
+  if (ctx.context.stay_duration) {
+    const duration = ctx.context.stay_duration.value;
+    const durationId = \`req_stay_duration_\${ctx.conversation_id}\`;
+    activeReqs[durationId] = {
+      requirement_id: durationId,
+      field: 'stay_duration',
+      value: {
+        nights: duration.nights,
+        days: duration.days,
+        source: 'user_explicit',
+        status: 'CONFIRMED',
+      },
+      priority: 'MUST_HAVE',
+      status: 'ACTIVE',
+      provenance: 'EXPLICIT',
+      confidence: ctx.context.stay_duration.confidence,
+      source_message_id: ctx.context.stay_duration.source_message_id,
+      created_at: ctx.context.stay_duration.updated_at,
+      updated_at: ctx.context.stay_duration.updated_at,
+      confirmed_at: ctx.context.stay_duration.updated_at,
+      removed_at: null,
+      supersedes_requirement_id: null,
+    };
+  }
+
+
+
   if (ctx.context.travel_dates) {
     const d = ctx.context.travel_dates.value;
-    const dtId = `req_dates_${ctx.conversation_id}`;
+    const dtId = \`req_dates_\${ctx.conversation_id}\`;
     activeReqs[dtId] = {
       requirement_id: dtId,
       field: 'dates',
-      value: `${d.check_in} to ${d.check_out}`,
+      value: {
+        checkIn: d.check_in,
+        checkOut: d.check_out,
+        formatted: d.check_in && d.check_out ? \`\${d.check_in} to \${d.check_out}\` : undefined,
+      },
       priority: 'MUST_HAVE',
       status: 'ACTIVE',
       provenance: 'EXPLICIT',
@@ -628,6 +661,13 @@ export function adaptContextToCanonicalState(
     session_id: ctx.conversation_id,
     schema_version: 1,
     raw_context: ctx.context,
+    nightly_budget: ctx.context.nightly_budget ? {
+      amount: ctx.context.nightly_budget.value.amount,
+      currency: ctx.context.nightly_budget.value.currency,
+      scope: 'PER_NIGHT',
+      is_derived: ctx.context.nightly_budget.value.is_derived,
+      source: ctx.context.nightly_budget.value.source,
+    } : null,
     active_requirements: activeReqs,
     removed_requirements: removedReqs,
     lifecycle_events: ctx.lifecycle_history.map((h, i) => ({
