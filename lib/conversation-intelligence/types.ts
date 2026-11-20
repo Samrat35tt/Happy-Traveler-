@@ -83,6 +83,14 @@ export interface StructuredStayDuration {
   status: 'CONFIRMED';
 }
 
+export interface StructuredNightlyBudget {
+  amount: number;
+  currency: string;
+  scope: 'per_night';
+  is_derived: boolean;
+  source: 'calculated_average' | 'user_explicit';
+}
+
 export interface StructuredBudget {
   amount: number;
   currency: string;
@@ -179,6 +187,7 @@ export interface CanonicalConversationContext {
     stay_duration?: EntityMetadata<StructuredStayDuration>;
     travelers?: EntityMetadata<StructuredTravelers>;
     budget?: EntityMetadata<StructuredBudget>;
+    nightly_budget?: EntityMetadata<StructuredNightlyBudget>;
     trip_type?: EntityMetadata<string>;
   };
   requirements: ExtractedRequirementItem[];
