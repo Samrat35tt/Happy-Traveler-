@@ -23,6 +23,7 @@ export function createEmptyCanonicalState(sessionId: string = 'default_session')
     version: 0,
     session_id: sessionId,
     active_requirements: {},
+    nightly_budget: null,
     removed_requirements: {},
     lifecycle_events: [],
     clarifications: {},
