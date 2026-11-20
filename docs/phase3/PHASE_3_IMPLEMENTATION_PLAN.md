@@ -143,7 +143,7 @@ No test should be described as passing unless its command has actually been run 
 
 | Work package | Status | Evidence / exit condition |
 |---|---|---|
-| WP0 — Baseline audit | In progress | Source map started; remaining operation and dispatch audit |
+| WP0 — Baseline audit | Complete (source inspection) | Call graph, operation inventory, occupancy/date contract findings, integration defects and file-level reuse/modify/retire map documented below; no tests run |
 | WP1 — Operation registry/contracts | Not started | Approved operation inventory and contract tests |
 | WP2 — Missing/ambiguity/conflict | Not started | MI, AM, CO suites pass |
 | WP3 — Clarification | Not started | CL suite passes |
@@ -158,3 +158,94 @@ No test should be described as passing unless its command has actually been run 
 - Do not merge Phase 2 PR #4 as part of Phase 3 planning.
 - Do not deploy to production during planning or work-package development.
 - Production rollout requires a separate explicit approval after all acceptance gates pass.
+
+
+## 7. WP0 audit result — source-level dispatch inventory
+
+**WP0 status: COMPLETE (source inspection only).** This is not test execution or runtime verification.
+
+### Main chat call graph
+
+    app/api/chat/route.ts
+      -> ensureCanonicalContext / resolveConversationTurn / adaptContextToCanonicalState
+      -> runHappyTravelerEngine
+           -> schema-versioned-state branch skips processCanonicalConversationTurn
+           -> understandTravelRequirements
+                -> evaluateMissingInformation
+                -> evaluateSearchAuthorization
+                -> validateTravelRequirementOutput
+           -> classifyUserMessage (pre-classification and merged-intent classification)
+           -> operation branches:
+                -> RESULT_COMPARISON: executeHotelComparison
+                -> comparison attribute follow-up: executeComparisonAttributeFollowUp
+                -> HOTEL_INFORMATION: generateNonSearchResponse (no distinct evidence-provider dispatch found)
+                -> missing destination: clarification response
+                -> classifier isSearchAuthorized=false: context/requirement summary
+                -> classifier isSearchAuthorized=true:
+                     -> retrieveHotelsFromDatabase
+                     -> evaluateHotelRAG per candidate
+                     -> deterministic eligibility filter and rank
+                     -> synthesizePersonalizedReply
+                     -> executeMatchingEngine (secondary Phase 7 integration)
+      -> commit_chat_turn with response, canonical state and expected state version
+
+### Operation inventory actually evidenced in the audited chat path
+
+| Operation / behavior | Current entry point | Current behavior and Phase 3 implication |
+|---|---|---|
+| General travel / conversational answer | decision-engine.ts classifier fast paths | No hotel catalog retrieval; use answer-only policy |
+| Destination discovery | input-classifier.ts destination discovery branch; orchestrator next-action mapping | No destination required because discovering a destination is the requested outcome |
+| Hotel catalog discovery | decision-engine.ts final classification.isSearchAuthorized gate | Calls retrieveHotelsFromDatabase by destination/status, then RAG eligibility and ranking |
+| Hotel information | decision-engine.ts HOTEL_INFORMATION branch | Returns generateNonSearchResponse; no separate provider/evidence retriever dispatch was identified |
+| Hotel comparison | decision-engine.ts RESULT_COMPARISON branch -> executeHotelComparison | Dedicated comparison function; validate at least two identifiable targets and relevant evidence |
+| Comparison attribute follow-up | decision-engine.ts -> executeComparisonAttributeFollowUp | Separate named-results follow-up path; do not classify as broad hotel discovery |
+| Live availability | TravelOperation + readiness evaluator only | No live availability/provider dispatch identified in the audited route/decision-engine path. Treat as unsupported at runtime until a real entry point is found |
+| Amenity verification | Hotel information / RAG evidence structures exist | No separate user-facing dispatch identified; model as evidence retrieval only if a real evidence operation is added or located |
+
+### Confirmed integration and authorization defects
+
+1. **Canonical readiness bypass:** the API adapter in lib/conversation-intelligence/index.ts stamps schema_version: 1; runHappyTravelerEngine() sees this and skips processCanonicalConversationTurn(). Therefore the main API path does not invoke canonical readiness evaluation or clarification-manager updates for that turn.
+2. **Three overlapping authorization/readiness authorities:** context resolver readiness is adapted into canonical state; evaluateMissingInformation() and evaluateSearchAuthorization() run inside orchestration; final inventory dispatch uses classifyUserMessage(...).isSearchAuthorized. These results are not enforced as one shared decision object.
+3. **Schema validation is advisory:** understandTravelRequirements() returns isValid and validationErrors, but still constructs and returns parsedIntent; runHappyTravelerEngine() consumes orchestration.parsedIntent and does not gate dispatch on orchestration.isValid.
+4. **Fail-open unknown operation:** readiness-evaluator.ts returns READY in its default branch.
+5. **Global conflict block:** readiness currently blocks on any conflicted active requirement, even if unrelated to the requested operation.
+6. **Hotel information policy mismatch:** search-authorizer.ts describes evidence retrieval, but the inspected HOTEL_INFORMATION branch in decision-engine.ts returns a generated non-search response; no distinct evidence dispatch was found there.
+7. **Comparison bypasses operation readiness:** comparison branches execute before the final hotel-search authorization gate. They must receive their own operation-specific readiness and permission check.
+8. **Secondary matching engine:** executeMatchingEngine() is invoked after legacy retrieval/eligibility and reply synthesis, and its errors are caught as a warning. It is not the sole source of the displayed hotel result in this path.
+
+### Occupancy, age and dates policy evidence
+
+- evaluateMissingInformation() marks family composition as useful-but-optional and dates as optional for broad catalog search.
+- orchestrator.ts maps supplied party composition into totalGuests, minRoomCapacity and hasMandatoryCapacity; the Phase 6 intent therefore turns supplied occupancy into a capacity criterion in the current mapping.
+- hotel-retriever.ts retrieves candidates using destination and active status; it does not query live rates or filter by guest ages/occupancy in the SQL query.
+- decision-engine.ts evaluates each candidate with evaluateHotelRAG(hotel, parsedIntent); mandatory capacity can therefore affect eligibility after retrieval.
+- kidsAges are present in ParsedTripIntent and structured extraction, but no evidence in the inspected catalog retrieval contract makes child ages a prerequisite for broad discovery.
+- Dates are represented in the intent and canonical state, but the inspected hotel catalog query does not use check-in/check-out dates to fetch live inventory.
+
+**Policy consequence:** broad hotel discovery can proceed without dates or occupancy when explicit search intent and destination are present. If the customer supplies party composition, capacity becomes a relevant eligibility constraint; if capacity is not documented, the result must remain unknown/needs-verification rather than assumed suitable. Child ages should be mandatory only for a specific age-dependent operation or requirement, not as a blanket discovery gate. Live availability remains unsupported until a provider dispatch is identified.
+
+### File-level reuse / modify / retire map
+
+| File | Phase 3 action |
+|---|---|
+| app/api/chat/route.ts | MODIFY: pass authoritative operation intent/state version through one validation result; enforce final server-side permission immediately before specialist dispatch; preserve lease/idempotency/commit behavior |
+| lib/conversation-intelligence/index.ts | ADAPT: keep extraction/context adaptation, but remove its readiness result as a competing authority; adapter must not mark state as fully processed in a way that bypasses canonical turn processing |
+| lib/engine/canonical-state/canonical-state-engine.ts | REUSE / MODIFY: authoritative canonical turn facade; accept explicit requested operation and comparison targets; return a complete validation decision |
+| lib/engine/canonical-state/readiness-evaluator.ts | MODIFY: operation policies, relevant-field conflict scope, unsupported default deny |
+| lib/engine/canonical-state/clarification-manager.ts | REUSE / MODIFY: connect active question to short answer and actual field resolution; preserve question/state version |
+| lib/engine/canonical-state/change-classifier.ts + lifecycle-engine.ts | REUSE / MODIFY: corrections, additions, removals, conflict semantics; no parallel conflict model |
+| lib/engine/clarification-engine.ts | ADAPT then RETIRE from authorization ownership: retain only extraction/missing-info compatibility during migration; one readiness policy owns blocking |
+| lib/engine/orchestrator.ts | MODIFY: retain semantic extraction; invalid schema must stop validated intent from reaching execution; remove its independent permission authority |
+| lib/engine/search-authorizer.ts | ADAPT then RETIRE from final permission ownership: preserve classification helpers only if needed; final permission moves to one gate |
+| lib/engine/input-classifier.ts | REUSE as intent signal only; classifier output is not sufficient execution permission |
+| lib/engine/decision-engine.ts | MODIFY: all specialist branches (catalog, comparison, information/evidence) must consume the same operation decision; remove bypass branches |
+| lib/engine/hotel-retriever.ts | REUSE: candidate retrieval only; do not add conversational validation here |
+| lib/engine/rag-engine.ts | REUSE: deterministic evidence/eligibility evaluation; maintain PASS/FAIL/UNKNOWN distinction |
+| lib/matching/matching-engine.ts and lib/matching/candidate-retrieval.ts | REUSE as specialist matching pipeline; ensure it cannot be called without upstream permission |
+| lib/engine/types.ts + lib/engine/canonical-state/types.ts | MODIFY: align actual supported operation contracts and canonical field mapping; do not advertise live availability as supported without provider integration |
+| Existing tests under lib/**/__tests__ and route tests | EXTEND: add main API integration and negative dispatch tests; exact test file names to be mapped during WP1 implementation setup |
+
+### Remaining explicit product/architecture decision
+
+The repository declares LIVE_AVAILABILITY but the inspected chat path contains no live provider adapter or dispatch. Before WP1, decide whether Phase 3 should (a) model it as UNSUPPORTED_OPERATION until implemented, or (b) include a separately scoped provider integration project. The recommended Phase 3 choice is (a), so validation does not falsely authorize a capability that does not exist.
+
