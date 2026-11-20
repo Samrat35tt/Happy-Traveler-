@@ -116,8 +116,31 @@ export function extractTripEntities(
   // 2. Travel Dates & Duration
   // Matches "December 15 to December 22", "Dec 15 - 22", etc.
   const dateRegex = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:\s*(?:to|-|–|through)\s*(?:(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+)?(\d{1,2}))?\b/i;
+  const arrivalMatch = raw.match(/\\b(?:arrive|arrival|check-?in)\\s+(?:on\\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\s+(\\d{1,2})\\b/i);
+  const departureMatch = raw.match(/\\b(?:leave|leaving|depart|departure|check-?out)\\s+(?:on\\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\s+(\\d{1,2})\\b/i);
+  if (arrivalMatch && departureMatch) {
+    const checkIn = `${arrivalMatch[1]} ${arrivalMatch[2]}`;
+    const checkOut = `${departureMatch[1]} ${departureMatch[2]}`;
+    const sameMonth = arrivalMatch[1].toLowerCase().slice(0, 3) === departureMatch[1].toLowerCase().slice(0, 3);
+    const dayDifference = parseInt(departureMatch[2], 10) - parseInt(arrivalMatch[2], 10);
+    result.travel_dates = {
+      value: {
+        check_in: checkIn,
+        check_out: checkOut,
+        duration_nights: sameMonth && dayDifference > 0 ? dayDifference : undefined,
+        is_flexible: /flexible|anytime/i.test(lower),
+        is_contradictory: sameMonth && dayDifference < 0,
+      },
+      source_message_id: sourceMessageId,
+      source_type: 'explicit',
+      confidence: sameMonth && dayDifference < 0 ? 0.60 : 0.96,
+      confirmation_status: sameMonth && dayDifference < 0 ? 'disputed' : 'confirmed',
+      updated_at: now,
+    };
+  }
+
   const dateMatch = raw.match(dateRegex);
-  if (dateMatch) {
+  if (dateMatch && !result.travel_dates) {
     const startMonth = dateMatch[1];
     const startDay = dateMatch[2];
     const endMonth = dateMatch[3] || startMonth;
