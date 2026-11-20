@@ -104,6 +104,8 @@ export interface TravelRequirement {
   removed_at: string | null; // ISO 8601 (tombstone marker)
   supersedes_requirement_id: string | null;
   conflict_with_id?: string | null;
+  /** Incoming value retained separately while a field is conflicted. */
+  conflicting_value?: any;
   notes?: string;
   budget_metadata?: {
     amount: number;
