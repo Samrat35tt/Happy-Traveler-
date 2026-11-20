@@ -236,6 +236,9 @@ export function processCanonicalConversationTurn(
     turn_count: (currentState?.turn_count ?? 0) + 1,
   };
 
+  // Reconcile derived nightly budget from persisted canonical requirements on every turn.
+  state = { ...state, nightly_budget: deriveCanonicalNightlyBudget(state) };
+
   // 1. Classify Context Change
   const classification = classifyContextChange(input.userMessage, state);
 
