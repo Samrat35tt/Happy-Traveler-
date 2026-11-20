@@ -1528,10 +1528,11 @@ export function classifyContextChange(
       if (oldScope !== 'UNSPECIFIED' && newScope !== 'UNSPECIFIED' && oldScope !== newScope) {
         return {
           ...signal,
+          field: newScope === 'PER_NIGHT' ? 'budget_per_night' : 'budget_total_stay',
           changeType: 'ADDITION' as const,
           isCorrection: false,
           isConfirmation: false,
-          reason: 'A second budget scope was supplied; it is compatible with the existing budget constraint and must be retained separately during budget-contract integration.',
+          reason: 'A second budget scope was supplied and is retained as a separate canonical constraint; downstream matching mapping is handled in a later integration work package.',
         };
       }
     }
