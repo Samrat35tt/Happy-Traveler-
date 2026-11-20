@@ -24,7 +24,28 @@ function hasUsableValue(value: unknown): boolean {
   return true;
 }
 
-function clarificationForField(field: RequirementField): string {
+function formatRequirementValue(field: RequirementField, value: unknown): string {
+  if (value === null || value === undefined) return 'not specified';
+  if (Array.isArray(value)) return value.map((item) => String(item)).join(', ');
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    if (typeof record.amount === 'number') {
+      const scope = record.scope === 'PER_NIGHT' || record.scope === 'per_night' ? ' per night' : ' total for the stay';
+      return `${record.amount}${scope}`;
+    }
+    if (typeof record.nights === 'number') return `${record.nights} nights`;
+    if (record.checkIn || record.checkOut) return `${String(record.checkIn || 'unknown check-in')} to ${String(record.checkOut || 'unknown check-out')}`;
+    return JSON.stringify(value);
+  }
+  if (field === 'adults_count') return `${String(value)} adults`;
+  if (field === 'children_count') return `${String(value)} children`;
+  return String(value);
+}
+
+function clarificationForField(field: RequirementField, requirement?: ReturnType<typeof getActiveRequirementForField>): string {
+  if (requirement?.status === 'PENDING_CONFIRMATION') {
+    return `I understood your ${String(field).replace(/_/g, ' ')} as ${formatRequirementValue(field, requirement.value)}. Is that correct?`;
+  }
   switch (field) {
     case 'destination':
       return 'Which city or destination are you planning to visit?';
@@ -37,6 +58,14 @@ function clarificationForField(field: RequirementField): string {
     default:
       return `Could you clarify your requirement for ${String(field).replace(/_/g, ' ')}?`;
   }
+}
+
+function conflictClarification(state: CanonicalConversationState, field: RequirementField): string {
+  const requirement = getActiveRequirementForField(state, field);
+  if (!requirement) return `I found conflicting information about ${String(field).replace(/_/g, ' ')}. Which version should I use?`;
+  const previous = formatRequirementValue(field, requirement.value);
+  const incoming = formatRequirementValue(field, requirement.conflicting_value);
+  return `I have two different values for your ${String(field).replace(/_/g, ' ')}: ${previous} and ${incoming}. Which one should I use?`;
 }
 
 function blockedResult(
@@ -94,7 +123,7 @@ export function evaluateOperationReadiness(
       operation,
       'CONFLICTED',
       fields,
-      `There appears to be a contradiction in your ${fields.map((field) => String(field).replace(/_/g, ' ')).join(' and ')}. Could you clarify?`,
+      conflictClarification(state, fields[0]),
       'Resolving a requirement conflict relevant to this operation'
     );
   }
@@ -129,7 +158,7 @@ export function evaluateOperationReadiness(
       conflicted_fields: [],
       clarification_needed: {
         field: firstMissing,
-        suggested_question: clarificationForField(firstMissing),
+        suggested_question: clarificationForField(firstMissing, getActiveRequirementForField(state, firstMissing)),
         reason: `${String(firstMissing).replace(/_/g, ' ')} is required for ${operation}`,
       },
       can_proceed: false,
