@@ -135,3 +135,5 @@ Before production release:
 | WP2-06 | Party-composition conflict during hotel discovery | Block hotel discovery because party composition affects eligibility |
 
 The WP2 test file is committed, but none of these tests are claimed as executed until a local or CI run is inspected.
+
+| WP2-07 | Existing total-stay budget plus a newly supplied per-night cap | Preserve both as separate canonical constraints; do not overwrite one scope with the other |
