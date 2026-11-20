@@ -137,13 +137,13 @@ export function RequirementReviewPanel({
     ?? travelIntent?.budget?.maxBudget
     ?? (canonicalState?.budget?.scope === 'TOTAL_STAY' ? canonicalState?.budget?.amount : canonicalState?.budget?.max_budget_per_night)
     ?? parsedIntent?.maxBudgetPerNight;
-  const effBudgetScope: 'TOTAL_STAY' | 'PER_NIGHT' =
+  const effBudgetScope: 'TOTAL_STAY' | 'PER_NIGHT' | 'UNKNOWN' =
     canonBudgetMeta?.scope === 'TOTAL_STAY' ? 'TOTAL_STAY' :
     canonBudgetMeta?.scope === 'PER_NIGHT' ? 'PER_NIGHT' :
     (typeof canonBudget?.value === 'object' && (canonBudget?.value?.scope === 'total_stay' || canonBudget?.value?.scope === 'TOTAL_STAY')) ? 'TOTAL_STAY' :
     ((travelIntent?.budget as any)?.scope === 'TOTAL_STAY' || (travelIntent?.budget as any)?.scope === 'total_stay') ? 'TOTAL_STAY' :
     (canonicalState?.budget?.scope === 'TOTAL_STAY' || canonicalState?.budget?.scope === 'total_stay') ? 'TOTAL_STAY' :
-    (typeof effMaxBudget === 'number' && effMaxBudget > 600 ? 'TOTAL_STAY' : 'PER_NIGHT');
+    (canonicalState?.budget?.scope === 'PER_NIGHT' || canonicalState?.budget?.scope === 'per_night') ? 'PER_NIGHT' : 'UNKNOWN';
 
   const effDurationNights = (typeof canonStayDuration?.value === 'number' ? canonStayDuration.value : null)
     ?? (canonicalState?.raw_context?.stay_duration_nights?.value as number | undefined)
@@ -1329,7 +1329,9 @@ export function RequirementReviewPanel({
                   <span>
                     {effBudgetScope === 'TOTAL_STAY'
                       ? `Maximum total stay budget: $${effMaxBudget.toLocaleString()} ${travelIntent?.budget?.currency || "USD"}`
-                      : `Maximum budget: $${effMaxBudget.toLocaleString()} ${travelIntent?.budget?.currency || "USD"} per night`}
+                      : effBudgetScope === 'PER_NIGHT'
+                      ? `Maximum budget: $${effMaxBudget.toLocaleString()} ${travelIntent?.budget?.currency || "USD"} per night`
+                      : `Accommodation budget: $${effMaxBudget.toLocaleString()} ${travelIntent?.budget?.currency || "USD"} (scope not specified)`}
                   </span>
                   {effBudgetScope === 'TOTAL_STAY' && effCalculatedNightly ? (
                     <span className="text-gray-500 font-normal text-[11px]">
