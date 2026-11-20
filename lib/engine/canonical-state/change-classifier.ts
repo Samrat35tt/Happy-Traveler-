@@ -1321,9 +1321,13 @@ export function classifyContextChange(
   if (budgetAmount !== null && Number.isFinite(budgetAmount) && budgetAmount > 0 && !isBudgetRetracted) {
     const explicitlyPerNight = /\b(?:per\s+night|\/night|nightly|a\s+night)\b/i.test(lower);
     const explicitlyTotalStay = /\b(?:total(?:\s+accommodation)?\s+budget|entire\s+stay|whole\s+stay|for\s+the\s+entire\s+stay|total\s+stay|all\s+nights)\b/i.test(lower);
-    const scope = explicitlyPerNight ? 'PER_NIGHT' : explicitlyTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
+    const scope: 'PER_NIGHT' | 'TOTAL_STAY' | 'UNSPECIFIED' =
+      explicitlyPerNight ? 'PER_NIGHT' : explicitlyTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
     const value = budgetAmount;
-     const budget_metadata = scope === 'UNSPECIFIED' ? undefined : { amount: budgetAmount, currency: 'USD', scope };
+    const budget_metadata: TravelRequirement['budget_metadata'] =
+      scope === 'UNSPECIFIED'
+        ? undefined
+        : { amount: budgetAmount, currency: 'USD', scope };
     const existingBudget = getActiveRequirementForField(state, 'budget');
     const oldAmount = typeof existingBudget?.value === 'number' ? existingBudget.value : existingBudget?.value?.amount;
     const oldScope = existingBudget?.budget_metadata?.scope || existingBudget?.value?.scope || 'UNSPECIFIED';
