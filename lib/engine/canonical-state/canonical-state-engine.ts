@@ -109,23 +109,18 @@ export function mapCanonicalStateToParsedIntent(
   let budgetScope: 'TOTAL_STAY' | 'PER_NIGHT' | 'UNSPECIFIED' | null = null;
   if (budgetReq) {
     const budgetValue = budgetReq.value;
-    if (budgetReq.budget_metadata) {
+    // Prefer the current canonical value; budget_metadata may be stale legacy metadata.
+    if (typeof budgetValue === 'object' && budgetValue !== null && typeof budgetValue.amount === 'number') {
+      budgetAmount = budgetValue.amount;
+      const scope = String(budgetValue.scope || 'UNSPECIFIED').toUpperCase();
+      budgetScope = scope === 'TOTAL_STAY' || scope === 'PER_NIGHT' ? scope : 'UNSPECIFIED';
+      if (budgetScope === 'TOTAL_STAY') totalStayBudget = budgetAmount;
+      if (budgetScope === 'PER_NIGHT') maxBudgetPerNight = budgetAmount;
+    } else if (budgetReq.budget_metadata) {
       budgetAmount = budgetReq.budget_metadata.amount;
       budgetScope = budgetReq.budget_metadata.scope;
       if (budgetScope === 'TOTAL_STAY') totalStayBudget = budgetAmount;
       if (budgetScope === 'PER_NIGHT') maxBudgetPerNight = budgetAmount;
-    } else if (typeof budgetValue === 'object' && budgetValue !== null) {
-      budgetAmount = typeof budgetValue.amount === 'number' ? budgetValue.amount : null;
-      budgetScope = budgetValue.scope || 'UNSPECIFIED';
-      if (budgetScope === 'TOTAL_STAY' || budgetScope === 'total_stay') {
-        budgetScope = 'TOTAL_STAY';
-        totalStayBudget = budgetAmount;
-      } else if (budgetScope === 'PER_NIGHT' || budgetScope === 'per_night') {
-        budgetScope = 'PER_NIGHT';
-        maxBudgetPerNight = budgetAmount;
-      } else {
-        budgetScope = 'UNSPECIFIED';
-      }
     } else if (typeof budgetValue === 'number') {
       // Legacy numeric budgets have no reliable scope. Never infer per-night scope from amount.
       budgetAmount = budgetValue;
