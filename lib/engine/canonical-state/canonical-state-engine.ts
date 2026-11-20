@@ -181,6 +181,41 @@ export function mapCanonicalStateToParsedIntent(
   };
 }
 
+function deriveCanonicalNightlyBudget(state: CanonicalConversationState) {
+  const budgetReq = Object.values(state?.active_requirements || {}).find(
+    (requirement) => requirement.field === 'budget' &&
+      ['ACTIVE', 'DETECTED', 'PENDING_CONFIRMATION', 'CONFLICTED'].includes(requirement.status)
+  );
+  const durationReq = Object.values(state?.active_requirements || {}).find(
+    (requirement) => requirement.field === 'stay_duration' &&
+      ['ACTIVE', 'DETECTED', 'PENDING_CONFIRMATION', 'CONFLICTED'].includes(requirement.status)
+  );
+  if (!budgetReq) return null;
+
+  const value = budgetReq.value;
+  const amount = typeof value === 'number' ? value : value?.amount ?? budgetReq.budget_metadata?.amount;
+  const rawScope = value?.scope ?? budgetReq.budget_metadata?.scope ?? 'UNSPECIFIED';
+  const scope = String(rawScope).toUpperCase();
+  const currency = value?.currency ?? 'USD';
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return null;
+
+  if (scope === 'PER_NIGHT') {
+    return { amount, currency, scope: 'PER_NIGHT' as const, is_derived: false, source: 'user_explicit' as const };
+  }
+  if (scope === 'TOTAL_STAY') {
+    const nights = durationReq?.value?.nights;
+    if (typeof nights !== 'number' || nights <= 0) return null;
+    return {
+      amount: Math.round((amount / nights) * 100) / 100,
+      currency,
+      scope: 'PER_NIGHT' as const,
+      is_derived: true,
+      source: 'calculated_average' as const,
+    };
+  }
+  return null;
+}
+
 /**
  * Main turn processing entrypoint.
  * Evaluates context changes, applies transitions to canonical state,
@@ -259,6 +294,10 @@ export function processCanonicalConversationTurn(
       state = transitionRes.updatedState;
     }
   }
+
+  // Recompute derived nightly budget after every canonical budget/duration transition.
+  // The source budget requirement is never mutated by this calculation.
+  state = { ...state, nightly_budget: deriveCanonicalNightlyBudget(state) };
 
   // 4. Determine Target Operation
   const targetOp: TravelOperation = input.targetOperation || (
