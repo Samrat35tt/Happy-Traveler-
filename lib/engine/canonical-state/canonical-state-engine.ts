@@ -242,16 +242,25 @@ export function processCanonicalConversationTurn(
   // 1. Classify Context Change
   const classification = classifyContextChange(input.userMessage, state);
 
-  // If vague or empty ("something nice", "hello"), return no fabricated search
+  // Vague or empty messages never trigger retrieval. If the caller explicitly
+  // requested an operation that needs missing information, track that question
+  // through the same clarification lifecycle rather than emitting an untracked prompt.
   if (classification.isVagueOrUnspecified) {
     const operation = input.targetOperation || 'GENERAL_TRAVEL_QUESTION';
     const readiness = evaluateOperationReadiness(state, operation);
+    const clarificationResult = manageClarificationForReadiness(state, {
+      userMessage: input.userMessage,
+      readiness,
+      operation,
+      sourceMessageId: input.sourceMessageId,
+      signals: classification.signals,
+    });
     return {
-      updatedState: state,
+      updatedState: clarificationResult.updatedState,
       readiness,
       classification,
-      parsedIntent: mapCanonicalStateToParsedIntent(state, input.userMessage),
-      clarificationPrompt: 'I would love to help you plan! Which city or destination are you and your family considering?',
+      parsedIntent: mapCanonicalStateToParsedIntent(clarificationResult.updatedState, input.userMessage),
+      clarificationPrompt: clarificationResult.clarificationPrompt,
       shouldProceedWithSearch: false,
     };
   }
