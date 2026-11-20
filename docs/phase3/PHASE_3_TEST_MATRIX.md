@@ -121,3 +121,17 @@ Before production release:
 | WP0-09 | Party composition is not supplied for broad discovery | Do not force an occupancy questionnaire unless the selected operation's approved policy requires it |
 | WP0-10 | A conflict exists in a field irrelevant to a general travel question or independent hotel fact question | Do not globally block the unrelated operation |
 
+
+
+## 9. WP2 implementation coverage (added; not executed)
+
+| ID | Scenario | Expected result |
+|---|---|---|
+| WP2-01 | Existing accepted value differs from a new value with no correction wording | Classify as contradiction; preserve the accepted value and retain the incoming value separately |
+| WP2-02 | User explicitly says “Actually, use X” | Treat as correction and replace the prior value |
+| WP2-03 | User explicitly resolves a conflicted field | Restore ACTIVE only with explicit, high-confidence input |
+| WP2-04 | New inferred/unknown value has confidence below 0.8 | Keep PENDING_CONFIRMATION; do not treat as confirmed |
+| WP2-05 | “A kitchen could be useful” | Keep as UNDECIDED / pending confirmation, not a confirmed mandatory constraint |
+| WP2-06 | Party-composition conflict during hotel discovery | Block hotel discovery because party composition affects eligibility |
+
+The WP2 test file is committed, but none of these tests are claimed as executed until a local or CI run is inspected.
