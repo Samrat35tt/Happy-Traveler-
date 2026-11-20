@@ -51,7 +51,7 @@ export async function POST(req: NextRequest) {
     // 3. Atomic distributed sliding-window rate limit (30 requests / rolling 10 seconds).
     // Hash the identifier before storing it; raw IPs or authorization material never enter the table.
     const rateLimitKey = crypto.createHash('sha256').update(rateLimitIdentifier).digest('hex');
-    let rateStatus;
+    let rateStatus: Awaited<ReturnType<typeof consumeChatRateLimit>>;
     try {
       rateStatus = await consumeChatRateLimit(rateLimitKey);
     } catch (rateLimitError) {
