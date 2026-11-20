@@ -1236,74 +1236,83 @@ export function classifyContextChange(
     });
   }
 
-  // Budget addition / re-addition / correction
-  let budgetVal: number | null = null;
-  const budgetCorrectionMatch =
-    lower.match(/(?:from\s+\$?([0-9,]+)\s+to\s+\$?([0-9,]+))|(?:to\s+\$?([0-9,]+)\s+from\s+\$?([0-9,]+))/i);
-  if (budgetCorrectionMatch) {
-    const rawNum = budgetCorrectionMatch[2] || budgetCorrectionMatch[3];
-    budgetVal = parseInt(rawNum.replace(/,/g, ''), 10);
-  } else {
-    const updateBudgetMatch = lower.match(/(?:update|change|increase|decrease|raise|make)\s+(?:the\s+)?budget\s+to\s+\$?([0-9,]+)/i);
-    if (updateBudgetMatch) {
-      budgetVal = parseInt(updateBudgetMatch[1].replace(/,/g, ''), 10);
-    } else {
-      const budgetMatch =
-        lower.match(/(?:budget|cap|limit|under|max|around|up\s+to|nightly)\s*(?:is|of|at|back\s+to)?\s*(?::|=)?\s*\$?([0-9]{2,5})\s*(?:per\s*night|\/night|dollars)?/i) ||
-        lower.match(/\$([0-9]{2,5})\s*(?:per\s*night|\/night|budget|\/nt)/i) ||
-        lower.match(/\b([0-9]{2,5})\s*(?:\/night|per\s*night)\b/i);
-      if (budgetMatch && budgetMatch[1]) {
-        budgetVal = parseInt(budgetMatch[1].replace(/,/g, ''), 10);
-      }
+  // ─── 4A. INDEPENDENT STAY-DURATION EXTRACTION ───────────────────────────────
+  // Duration is its own canonical requirement. It must never manufacture travel dates.
+  const numberWords: Record<string, number> = {
+    a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5,
+    six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+  };
+  const durationMatch =
+    lower.match(/\\b(?:stay(?:ing)?|spend(?:ing)?|trip(?:ping)?|visit(?:ing)?)\\s+(?:for\\s+)?(\\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\\s*(nights?|days?|weeks?)\\b/i) ||
+    lower.match(/\\b(\\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]?(nights?|days?|weeks?)(?:\\s+(?:stay|trip))?\\b/i);
+  if (durationMatch) {
+    const count = numberWords[durationMatch[1].toLowerCase()] ?? parseInt(durationMatch[1], 10);
+    const unit = durationMatch[2].toLowerCase();
+    const durationValue = unit.startsWith('week')
+      ? { nights: count * 7, days: null, source: 'user_explicit', status: 'CONFIRMED' }
+      : unit.startsWith('night')
+        ? { nights: count, days: null, source: 'user_explicit', status: 'CONFIRMED' }
+        : { nights: null, days: count, source: 'user_explicit', status: 'CONFIRMED' };
+    if (Number.isFinite(count) && count > 0) {
+      const existingDuration = getActiveRequirementForField(state, 'stay_duration');
+      const sameDuration = existingDuration &&
+        existingDuration.value?.nights === durationValue.nights &&
+        existingDuration.value?.days === durationValue.days;
+      signals.push({
+        changeType: sameDuration ? 'EXISTING_INFORMATION' : (existingDuration ? 'CORRECTION' : 'ADDITION'),
+        field: 'stay_duration',
+        value: durationValue,
+        priority: 'MUST_HAVE',
+        provenance: 'EXPLICIT',
+        confidence: 1.0,
+        reason: existingDuration && !sameDuration
+          ? 'Stay duration explicitly corrected by the customer'
+          : 'Customer explicitly provided stay duration',
+        isCorrection: Boolean(existingDuration && !sameDuration),
+        isRemoval: false,
+        isConfirmation: Boolean(sameDuration),
+        isReaddition: false,
+      });
     }
   }
-  const isBudgetRetracted = signals.some((s) => s.field === 'budget' && s.isRemoval);
-  if (budgetVal !== null && !isNaN(budgetVal) && !isBudgetRetracted) {
+
+  // ─── 4B. BUDGET SCOPE-PRESERVING EXTRACTION ──────────────────────────────────
+  // Scope is determined only by explicit wording, never by the amount.
+  let budgetAmount: number | null = null;
+  const budgetCorrectionMatch =
+    lower.match(/(?:from\\s+\\$?([0-9,]+)\\s+to\\s+\\$?([0-9,]+))|(?:to\\s+\\$?([0-9,]+)\\s+from\\s+\\$?([0-9,]+))/i);
+  const updateBudgetMatch = lower.match(/(?:update|change|increase|decrease|raise|make)\\s+(?:the\\s+)?budget\\s+to\\s+\\$?([0-9,]+)/i);
+  const budgetAmountMatch = lower.match(/\\$\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)|\\b(?:budget|cap|limit)\\s*(?:is|of|at|to|:|=)?\\s*\\$?([0-9][0-9,]*(?:\\.\\d{1,2})?)/i);
+  const rawBudgetAmount = budgetCorrectionMatch
+    ? (budgetCorrectionMatch[2] || budgetCorrectionMatch[3])
+    : updateBudgetMatch?.[1] || budgetAmountMatch?.[1] || budgetAmountMatch?.[2];
+  if (rawBudgetAmount) budgetAmount = Number(rawBudgetAmount.replace(/,/g, ''));
+
+  const isBudgetRetracted = signals.some((signal) => signal.field === 'budget' && signal.isRemoval);
+  if (budgetAmount !== null && Number.isFinite(budgetAmount) && budgetAmount > 0 && !isBudgetRetracted) {
+    const explicitlyPerNight = /\\b(?:per\\s+night|\\/night|nightly|a\\s+night)\\b/i.test(lower);
+    const explicitlyTotalStay = /\\b(?:total(?:\\s+accommodation)?\\s+budget|entire\\s+stay|whole\\s+stay|for\\s+the\\s+entire\\s+stay|total\\s+stay|all\\s+nights)\\b/i.test(lower);
+    const scope = explicitlyPerNight ? 'PER_NIGHT' : explicitlyTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
+    const value = { amount: budgetAmount, currency: 'USD', scope };
     const existingBudget = getActiveRequirementForField(state, 'budget');
-    const removedBudget = getRemovedRequirementForField(state, 'budget');
-    if (existingBudget && existingBudget.value === budgetVal) {
-      signals.push({
-        changeType: 'EXISTING_INFORMATION',
-        field: 'budget',
-        value: budgetVal,
-        priority: 'MUST_HAVE',
-        provenance: 'EXPLICIT',
-        confidence: 1.0,
-        reason: 'Budget matches existing active state',
-        isCorrection: false,
-        isRemoval: false,
-        isConfirmation: true,
-        isReaddition: false,
-      });
-    } else if (existingBudget && existingBudget.value !== budgetVal) {
-      signals.push({
-        changeType: 'CORRECTION',
-        field: 'budget',
-        value: budgetVal,
-        priority: 'MUST_HAVE',
-        provenance: 'EXPLICIT',
-        confidence: 1.0,
-        reason: `Budget updated from ${existingBudget.value} to ${budgetVal}`,
-        isCorrection: true,
-        isRemoval: false,
-        isConfirmation: false,
-        isReaddition: false,
-      });
-    } else {
-      signals.push({
-        changeType: 'ADDITION',
-        field: 'budget',
-        value: budgetVal,
-        priority: 'MUST_HAVE',
-        provenance: 'EXPLICIT',
-        confidence: 1.0,
-        reason: removedBudget ? 'Re-added budget limit after prior removal' : 'Customer specified budget limit',
-        isCorrection: false,
-        isRemoval: false,
-        isConfirmation: false,
-        isReaddition: Boolean(removedBudget),
-      });
-    }
+    const oldAmount = typeof existingBudget?.value === 'number' ? existingBudget.value : existingBudget?.value?.amount;
+    const oldScope = existingBudget?.budget_metadata?.scope || existingBudget?.value?.scope || 'UNSPECIFIED';
+    const sameBudget = Boolean(existingBudget && oldAmount === budgetAmount && oldScope === scope);
+    signals.push({
+      changeType: sameBudget ? 'EXISTING_INFORMATION' : (existingBudget ? 'CORRECTION' : 'ADDITION'),
+      field: 'budget',
+      value,
+      priority: 'MUST_HAVE',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: existingBudget && !sameBudget
+        ? 'Budget amount or scope explicitly updated by the customer'
+        : 'Customer specified an accommodation budget with explicit or unspecified scope',
+      isCorrection: Boolean(existingBudget && !sameBudget),
+      isRemoval: false,
+      isConfirmation: sameBudget,
+      isReaddition: false,
+    });
   }
 
   // ─── 5. CONFLICT RESOLUTION DETECTION ────────────────────────────────────────
