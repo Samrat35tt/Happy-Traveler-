@@ -151,9 +151,7 @@ export function RequirementReviewPanel({
   const rawBudgetScope = canonicalBudgetValue?.scope
     ?? canonBudget?.budget_metadata?.scope
     ?? parsedIntent?.budgetScope
-    ?? (travelIntent?.budget?.budgetType === 'TOTAL_STAY' || travelIntent?.budget?.budgetType === 'TOTAL_TRIP'
-      ? 'TOTAL_STAY'
-      : travelIntent?.budget?.budgetType === 'NIGHTLY' ? 'PER_NIGHT' : 'UNSPECIFIED');
+    ?? 'UNSPECIFIED';
   const effBudgetScope = String(rawBudgetScope || 'UNSPECIFIED').toUpperCase();
   const effMaxBudget = effBudgetScope === 'PER_NIGHT' ? effBudgetAmount : null;
   const effTotalStayBudget = effBudgetScope === 'TOTAL_STAY' ? effBudgetAmount : null;
