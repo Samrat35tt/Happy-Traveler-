@@ -7,7 +7,31 @@ import {
   ensureCanonicalContext,
   resolveConversationTurn,
   adaptContextToCanonicalState,
+  extractTripEntities,
 } from '../lib/conversation-intelligence';
+import { fallbackRuleBasedParser } from '../lib/engine/openai';
+
+// The intent parser must not pass a total-stay amount into the nightly search filter.
+const totalBudgetIntent = fallbackRuleBasedParser(
+  'Our total accommodation budget is $2,000 for the entire stay.',
+  [],
+  'Orlando'
+);
+assert.equal(totalBudgetIntent.maxBudgetPerNight, null);
+assert.equal(totalBudgetIntent.totalStayBudget, 2000);
+assert.equal(totalBudgetIntent.budgetScope, 'TOTAL_STAY');
+
+const nightlyBudgetIntent = fallbackRuleBasedParser(
+  'Our accommodation budget is $350 per night.',
+  [],
+  'Orlando'
+);
+assert.equal(nightlyBudgetIntent.maxBudgetPerNight, 350);
+assert.equal(nightlyBudgetIntent.totalStayBudget, null);
+assert.equal(nightlyBudgetIntent.budgetScope, 'PER_NIGHT');
+
+const weekDuration = extractTripEntities('We will stay for one week.');
+assert.equal(weekDuration.stay_duration_nights?.value, 7);
 
 const sessionId = 'phase2-budget-duration-regression';
 let context: any = ensureCanonicalContext(null, sessionId);
