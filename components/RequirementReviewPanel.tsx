@@ -139,13 +139,34 @@ export function RequirementReviewPanel({
     ? (effAdults + effChildren)
     : (travelIntent?.familyComposition?.totalGuests ?? (effAdults + effChildren));
 
-  const effMaxBudget = wasRemoved('budget') ? null : (
-    (typeof canonBudget?.value === 'number' ? canonBudget.value : null)
+  const canonicalBudgetValue = canonBudget?.value;
+  const effBudgetAmount = wasRemoved('budget') ? null : (
+    (typeof canonicalBudgetValue === 'number' ? canonicalBudgetValue : canonicalBudgetValue?.amount)
+    ?? canonBudget?.budget_metadata?.amount
+    ?? parsedIntent?.budgetAmount
+    ?? travelIntent?.budget?.totalTripBudget
     ?? travelIntent?.budget?.maxBudget
-    ?? ((travelIntent?.budget?.budgetType === "TOTAL_STAY" || travelIntent?.budget?.budgetType === "TOTAL_TRIP") ? travelIntent?.budget?.totalTripBudget : null)
-    ?? canonicalState?.budget?.max_budget_per_night
-    ?? parsedIntent?.maxBudgetPerNight
+    ?? null
   );
+  const rawBudgetScope = canonBudget?.budget_metadata?.scope
+    ?? canonicalBudgetValue?.scope
+    ?? parsedIntent?.budgetScope
+    ?? (travelIntent?.budget?.budgetType === 'TOTAL_STAY' || travelIntent?.budget?.budgetType === 'TOTAL_TRIP'
+      ? 'TOTAL_STAY'
+      : travelIntent?.budget?.budgetType === 'PER_NIGHT' ? 'PER_NIGHT' : 'UNSPECIFIED');
+  const effBudgetScope = String(rawBudgetScope || 'UNSPECIFIED').toUpperCase();
+  const effMaxBudget = effBudgetScope === 'PER_NIGHT' ? effBudgetAmount : null;
+  const effTotalStayBudget = effBudgetScope === 'TOTAL_STAY' ? effBudgetAmount : null;
+  const durationReq = getReq('stay_duration');
+  const effStayNights = (typeof durationReq?.value?.nights === 'number' ? durationReq.value.nights : null)
+    ?? parsedIntent?.stayDurationNights
+    ?? null;
+  const effStayDays = (typeof durationReq?.value?.days === 'number' ? durationReq.value.days : null)
+    ?? parsedIntent?.stayDurationDays
+    ?? null;
+  const effAverageNightlyBudget = effTotalStayBudget !== null && effStayNights !== null && effStayNights > 0
+    ? effTotalStayBudget / effStayNights
+    : null;
 
   const effIsBudgetMandatory = canonBudget
     ? canonBudget.priority === 'MUST_HAVE'
@@ -1284,17 +1305,17 @@ export function RequirementReviewPanel({
             </div>
           </div>
 
-          {/* 5. Budget */}
+          {/* 5. Budget & Stay Duration */}
           <div className="rounded-xl border border-gray-100 bg-white p-4 shadow-xs">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
                   <DollarSign className="w-4 h-4" />
                 </div>
-                <span className="text-xs font-bold uppercase tracking-wider text-gray-500">Budget Limit</span>
+                <span className="text-xs font-bold uppercase tracking-wider text-gray-500">Accommodation Budget</span>
               </div>
               <div className="flex items-center gap-2">
-                {effMaxBudget && renderPriorityBadge(effIsBudgetMandatory ? "MANDATORY" : "PREFERRED")}
+                {effBudgetAmount !== null && renderPriorityBadge(effIsBudgetMandatory ? "MANDATORY" : "PREFERRED")}
                 <button
                   onClick={() => setEditingField(editingField === "budget" ? null : "budget")}
                   className="text-gray-400 hover:text-gray-600"
@@ -1304,22 +1325,41 @@ export function RequirementReviewPanel({
                 </button>
               </div>
             </div>
-            <p className="text-xs text-gray-800">
-              {effMaxBudget ? (
+            <div className="space-y-1 text-xs text-gray-800">
+              <p>
+                <span className="text-gray-600">Total budget: </span>
                 <span className="font-semibold">
-                  Max ${effMaxBudget} {travelIntent?.budget?.currency || "USD"} {(canonBudget?.budget_metadata?.scope === "TOTAL_STAY" || travelIntent?.budget?.budgetType === "TOTAL_STAY" || travelIntent?.budget?.budgetType === "TOTAL_TRIP") ? "for the total stay" : "per night"}
-                  <span className="text-gray-500 font-normal"> (Static rate; excludes taxes & resort fees)</span>
+                  {effBudgetAmount !== null
+                    ? `$${effBudgetAmount.toLocaleString()} USD ${effBudgetScope === 'TOTAL_STAY' ? 'total stay' : effBudgetScope === 'PER_NIGHT' ? 'per night' : '(scope not specified)'}`
+                    : 'Not specified'}
                 </span>
-              ) : (
-                <span className="text-gray-400 italic">No budget limit set</span>
+              </p>
+              <p>
+                <span className="text-gray-600">Stay duration: </span>
+                <span className="font-semibold">
+                  {effStayNights !== null ? `${effStayNights} ${effStayNights === 1 ? 'night' : 'nights'}`
+                    : effStayDays !== null ? `${effStayDays} ${effStayDays === 1 ? 'day' : 'days'}`
+                    : 'Not specified'}
+                </span>
+              </p>
+              <p>
+                <span className="text-gray-600">Average nightly budget: </span>
+                <span className="font-semibold">
+                  {effAverageNightlyBudget !== null
+                    ? `~$${effAverageNightlyBudget.toLocaleString('en-US', { maximumFractionDigits: 2 })}/night (calculated average)`
+                    : 'Not calculated'}
+                </span>
+              </p>
+              {effMaxBudget !== null && (
+                <p className="text-gray-500">Explicit nightly limit: ${effMaxBudget.toLocaleString()} USD/night</p>
               )}
-            </p>
+            </div>
 
             {editingField === "budget" && (
               <div className="mt-3 flex gap-2">
                 <input
                   type="text"
-                  placeholder="e.g., $350 per night"
+                  placeholder="e.g., $350 per night or $2,000 total stay"
                   value={correctionInput}
                   onChange={(e) => setCorrectionInput(e.target.value)}
                   className="flex-1 text-xs px-3 py-1.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#4B5F9B]"
