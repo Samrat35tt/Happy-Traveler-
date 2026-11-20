@@ -107,7 +107,6 @@ export interface TravelRequirement {
     amount: number;
     currency: string;
     scope: 'TOTAL_STAY' | 'PER_NIGHT';
-    calculated_per_night?: number;
   };
 }
 
