@@ -247,7 +247,7 @@ export function applyRequirementTransition(
   }
 
   // ─── 4. CONFLICT RESOLUTION (Customer Clarifies a Conflicted Requirement) ────
-  if (existingActive && existingActive.status === 'CONFLICTED' && (input.isConfirmation || input.isCorrection || input.provenance === 'EXPLICIT')) {
+  if (existingActive && existingActive.status === 'CONFLICTED' && input.provenance === 'EXPLICIT' && (input.confidence ?? 1.0) >= 0.8) {
     eventType = 'CONFLICT_RESOLVED';
     newStatus = 'ACTIVE';
 
@@ -302,7 +302,7 @@ export function applyRequirementTransition(
   // ─── 5. EXPLICIT CORRECTION (Replacing Existing Active Value) ────────────────
   if (existingActive && input.isCorrection) {
     eventType = 'VALUE_CHANGED';
-    newStatus = input.provenance === 'EXPLICIT' ? 'ACTIVE' : 'PENDING_CONFIRMATION';
+    newStatus = input.provenance === 'EXPLICIT' && (input.confidence ?? 1.0) >= 0.8 ? 'ACTIVE' : 'PENDING_CONFIRMATION';
 
     // Invalidate old requirement as superseded
     const supersededId = existingActive.requirement_id;
@@ -555,17 +555,20 @@ export function markRequirementConflict(
   const conflictedReq: TravelRequirement = {
     requirement_id: reqId,
     field,
-    value: conflictingValue,
+    // Preserve the previously accepted value; retain the new incompatible value separately.
+    value: existing?.value ?? null,
+    conflicting_value: conflictingValue,
     priority: existing?.priority || 'MUST_HAVE',
     status: 'CONFLICTED',
-    provenance: existing?.provenance || 'EXPLICIT',
-    confidence: 0.5,
+    provenance: existing?.provenance || 'UNKNOWN',
+    confidence: existing?.confidence ?? 0.5,
     source_message_id: sourceMessageId || null,
     created_at: existing?.created_at || now,
     updated_at: now,
     confirmed_at: null,
     removed_at: null,
-    supersedes_requirement_id: null,
+    supersedes_requirement_id: existing?.supersedes_requirement_id || null,
+    conflict_with_id: existing?.conflict_with_id || null,
     notes: `Conflict detected: ${reason}`,
   };
 
