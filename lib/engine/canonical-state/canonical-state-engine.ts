@@ -59,6 +59,7 @@ export function mapCanonicalStateToParsedIntent(
   const childrenReq = active.find((r) => r.field === 'children_count');
   const kidsAgesReq = active.find((r) => r.field === 'kids_ages');
   const budgetReq = active.find((r) => r.field === 'budget');
+  const stayDurationReq = active.find((r) => r.field === 'stay_duration');
   const poolReq = active.find((r) => r.field === 'pool');
   const kitchenReq = active.find((r) => r.field === 'kitchen');
   const laundryReq = active.find((r) => r.field === 'laundry');
@@ -104,30 +105,41 @@ export function mapCanonicalStateToParsedIntent(
 
   let maxBudgetPerNight: number | null = null;
   let totalStayBudget: number | null = null;
+  let budgetAmount: number | null = null;
+  let budgetScope: 'TOTAL_STAY' | 'PER_NIGHT' | 'UNSPECIFIED' | null = null;
   if (budgetReq) {
+    const budgetValue = budgetReq.value;
     if (budgetReq.budget_metadata) {
-      if (budgetReq.budget_metadata.scope === 'TOTAL_STAY') {
-        totalStayBudget = budgetReq.budget_metadata.amount;
-        maxBudgetPerNight = budgetReq.budget_metadata.calculated_per_night || null;
+      budgetAmount = budgetReq.budget_metadata.amount;
+      budgetScope = budgetReq.budget_metadata.scope;
+      if (budgetScope === 'TOTAL_STAY') totalStayBudget = budgetAmount;
+      if (budgetScope === 'PER_NIGHT') maxBudgetPerNight = budgetAmount;
+    } else if (typeof budgetValue === 'object' && budgetValue !== null) {
+      budgetAmount = typeof budgetValue.amount === 'number' ? budgetValue.amount : null;
+      budgetScope = budgetValue.scope || 'UNSPECIFIED';
+      if (budgetScope === 'TOTAL_STAY' || budgetScope === 'total_stay') {
+        budgetScope = 'TOTAL_STAY';
+        totalStayBudget = budgetAmount;
+      } else if (budgetScope === 'PER_NIGHT' || budgetScope === 'per_night') {
+        budgetScope = 'PER_NIGHT';
+        maxBudgetPerNight = budgetAmount;
       } else {
-        maxBudgetPerNight = budgetReq.budget_metadata.amount;
+        budgetScope = 'UNSPECIFIED';
       }
-    } else if (typeof budgetReq.value === 'number') {
-      if (budgetReq.value > 600) {
-        totalStayBudget = budgetReq.value;
-      } else {
-        maxBudgetPerNight = budgetReq.value;
-      }
-    } else if (typeof budgetReq.value === 'object' && budgetReq.value !== null) {
-      const bObj = budgetReq.value;
-      if (bObj.scope === 'TOTAL_STAY' || bObj.scope === 'total_stay') {
-        totalStayBudget = bObj.amount;
-        maxBudgetPerNight = bObj.calculated_per_night || null;
-      } else {
-        maxBudgetPerNight = bObj.amount;
-      }
+    } else if (typeof budgetValue === 'number') {
+      // Legacy numeric budgets have no reliable scope. Never infer per-night scope from amount.
+      budgetAmount = budgetValue;
+      budgetScope = 'UNSPECIFIED';
     }
   }
+
+  const durationValue = stayDurationReq?.value;
+  const stayDurationNights = typeof durationValue?.nights === 'number' ? durationValue.nights : null;
+  const stayDurationDays = typeof durationValue?.days === 'number' ? durationValue.days : null;
+  const averageNightlyBudget = budgetScope === 'TOTAL_STAY' && totalStayBudget !== null &&
+    stayDurationNights !== null && stayDurationNights > 0
+      ? totalStayBudget / stayDurationNights
+      : null;
 
   const hasMandatoryBudget = Boolean(budgetReq && (budgetReq.priority === 'MUST_HAVE' || Boolean(maxBudgetPerNight || totalStayBudget)));
   const hasMandatoryCapacity = Boolean((adultsReq && adultsReq.priority === 'MUST_HAVE') || (childrenReq && childrenReq.priority === 'MUST_HAVE'));
@@ -138,6 +150,12 @@ export function mapCanonicalStateToParsedIntent(
     checkInDate,
     checkOutDate,
     maxBudgetPerNight: maxBudgetPerNight ?? null,
+    budgetAmount,
+    budgetScope,
+    totalStayBudget,
+    stayDurationNights,
+    stayDurationDays,
+    averageNightlyBudget,
     hasMandatoryBudget,
     hasMandatoryCapacity,
     minRoomCapacity: typeof adultsReq?.value === 'number' ? adultsReq.value + (typeof childrenReq?.value === 'number' ? childrenReq.value : 0) : undefined,
