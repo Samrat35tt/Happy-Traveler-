@@ -326,13 +326,14 @@ export function RequirementReviewPanel({
     : "Fitness Center & Gym";
   const effFitnessSpaPriority = canonFitness?.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED';
 
-  const effDates = canonDates?.value
+  const rawEffDates = canonDates?.value
     ? (typeof canonDates.value === 'string'
       ? canonDates.value
       : (canonDates.value.formatted || (canonDates.value.checkIn && canonDates.value.checkOut ? `${canonDates.value.checkIn} to ${canonDates.value.checkOut}` : null)))
     : (travelIntent?.dates?.checkInDate && travelIntent?.dates?.checkOutDate
       ? `${travelIntent.dates.checkInDate} to ${travelIntent.dates.checkOutDate}`
       : (parsedIntent?.dates || (parsedIntent?.checkInDate && parsedIntent?.checkOutDate ? `${parsedIntent.checkInDate} to ${parsedIntent.checkOutDate}` : null)));
+  const effDates = rawEffDates && !/unspecified/i.test(rawEffDates) ? rawEffDates : null;
 
   // Search permission is owned by the backend. The review panel must never
   // infer authorization from destination, budget, or default occupancy.
@@ -1327,7 +1328,7 @@ export function RequirementReviewPanel({
             </div>
             <div className="space-y-1 text-xs text-gray-800">
               <p>
-                <span className="text-gray-600">Total budget: </span>
+                <span className="text-gray-600">Accommodation budget: </span>
                 <span className="font-semibold">
                   {effBudgetAmount !== null
                     ? `$${effBudgetAmount.toLocaleString()} USD ${effBudgetScope === 'TOTAL_STAY' ? 'total stay' : effBudgetScope === 'PER_NIGHT' ? 'per night' : '(scope not specified)'}`
