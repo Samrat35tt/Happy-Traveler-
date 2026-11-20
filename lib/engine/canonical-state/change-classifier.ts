@@ -1527,7 +1527,7 @@ export function classifyContextChange(
     // A total-stay budget and a per-night cap are compatible constraints.
     if (signal.field === 'budget') {
       const oldScope = existing.value?.scope || existing.budget_metadata?.scope || 'UNSPECIFIED';
-      const newScope = signal.value?.scope || 'UNSPECIFIED';
+      const newScope = signal.budget_metadata?.scope || signal.value?.scope || 'UNSPECIFIED';
       if (oldScope !== 'UNSPECIFIED' && newScope !== 'UNSPECIFIED' && oldScope !== newScope) {
         return {
           ...signal,
