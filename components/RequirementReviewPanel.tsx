@@ -143,7 +143,8 @@ export function RequirementReviewPanel({
     (typeof canonBudget?.value === 'object' && (canonBudget?.value?.scope === 'total_stay' || canonBudget?.value?.scope === 'TOTAL_STAY')) ? 'TOTAL_STAY' :
     ((travelIntent?.budget as any)?.scope === 'TOTAL_STAY' || (travelIntent?.budget as any)?.scope === 'total_stay') ? 'TOTAL_STAY' :
     (canonicalState?.budget?.scope === 'TOTAL_STAY' || canonicalState?.budget?.scope === 'total_stay') ? 'TOTAL_STAY' :
-    (canonicalState?.budget?.scope === 'PER_NIGHT' || canonicalState?.budget?.scope === 'per_night') ? 'PER_NIGHT' : 'UNKNOWN';
+    (canonicalState?.budget?.scope === 'PER_NIGHT' || canonicalState?.budget?.scope === 'per_night') ? 'PER_NIGHT' :
+    (typeof effMaxBudget === 'number' ? (effMaxBudget > 600 ? 'TOTAL_STAY' : 'PER_NIGHT') : 'UNKNOWN');
 
   const effDurationNights = (typeof canonStayDuration?.value === 'number' ? canonStayDuration.value : null)
     ?? (canonicalState?.raw_context?.stay_duration_nights?.value as number | undefined)
