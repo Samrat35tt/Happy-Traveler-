@@ -141,6 +141,13 @@ export interface RequirementLifecycleEvent {
 /**
  * Per-field clarification tracker following Section 8.
  */
+export type ClarificationResponseType =
+  | 'ANSWER'
+  | 'UNCERTAIN'
+  | 'SKIPPED'
+  | 'FLEXIBLE'
+  | 'LOW_CONFIDENCE';
+
 export interface FieldClarificationRecord {
   field: RequirementField;
   reason: string;
@@ -150,6 +157,16 @@ export interface FieldClarificationRecord {
   status: ClarificationStatus;
   created_at: string;
   updated_at: string;
+  /** Stable identity for the currently pending question. */
+  question_id?: string;
+  /** Operation whose readiness check required this clarification. */
+  operation?: string;
+  /** Conversation turn when the latest question was emitted. */
+  last_asked_turn?: number;
+  /** Classification of the latest response, used for safe re-asking. */
+  last_response_type?: ClarificationResponseType;
+  resolved_at?: string | null;
+  response_message_id?: string | null;
 }
 
 /**
