@@ -25,10 +25,10 @@ This is the starting policy table, subject to audit of current retrieval APIs an
 |---|---|---|---|
 | General travel question | No trip fields | Relevant context if available | Answer without hotel search |
 | Destination discovery | No resolved destination | Traveler interests, party context | Destination is what the user wants help discovering |
-| Hotel discovery | Resolved destination | Dates, budget, party details pending matching-engine audit | Broad catalog discovery may be possible without dates; occupancy claims must not be made without occupancy data |
-| Live availability | Destination, check-in, check-out, occupancy required by provider | Budget and amenity preferences | Provider API contract determines exact guest fields |
-| Hotel information | Identifiable hotel/property | User's specific question | Travel dates are not inherently required |
-| Amenity verification | Identifiable hotel and amenity | Traveler age/details only when eligibility depends on them | Verify evidence; do not trigger broad hotel discovery |
+| Hotel discovery | Resolved destination + explicit search intent | Dates, budget and party details are optional for broad candidate retrieval; supplied party composition activates room-capacity eligibility checks | Catalog retrieval queries destination/status only. Unknown documented capacity must remain UNKNOWN / needs-verification, never assumed suitable |
+| Live availability | UNSUPPORTED in the audited chat path | None until a provider adapter/dispatch and its contract exist | The type/readiness enum exists, but no live provider dispatch was found; fail closed rather than authorize a nonexistent capability |
+| Hotel information | Identifiable hotel/property + user question for current answer path | Dates only when answer is date-dependent | Current inspected branch generates a non-search response; no distinct evidence-provider dispatch was found, so do not claim verified evidence retrieval |
+| Amenity verification | No distinct user-facing dispatch identified | — | RAG/evidence structures exist, but Phase 3 must not advertise a separate verification operation until a real entry point is wired |
 | Hotel comparison | At least two identifiable targets | User-specified comparison criteria | Compare only known targets and grounded facts |
 
 ### Audit-required decisions
@@ -124,3 +124,14 @@ Apply this order:
 - Relevant unresolved conflict: deny.
 - Stale state version: deny and revalidate.
 - Missing permission for an action requiring explicit consent: deny.
+
+
+## 2.1 Confirmed audit policy (WP0)
+
+- Broad hotel catalog retrieval requires a resolved destination and explicit search intent. Dates and occupancy are not blanket prerequisites in the current catalog query.
+- When party composition is supplied, the current orchestration maps total guests to a minimum room-capacity constraint. A property with undocumented capacity must remain unknown / needs-verification.
+- Child ages are carried through structured intent but are not a blanket prerequisite for catalog discovery. Require them only for an operation whose actual eligibility/provider contract depends on age.
+- Live availability is not supported by the audited chat dispatch. Until a provider adapter and its request contract exist, the operation must return unsupported/deny, not READY.
+- Hotel information currently routes to a generated non-search response. The inspected path did not call a distinct evidence retriever; do not represent it as verified evidence retrieval.
+- Comparison has its own dispatch branch before the hotel discovery gate. It requires its own readiness and permission decision, including at least two identifiable comparison targets.
+- Invalid Phase 6 schema output must block downstream intent use and dispatch. A recorded validation flag alone is insufficient.
