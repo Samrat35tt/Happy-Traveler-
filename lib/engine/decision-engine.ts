@@ -40,7 +40,7 @@ import { createEmptyCanonicalState, getActiveRequirementForField } from './canon
 import { classifyContextChange } from './canonical-state/change-classifier';
 import { manageClarificationForReadiness } from './canonical-state/clarification-manager';
 import { applyGenericTombstoneSuppression } from './canonical-state/tombstone-enforcer';
-import type { CanonicalConversationState } from './canonical-state/types';
+import type { CanonicalConversationState, OperationReadinessResult } from './canonical-state/types';
 
 function getSupabaseClient() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://placeholder-project.supabase.co";
@@ -502,7 +502,7 @@ export async function runHappyTravelerEngine(
   if (rawCanonical && rawCanonical.active_requirements && rawCanonical.schema_version) {
     // Phase 2 has already applied requirement transitions. Run only the Phase 3
     // clarification lifecycle here so API turns retain question/answer tracking.
-    const readiness = activeCanonicalState?.readiness || rawCanonical.readiness || {
+    const readiness: OperationReadinessResult = rawCanonical.readiness || {
       operation: 'HOTEL_DISCOVERY',
       status: 'INSUFFICIENT_INPUT',
       missing_mandatory_fields: [],
