@@ -11,6 +11,7 @@ import {
   StructuredDates,
   StructuredTravelers,
   StructuredBudget,
+  StructuredStayDuration,
   ChildTravelerSpec,
   AgeBand,
 } from '../types';
@@ -18,6 +19,7 @@ import {
 export interface ExtractedTripEntities {
   destination?: EntityMetadata<string>;
   travel_dates?: EntityMetadata<StructuredDates>;
+  stay_duration?: EntityMetadata<StructuredStayDuration>;
   travelers?: EntityMetadata<StructuredTravelers>;
   budget?: EntityMetadata<StructuredBudget>;
   trip_type?: EntityMetadata<string>;
@@ -157,22 +159,26 @@ export function extractTripEntities(
     }
   }
 
-  // Fallback: standalone duration
-  if (!result.travel_dates) {
-    const durMatch = lower.match(/\b([0-9]+)\s*nights?\b/);
-    if (durMatch) {
-      const nights = parseInt(durMatch[1], 10);
-      result.travel_dates = {
-        value: {
-          check_in: 'Unspecified',
-          check_out: 'Unspecified',
-          duration_nights: nights,
-        },
-        source_message_id: sourceMessageId,
-        source_type: 'explicit',
-        confidence: 0.90,
-        confirmation_status: 'detected',
-        updated_at: now,
+  // Stay duration is independent of travel dates; never create placeholder dates.
+  const durationWords: Record<string, number> = {
+    a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5,
+    six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+  };
+  const durationMatch =
+    lower.match(/\\b(?:stay(?:ing)?|spend(?:ing)?|trip|visit(?:ing)?)\\s+(?:for\\s+)?(\\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\\s*(nights?|days?|weeks?)\\b/i) ||
+    lower.match(/\\b(\\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]?(nights?|days?|weeks?)(?:\\s+(?:stay|trip))?\\b/i);
+  if (durationMatch) {
+    const count = durationWords[durationMatch[1].toLowerCase()] ?? parseInt(durationMatch[1], 10);
+    const unit = durationMatch[2].toLowerCase();
+    if (Number.isFinite(count) && count > 0) {
+      const value: StructuredStayDuration = unit.startsWith('week')
+        ? { nights: count * 7, days: null, source: 'user_explicit', status: 'CONFIRMED' }
+        : unit.startsWith('night')
+          ? { nights: count, days: null, source: 'user_explicit', status: 'CONFIRMED' }
+          : { nights: null, days: count, source: 'user_explicit', status: 'CONFIRMED' };
+      result.stay_duration = {
+        value, source_message_id: sourceMessageId, source_type: 'explicit',
+        confidence: 0.98, confirmation_status: 'confirmed', updated_at: now,
       };
     }
   }
@@ -300,13 +306,13 @@ export function extractTripEntities(
     // Determine scope
     const isPerNight = /\b(?:per\s*night|\/night|a\s*night|nightly)\b/i.test(lower);
     const isTotal = /\b(?:total|entire\s*stay|total\s*budget|all\s*together|total\s+accommodation\s+budget)\b/i.test(lower);
-    const scope: 'total_stay' | 'per_night' = isPerNight ? 'per_night' : isTotal ? 'total_stay' : (amount > 600 ? 'total_stay' : 'per_night');
+    const scope: 'total_stay' | 'per_night' | 'unspecified' = isPerNight ? 'per_night' : isTotal ? 'total_stay' : 'unspecified';
 
     let calculatedPerNight: number | undefined;
     if (scope === 'per_night') {
       calculatedPerNight = amount;
-    } else if (result.travel_dates?.value.duration_nights && result.travel_dates.value.duration_nights > 0) {
-      calculatedPerNight = Math.round(amount / result.travel_dates.value.duration_nights);
+    } else if (scope === 'total_stay' && result.stay_duration?.value.nights && result.stay_duration.value.nights > 0) {
+      calculatedPerNight = Math.round((amount / result.stay_duration.value.nights) * 100) / 100;
     }
 
     result.budget = {
