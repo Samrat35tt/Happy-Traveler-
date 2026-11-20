@@ -46,14 +46,16 @@ export type TravelOperation =
   | 'GENERAL_TRAVEL_QUESTION'
   | 'DESTINATION_DISCOVERY'
   | 'HOTEL_DISCOVERY'
-  | 'LIVE_AVAILABILITY'
-  | 'HOTEL_COMPARISON';
+  | 'HOTEL_INFORMATION'
+  | 'HOTEL_COMPARISON'
+  | 'LIVE_AVAILABILITY';
 
 export type ReadinessStatus =
   | 'READY'
   | 'NEEDS_CLARIFICATION'
   | 'INSUFFICIENT_INPUT'
-  | 'CONFLICTED';
+  | 'CONFLICTED'
+  | 'UNSUPPORTED_OPERATION';
 
 export type ClarificationStatus =
   | 'PENDING'
@@ -147,7 +149,7 @@ export interface FieldClarificationRecord {
  * Result of evaluating operational readiness following Section 7.
  */
 export interface OperationReadinessResult {
-  operation: TravelOperation;
+  operation: string;
   status: ReadinessStatus;
   missing_mandatory_fields: RequirementField[];
   missing_recommended_fields: RequirementField[];
