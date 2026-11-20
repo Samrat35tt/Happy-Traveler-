@@ -419,7 +419,7 @@ function generateRequirementSummaryText(
     const value = budgetReq.value;
     const amount = meta?.amount ?? (typeof value === 'number' ? value : value?.amount);
     const scope = meta?.scope ?? value?.scope;
-    if (amount && (scope === 'TOTAL_STAY' || scope === 'total_stay' || (typeof value === 'number' && value > 600))) {
+    if (amount && (scope === 'TOTAL_STAY' || scope === 'total_stay')) {
       const averageNightly = stayDurationNights
         ? Math.round((amount / stayDurationNights) * 100) / 100
         : undefined;
@@ -427,8 +427,10 @@ function generateRequirementSummaryText(
         ? ` (approx. $${averageNightly.toLocaleString('en-US', { maximumFractionDigits: 2 })}/night for ${stayDurationNights} nights)`
         : '';
       budgetDisplay = `$${amount.toLocaleString()} total stay${nightly} (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
-    } else if (amount) {
+    } else if (amount && (scope === 'PER_NIGHT' || scope === 'per_night')) {
       budgetDisplay = `$${amount.toLocaleString()}/night (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
+    } else if (amount) {
+      budgetDisplay = `$${amount.toLocaleString()} (budget scope not specified; ${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
     }
   }
 
