@@ -169,6 +169,8 @@ export interface ParsedTripIntent {
   checkInDate?: string | null;
   checkOutDate?: string | null;
   maxBudgetPerNight: number | null;
+  totalStayBudget?: number | null;
+  budgetScope?: 'TOTAL_STAY' | 'PER_NIGHT' | 'UNKNOWN';
   minRating: number | null;
   kidsAges: number[];
   adultsCount?: number | null;
