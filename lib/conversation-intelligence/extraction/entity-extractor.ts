@@ -165,8 +165,8 @@ export function extractTripEntities(
     six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
   };
   const durationMatch =
-    lower.match(/\\b(?:stay(?:ing)?|spend(?:ing)?|trip|visit(?:ing)?)\\s+(?:for\\s+)?(\\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\\s*(nights?|days?|weeks?)\\b/i) ||
-    lower.match(/\\b(\\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]?(nights?|days?|weeks?)(?:\\s+(?:stay|trip))?\\b/i);
+    lower.match(/\b(?:stay(?:ing)?|spend(?:ing)?|trip|visit(?:ing)?)\s+(?:for\s+)?(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(nights?|days?|weeks?)\b/i) ||
+    lower.match(/\b(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]?(nights?|days?|weeks?)(?:\s+(?:stay|trip))?\b/i);
   if (durationMatch) {
     const count = durationWords[durationMatch[1].toLowerCase()] ?? parseInt(durationMatch[1], 10);
     const unit = durationMatch[2].toLowerCase();
