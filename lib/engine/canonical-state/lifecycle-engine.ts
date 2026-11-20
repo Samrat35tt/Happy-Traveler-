@@ -35,6 +35,7 @@ export function createEmptyCanonicalState(sessionId: string = 'default_session')
 export interface TransitionRequirementInput {
   field: RequirementField;
   value: any;
+  budget_metadata?: TravelRequirement['budget_metadata'];
   priority?: RequirementPriority;
   provenance: RequirementProvenance;
   confidence?: number;
@@ -171,6 +172,7 @@ export function applyRequirementTransition(
       requirement_id: crypto.randomUUID(),
       field: input.field,
       value: input.value,
+      budget_metadata: input.budget_metadata,
       priority: input.priority || existingRemoved.priority || 'MUST_HAVE',
       status: newStatus,
       provenance: 'EXPLICIT',
@@ -255,6 +257,7 @@ export function applyRequirementTransition(
       ...existingActive,
       status: 'ACTIVE',
       value: input.value,
+      budget_metadata: input.budget_metadata ?? existingActive.budget_metadata,
       priority: input.priority || existingActive.priority || 'MUST_HAVE',
       provenance: 'EXPLICIT',
       confidence: 1.0,
@@ -312,6 +315,7 @@ export function applyRequirementTransition(
       requirement_id: crypto.randomUUID(),
       field: input.field,
       value: input.value,
+      budget_metadata: input.budget_metadata,
       priority: input.priority || existingActive.priority,
       status: newStatus,
       provenance: input.provenance,
@@ -463,6 +467,7 @@ export function applyRequirementTransition(
       requirement_id: crypto.randomUUID(),
       field: input.field,
       value: input.value,
+      budget_metadata: input.budget_metadata,
       priority: input.priority || (input.provenance === 'EXPLICIT' ? 'MUST_HAVE' : 'PREFERRED'),
       status: newStatus,
       provenance: input.provenance,
