@@ -133,7 +133,7 @@ export function mapCanonicalStateToParsedIntent(
   const stayDurationDays = typeof durationValue?.days === 'number' ? durationValue.days : null;
   const averageNightlyBudget = budgetScope === 'TOTAL_STAY' && totalStayBudget !== null &&
     stayDurationNights !== null && stayDurationNights > 0
-      ? totalStayBudget / stayDurationNights
+      ? Math.round((totalStayBudget / stayDurationNights) * 100) / 100
       : null;
 
   const hasMandatoryBudget = Boolean(budgetReq && (budgetReq.priority === 'MUST_HAVE' || Boolean(maxBudgetPerNight || totalStayBudget)));
