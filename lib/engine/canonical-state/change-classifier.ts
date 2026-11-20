@@ -815,8 +815,8 @@ export function classifyContextChange(
         field: 'kitchen',
         value: true,
         priority: kitchenPriority,
-        provenance: 'EXPLICIT',
-        confidence: 1.0,
+        provenance: isKitchenTentative ? 'UNKNOWN' : 'EXPLICIT',
+        confidence: isKitchenTentative ? 0.55 : 1.0,
         reason: 'Kitchen already active',
         isCorrection: false,
         isRemoval: false,
@@ -829,8 +829,8 @@ export function classifyContextChange(
         field: 'kitchen',
         value: true,
         priority: kitchenPriority,
-        provenance: 'EXPLICIT',
-        confidence: 1.0,
+        provenance: isKitchenTentative ? 'UNKNOWN' : 'EXPLICIT',
+        confidence: isKitchenTentative ? 0.55 : 1.0,
         reason: removedKitchen ? 'Re-added kitchen requirement after prior retraction' : 'Customer requested kitchen',
         isCorrection: false,
         isRemoval: false,
@@ -1512,9 +1512,9 @@ export function classifyContextChange(
   // language may replace an already accepted value; otherwise preserve both sides
   // as a conflict so the lifecycle engine can ask the customer to resolve it.
   const explicitCorrectionIntent =
-    /\\b(?:actually|instead|rather\\s+than|change|switch|update|correct(?:ion)?|i\\s+meant|make\\s+it|sorry)\\b/i.test(lower) ||
-    /\\bfrom\\s+.+\\s+to\\s+.+/i.test(lower) ||
-    /\\bnot\\s+.+\\s+but\\s+.+/i.test(lower);
+    /\b(?:actually|instead|rather\s+than|change|switch|update|correct(?:ion)?|i\s+meant|make\s+it|sorry)\b/i.test(lower) ||
+    /\bfrom\s+.+\s+to\s+.+/i.test(lower) ||
+    /\bnot\s+.+\s+but\s+.+/i.test(lower);
 
   const normalizedSignals = signals.map((signal) => {
     if (signal.changeType !== 'CORRECTION' || signal.isRemoval) return signal;
