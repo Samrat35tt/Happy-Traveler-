@@ -21,7 +21,7 @@ import {
 } from './lifecycle-engine';
 import { classifyContextChange, ClassificationResult } from './change-classifier';
 import { evaluateOperationReadiness } from './readiness-evaluator';
-import { recordClarificationQuestion, recordClarificationResponse } from './clarification-manager';
+import { manageClarificationForReadiness } from './clarification-manager';
 import { ParsedTripIntent } from '../types';
 
 export interface ProcessTurnInput {
@@ -256,26 +256,6 @@ export function processCanonicalConversationTurn(
     };
   }
 
-  // 2. Check pending clarifications against incoming customer response
-  for (const [field, clarif] of Object.entries(state.clarifications)) {
-    if (clarif.status === 'PENDING') {
-      const matchingSignal = classification.signals.find(
-        (signal) =>
-          signal.field === field &&
-          signal.changeType !== 'CONTRADICTION' &&
-          signal.provenance === 'EXPLICIT' &&
-          signal.confidence >= 0.8
-      );
-      if (matchingSignal) {
-        state = recordClarificationResponse(state, {
-          field,
-          response: input.userMessage,
-          isResolved: true,
-        });
-      }
-    }
-  }
-
   // 3. Apply Lifecycle Transitions for each classified signal
   for (const signal of classification.signals) {
     if (signal.changeType === 'CONTRADICTION') {
@@ -341,21 +321,16 @@ export function processCanonicalConversationTurn(
     };
   }
 
-  // 6. Manage Clarifications if needed
-  let clarificationPrompt: string | undefined;
-  if (readiness.status === 'INSUFFICIENT_INPUT' || readiness.status === 'CONFLICTED' || readiness.status === 'NEEDS_CLARIFICATION') {
-    if (readiness.clarification_needed) {
-      const clarifRes = recordClarificationQuestion(state, {
-        field: readiness.clarification_needed.field,
-        question: readiness.clarification_needed.suggested_question,
-        reason: readiness.clarification_needed.reason,
-      });
-      state = clarifRes.updatedState;
-      clarificationPrompt = clarifRes.shouldAsk
-        ? readiness.clarification_needed.suggested_question
-        : clarifRes.alternativeNextStep;
-    }
-  }
+  // 6. Manage clarification responses and questions through one lifecycle owner.
+  const clarificationResult = manageClarificationForReadiness(state, {
+    userMessage: input.userMessage,
+    readiness,
+    operation: targetOp,
+    sourceMessageId: input.sourceMessageId,
+    signals: classification.signals,
+  });
+  state = clarificationResult.updatedState;
+  const clarificationPrompt = clarificationResult.clarificationPrompt;
 
   const parsedIntent = mapCanonicalStateToParsedIntent(state, input.userMessage);
   const shouldProceedWithSearch = readiness.status === 'READY' && readiness.can_proceed;
