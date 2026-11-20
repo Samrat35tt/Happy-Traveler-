@@ -249,3 +249,22 @@ No test should be described as passing unless its command has actually been run 
 
 The repository declares LIVE_AVAILABILITY but the inspected chat path contains no live provider adapter or dispatch. Before WP1, decide whether Phase 3 should (a) model it as UNSUPPORTED_OPERATION until implemented, or (b) include a separately scoped provider integration project. The recommended Phase 3 choice is (a), so validation does not falsely authorize a capability that does not exist.
 
+
+
+## 8. WP1 implementation record
+
+**Status:** Code and contract tests committed on planning/phase3-validation-decision-blueprint.
+
+Implemented:
+- lib/engine/canonical-state/operation-registry.ts — authoritative policy map for six audited operation families.
+- lib/engine/canonical-state/types.ts — operation union includes HOTEL_INFORMATION; readiness supports UNSUPPORTED_OPERATION; readiness result can preserve unknown operation names for denial/audit.
+- lib/engine/canonical-state/readiness-evaluator.ts — registry-driven required/recommended fields, operation-scoped conflict detection, unsupported/unknown fail-closed behavior.
+- scripts/test-phase3-operation-registry.ts — registry, unknown operation, live-availability denial, destination requirement, optional occupancy/date behavior, scoped conflicts and comparison target checks.
+- package.json — runs the new Phase 3 contract tests first in npm test.
+
+Not changed in WP1:
+- Main API dispatch integration and final permission issuance (WP4/WP5).
+- Clarification state wiring.
+- Production deployment.
+
+**Verification:** GitHub file writes succeeded and the updated files were fetched back. Tests have not been executed; this work package is not marked test-passing until CI or a local test run confirms it.
