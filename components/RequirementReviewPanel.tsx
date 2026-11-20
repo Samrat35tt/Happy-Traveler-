@@ -148,8 +148,8 @@ export function RequirementReviewPanel({
     ?? travelIntent?.budget?.maxBudget
     ?? null
   );
-  const rawBudgetScope = canonBudget?.budget_metadata?.scope
-    ?? canonicalBudgetValue?.scope
+  const rawBudgetScope = canonicalBudgetValue?.scope
+    ?? canonBudget?.budget_metadata?.scope
     ?? parsedIntent?.budgetScope
     ?? (travelIntent?.budget?.budgetType === 'TOTAL_STAY' || travelIntent?.budget?.budgetType === 'TOTAL_TRIP'
       ? 'TOTAL_STAY'
