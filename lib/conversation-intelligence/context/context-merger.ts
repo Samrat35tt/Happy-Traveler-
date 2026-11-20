@@ -11,6 +11,7 @@ import {
   StructuredDates,
   StructuredTravelers,
   StructuredBudget,
+  StructuredStayDuration,
   ContextChangeType,
   RequirementHistoryEntry,
 } from '../types';
@@ -19,6 +20,7 @@ import { ExtractedTripEntities } from '../extraction/entity-extractor';
 export interface MergedContextResult {
   destination?: EntityMetadata<string>;
   travel_dates?: EntityMetadata<StructuredDates>;
+  stay_duration?: EntityMetadata<StructuredStayDuration>;
   travelers?: EntityMetadata<StructuredTravelers>;
   budget?: EntityMetadata<StructuredBudget>;
   trip_type?: EntityMetadata<string>;
@@ -30,6 +32,7 @@ export function mergeContextEntities(
   existing: {
     destination?: EntityMetadata<string>;
     travel_dates?: EntityMetadata<StructuredDates>;
+    stay_duration?: EntityMetadata<StructuredStayDuration>;
     travelers?: EntityMetadata<StructuredTravelers>;
     budget?: EntityMetadata<StructuredBudget>;
     trip_type?: EntityMetadata<string>;
@@ -187,11 +190,29 @@ export function mergeContextEntities(
     }
   }
 
+  // 4. Independent Stay Duration Merge (supports explicit corrections).
+  let stay_duration = existing.stay_duration;
+  if (fresh.stay_duration) {
+    const incoming = fresh.stay_duration.value;
+    const previous = existing.stay_duration?.value;
+    const changed = !previous || previous.nights !== incoming.nights || previous.days !== incoming.days;
+    if (changed) {
+      stay_duration = fresh.stay_duration;
+      changes.push(previous ? 'DATES_UPDATED' : 'DATES_ADDED');
+      historyEntries.push({
+        event_id: genId(), field: 'stay_duration',
+        event: previous ? 'VALUE_CHANGED' : 'DETECTED',
+        previous_value: previous, new_value: incoming,
+        occurred_at: now, source_message_id: turnMessageId,
+      });
+    }
+  }
+
   // 4. Budget Merge
   let budget = existing.budget;
   if (fresh.budget) {
     if (!existing.budget) {
-      const duration = travel_dates?.value.duration_nights;
+      const duration = stay_duration?.value.nights;
       const calculatedPerNight = fresh.budget.value.scope === 'total_stay' && duration && duration > 0
         ? Math.round(fresh.budget.value.amount / duration)
         : fresh.budget.value.calculated_per_night;
@@ -217,10 +238,10 @@ export function mergeContextEntities(
       const fB = fresh.budget.value;
       // Budget corrections must preserve the original scope unless explicitly overridden
       const resolvedScope = eB.scope || fB.scope;
-      const resolvedDuration = travel_dates?.value.duration_nights;
+      const resolvedDuration = stay_duration?.value.nights;
       const calculatedPerNight = resolvedScope === 'total_stay' && resolvedDuration && resolvedDuration > 0
         ? Math.round(fB.amount / resolvedDuration)
-        : (fB.calculated_per_night || fB.amount);
+        : (resolvedScope === 'per_night' ? fB.amount : undefined);
 
       const mergedBudgetValue: StructuredBudget = {
         amount: fB.amount,
@@ -252,6 +273,19 @@ export function mergeContextEntities(
     }
   }
 
+  if (budget && budget.value.scope === 'total_stay') {
+    const nights = stay_duration?.value.nights;
+    budget = {
+      ...budget,
+      value: {
+        ...budget.value,
+        calculated_per_night: nights && nights > 0
+          ? Math.round((budget.value.amount / nights) * 100) / 100
+          : undefined,
+      },
+    };
+  }
+
   if (changes.length === 0) {
     changes.push('NO_CHANGE');
   }
@@ -261,6 +295,7 @@ export function mergeContextEntities(
     travel_dates,
     travelers,
     budget,
+    stay_duration,
     trip_type: existing.trip_type,
     changes,
     historyEntries,
