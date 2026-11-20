@@ -317,6 +317,19 @@ test('canonical classifier preserves total budget scope and parses comma-separat
   assert.equal(budget?.budget_metadata?.scope, 'TOTAL_STAY');
 });
 
+test('Bengali per-night budget wording is recognized by fallback and canonical classifiers', () => {
+  const message = 'আমাদের দুইটা বাচ্চা আছে, একজনের বয়স ৪ বছর আরেকজনের ১ বছর। আমরা অরল্যান্ডো যেতে চাই, বাজেট রাতের জন্য ৪০০ ডলার। কিডস ক্লাব আর কানেক্টিং রুম দরকার।';
+  const intent = fallbackRuleBasedParser(message, []);
+  assert.equal(intent.maxBudgetPerNight, 400);
+  assert.equal(intent.budgetAmount, 400);
+  assert.equal(intent.budgetScope, 'PER_NIGHT');
+
+  const result = classifyContextChange(message, createEmptyCanonicalState('bengali-nightly-budget'));
+  const budget = result.signals.find(signal => signal.field === 'budget');
+  assert.equal(budget?.value, 400);
+  assert.equal(budget?.budget_metadata?.scope, 'PER_NIGHT');
+});
+
 test('canonical classifier extracts five nights without adding dates', () => {
   const state = createEmptyCanonicalState('duration-test');
   const result = classifyContextChange('We will stay for 5 nights.', state);
