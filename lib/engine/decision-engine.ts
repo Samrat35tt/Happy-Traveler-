@@ -411,7 +411,9 @@ function generateRequirementSummaryText(
 
   const stayDurationNights = typeof stayDurationReq?.value === 'number' && stayDurationReq.value > 0
     ? stayDurationReq.value
-    : undefined;
+    : (typeof activeCanonicalState?.raw_context?.stay_duration_nights?.value === 'number'
+      ? activeCanonicalState.raw_context.stay_duration_nights.value
+      : activeCanonicalState?.raw_context?.travel_dates?.value?.duration_nights);
   let budgetDisplay = 'No budget specified';
   if (budgetReq) {
     const isBudgetMandatory = budgetReq.priority === 'MUST_HAVE';
@@ -758,7 +760,9 @@ export async function runHappyTravelerEngine(
   const canonicalDurationRequirement = getActiveRequirementForField(activeCanonicalState, 'stay_duration_nights');
   const canonicalStayDuration = typeof canonicalDurationRequirement?.value === 'number' && canonicalDurationRequirement.value > 0
     ? canonicalDurationRequirement.value
-    : undefined;
+    : (typeof activeCanonicalState?.raw_context?.stay_duration_nights?.value === 'number'
+      ? activeCanonicalState.raw_context.stay_duration_nights.value
+      : activeCanonicalState?.raw_context?.travel_dates?.value?.duration_nights);
 
   if (canonicalBudgetAmount && (canonicalBudgetScope === 'TOTAL_STAY' || canonicalBudgetScope === 'total_stay')) {
     parsedIntent.totalStayBudget = canonicalBudgetAmount;
