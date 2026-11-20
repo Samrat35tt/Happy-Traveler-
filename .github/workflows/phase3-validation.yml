@@ -6,7 +6,7 @@ on:
       - 'planning/phase3-validation-decision-blueprint'
   pull_request:
     branches:
-      - main
+      - 'fix/phase2-context-and-search-authorization'
 
 concurrency:
   group: phase3-validation-${{ github.ref }}
