@@ -15,6 +15,12 @@ import {
 } from './types';
 import { getActiveRequirementForField, getRemovedRequirementForField } from './lifecycle-engine';
 
+function normalizeBengaliNumerals(value: string): string {
+  const digits = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+  return digits.reduce((normalized, digit, index) =>
+    normalized.replace(new RegExp(digit, 'g'), String(index)), value);
+}
+
 export interface ClassifiedSignal {
   changeType: ContextChangeType;
   field: RequirementField;
@@ -81,7 +87,7 @@ export function classifyContextChange(
   state: CanonicalConversationState
 ): ClassificationResult {
   const text = (message || '').trim();
-  const lower = text.toLowerCase();
+  const lower = normalizeBengaliNumerals(text).toLowerCase();
   const signals: ClassifiedSignal[] = [];
 
   // Guard against meaningless or vague inputs ("something nice", "anything good")
@@ -1311,10 +1317,10 @@ export function classifyContextChange(
   const budgetCorrectionMatch =
     lower.match(/(?:from\s+\$?([0-9,]+)\s+to\s+\$?([0-9,]+))|(?:to\s+\$?([0-9,]+)\s+from\s+\$?([0-9,]+))/i);
   const updateBudgetMatch = lower.match(/(?:update|change|increase|decrease|raise|make)\s+(?:the\s+)?budget\s+to\s+\$?([0-9,]+)/i);
-  const budgetAmountMatch = lower.match(/\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\b(?:budget|cap|limit)\s*(?:is|of|at|to|:|=)?\s*\$?([0-9][0-9,]*(?:\.\d{1,2})?)/i);
+  const budgetAmountMatch = lower.match(/\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\b(?:budget|cap|limit)\s*(?:is|of|at|to|:|=)?\s*\$?([0-9][0-9,]*(?:\.\d{1,2})?)|([0-9][0-9,]*(?:\.\d{1,2})?)\s*(?:dollars?|usd|ডলার)/i);
   const rawBudgetAmount = budgetCorrectionMatch
     ? (budgetCorrectionMatch[2] || budgetCorrectionMatch[3])
-    : updateBudgetMatch?.[1] || budgetAmountMatch?.[1] || budgetAmountMatch?.[2];
+    : updateBudgetMatch?.[1] || budgetAmountMatch?.[1] || budgetAmountMatch?.[2] || budgetAmountMatch?.[3];
   if (rawBudgetAmount) budgetAmount = Number(rawBudgetAmount.replace(/,/g, ''));
 
   const isBudgetRetracted = signals.some((signal) => signal.field === 'budget' && signal.isRemoval);
