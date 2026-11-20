@@ -395,6 +395,7 @@ function generateRequirementSummaryText(
   const kidsAgesReq = getActiveRequirementForField(activeCanonicalState, 'kids_ages');
   const budgetReq = getActiveRequirementForField(activeCanonicalState, 'budget');
   const datesReq = getActiveRequirementForField(activeCanonicalState, 'dates');
+  const stayDurationReq = getActiveRequirementForField(activeCanonicalState, 'stay_duration');
   const connectingReq = getActiveRequirementForField(activeCanonicalState, 'connecting_rooms');
   const kitchenReq = getActiveRequirementForField(activeCanonicalState, 'kitchen');
   const laundryReq = getActiveRequirementForField(activeCanonicalState, 'laundry');
@@ -410,18 +411,26 @@ function generateRequirementSummaryText(
   if (budgetReq) {
     const isBudgetMandatory = budgetReq.priority === 'MUST_HAVE';
     const meta = (budgetReq as any)?.budget_metadata;
-    if (meta && meta.scope === 'TOTAL_STAY') {
-      const nightly = meta.calculated_per_night ? ` (approx. $${meta.calculated_per_night}/night)` : '';
-      budgetDisplay = `$${meta.amount.toLocaleString()} total stay${nightly} (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
-    } else if (typeof budgetReq.value === 'object' && budgetReq.value !== null && (budgetReq.value.scope === 'TOTAL_STAY' || budgetReq.value.scope === 'total_stay')) {
-      const nightly = budgetReq.value.calculated_per_night ? ` (approx. $${budgetReq.value.calculated_per_night}/night)` : '';
-      budgetDisplay = `$${budgetReq.value.amount.toLocaleString()} total stay${nightly} (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
-    } else if (typeof budgetReq.value === 'number' && budgetReq.value > 600) {
-      budgetDisplay = `$${budgetReq.value.toLocaleString()} total stay (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
-    } else {
-      const amt = meta?.amount ?? (typeof budgetReq.value === 'number' ? budgetReq.value : budgetReq.value?.amount);
-      if (amt) {
-        budgetDisplay = `$${amt}/night (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
+    const value = budgetReq.value;
+    const amount = typeof value === 'object' && value !== null && typeof value.amount === 'number'
+      ? value.amount
+      : (typeof value === 'number' ? value : meta?.amount);
+    const rawScope = typeof value === 'object' && value !== null ? value.scope : meta?.scope;
+    const scope = String(rawScope || 'UNSPECIFIED').toUpperCase();
+    const nightly = activeCanonicalState.nightly_budget;
+    if (typeof amount === 'number') {
+      if (scope === 'TOTAL_STAY') {
+        const average = nightly?.is_derived && typeof nightly.amount === 'number'
+          ? ' (average ~$' + nightly.amount.toLocaleString() + '/night)'
+          : '';
+        budgetDisplay = '$' + amount.toLocaleString() + ' total stay' + average +
+          ' (' + (isBudgetMandatory ? 'Mandatory' : 'Preferred') + ')';
+      } else if (scope === 'PER_NIGHT') {
+        budgetDisplay = '$' + amount.toLocaleString() + '/night (' +
+          (isBudgetMandatory ? 'Mandatory' : 'Preferred') + ')';
+      } else {
+        budgetDisplay = '$' + amount.toLocaleString() + ' (scope not specified; ' +
+          (isBudgetMandatory ? 'Mandatory' : 'Preferred') + ')';
       }
     }
   }
@@ -435,9 +444,16 @@ function generateRequirementSummaryText(
 
   const datesVal = datesReq?.value
     ? (typeof datesReq.value === 'string'
-        ? datesReq.value
-        : (datesReq.value.formatted || `${datesReq.value.checkIn} to ${datesReq.value.checkOut}`))
+        ? (/unspecified/i.test(datesReq.value) ? null : datesReq.value)
+        : (datesReq.value.formatted || (datesReq.value.checkIn && datesReq.value.checkOut
+          ? String(datesReq.value.checkIn) + ' to ' + String(datesReq.value.checkOut)
+          : null)))
     : null;
+  const stayDurationVal = typeof stayDurationReq?.value?.nights === 'number'
+    ? stayDurationReq.value.nights + (stayDurationReq.value.nights === 1 ? ' night' : ' nights')
+    : typeof stayDurationReq?.value?.days === 'number'
+      ? stayDurationReq.value.days + (stayDurationReq.value.days === 1 ? ' day' : ' days')
+      : null;
 
   let text = introMessage || `Here is a summary of your recorded trip requirements so far:\n\n`;
   text += `• Destination: ${dest}\n`;
@@ -445,6 +461,7 @@ function generateRequirementSummaryText(
     (children > 0 ? `, ${children} ${children === 1 ? 'child' : 'children'}` : '') +
     (kidsAges.length > 0 ? ` (ages: ${kidsAges.join(', ')})` : '') + `\n`;
   if (datesVal) text += `• Travel Dates: ${datesVal}\n`;
+  if (stayDurationVal) text += '• Stay Duration: ' + stayDurationVal + '\n';
   text += `• Accommodation Budget: ${budgetDisplay}\n`;
   if (connecting) text += `• Room Accommodation: ${isConnectingGuaranteed ? 'Two separate connecting rooms (Guaranteed connecting doors)' : 'Two separate connecting rooms'}\n`;
   if (kitchen) text += `• Kitchen: Full kitchen / cooking facilities required (${kitchenReq?.priority === 'MUST_HAVE' ? 'Mandatory' : 'Preferred'})\n`;
