@@ -10,7 +10,7 @@ WP0 source audit is complete. WP1 operation contracts and WP2 change-classificat
 - Planning branch: `planning/phase3-validation-decision-blueprint`
 - Planning branch base: Phase 2 branch commit `fd7f7bfbbbbe4c320767e97c7e844cfcce2ef944`
 - Phase 2 PR #4 remains open; Phase 2 follow-up PR #5 contains later budget/duration fixes.
-- Phase 3 branch is currently two commits behind `main`; draft sync PR #6 reports merge conflicts and must not be merged without conflict review.
+- Phase 3 branch is currently two commits behind `main`; sync PR #6 was closed unmerged after GitHub reported conflicts across overlapping Phase 2 / Phase 3 files. Those changes require deliberate file-level reconciliation.
 - No Phase 3 runtime changes have been merged into `main`.
 - No production deployment as part of this planning branch.
 
