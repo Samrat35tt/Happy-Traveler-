@@ -1243,8 +1243,8 @@ export function classifyContextChange(
     six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
   };
   const durationMatch =
-    lower.match(/\\b(?:stay(?:ing)?|spend(?:ing)?|trip(?:ping)?|visit(?:ing)?)\\s+(?:for\\s+)?(\\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\\s*(nights?|days?|weeks?)\\b/i) ||
-    lower.match(/\\b(\\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]?(nights?|days?|weeks?)(?:\\s+(?:stay|trip))?\\b/i);
+    lower.match(/\b(?:stay(?:ing)?|spend(?:ing)?|trip(?:ping)?|visit(?:ing)?)\s+(?:for\s+)?(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(nights?|days?|weeks?)\b/i) ||
+    lower.match(/\b(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]?(nights?|days?|weeks?)(?:\s+(?:stay|trip))?\b/i);
   if (durationMatch) {
     const count = numberWords[durationMatch[1].toLowerCase()] ?? parseInt(durationMatch[1], 10);
     const unit = durationMatch[2].toLowerCase();
@@ -1280,9 +1280,9 @@ export function classifyContextChange(
   // Scope is determined only by explicit wording, never by the amount.
   let budgetAmount: number | null = null;
   const budgetCorrectionMatch =
-    lower.match(/(?:from\\s+\\$?([0-9,]+)\\s+to\\s+\\$?([0-9,]+))|(?:to\\s+\\$?([0-9,]+)\\s+from\\s+\\$?([0-9,]+))/i);
-  const updateBudgetMatch = lower.match(/(?:update|change|increase|decrease|raise|make)\\s+(?:the\\s+)?budget\\s+to\\s+\\$?([0-9,]+)/i);
-  const budgetAmountMatch = lower.match(/\\$\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)|\\b(?:budget|cap|limit)\\s*(?:is|of|at|to|:|=)?\\s*\\$?([0-9][0-9,]*(?:\\.\\d{1,2})?)/i);
+    lower.match(/(?:from\s+\$?([0-9,]+)\s+to\s+\$?([0-9,]+))|(?:to\s+\$?([0-9,]+)\s+from\s+\$?([0-9,]+))/i);
+  const updateBudgetMatch = lower.match(/(?:update|change|increase|decrease|raise|make)\s+(?:the\s+)?budget\s+to\s+\$?([0-9,]+)/i);
+  const budgetAmountMatch = lower.match(/\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\b(?:budget|cap|limit)\s*(?:is|of|at|to|:|=)?\s*\$?([0-9][0-9,]*(?:\.\d{1,2})?)/i);
   const rawBudgetAmount = budgetCorrectionMatch
     ? (budgetCorrectionMatch[2] || budgetCorrectionMatch[3])
     : updateBudgetMatch?.[1] || budgetAmountMatch?.[1] || budgetAmountMatch?.[2];
@@ -1290,8 +1290,8 @@ export function classifyContextChange(
 
   const isBudgetRetracted = signals.some((signal) => signal.field === 'budget' && signal.isRemoval);
   if (budgetAmount !== null && Number.isFinite(budgetAmount) && budgetAmount > 0 && !isBudgetRetracted) {
-    const explicitlyPerNight = /\\b(?:per\\s+night|\\/night|nightly|a\\s+night)\\b/i.test(lower);
-    const explicitlyTotalStay = /\\b(?:total(?:\\s+accommodation)?\\s+budget|entire\\s+stay|whole\\s+stay|for\\s+the\\s+entire\\s+stay|total\\s+stay|all\\s+nights)\\b/i.test(lower);
+    const explicitlyPerNight = /\b(?:per\s+night|\/night|nightly|a\s+night)\b/i.test(lower);
+    const explicitlyTotalStay = /\b(?:total(?:\s+accommodation)?\s+budget|entire\s+stay|whole\s+stay|for\s+the\s+entire\s+stay|total\s+stay|all\s+nights)\b/i.test(lower);
     const scope = explicitlyPerNight ? 'PER_NIGHT' : explicitlyTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
     const value = { amount: budgetAmount, currency: 'USD', scope };
     const existingBudget = getActiveRequirementForField(state, 'budget');
