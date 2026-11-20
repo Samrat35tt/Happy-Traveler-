@@ -283,6 +283,11 @@ Extraction Rules:
     return {
       destination: parsed.destination || familyContext?.destination || null,
       maxBudgetPerNight: typeof parsed.maxBudgetPerNight === 'number' ? parsed.maxBudgetPerNight : null,
+      budgetAmount: typeof parsed.budgetAmount === 'number' ? parsed.budgetAmount : null,
+      budgetScope: parsed.budgetScope || 'UNSPECIFIED',
+      totalStayBudget: typeof parsed.totalStayBudget === 'number' ? parsed.totalStayBudget : null,
+      stayDurationNights: typeof parsed.stayDurationNights === 'number' ? parsed.stayDurationNights : null,
+      stayDurationDays: typeof parsed.stayDurationDays === 'number' ? parsed.stayDurationDays : null,
       minRating: typeof parsed.minRating === 'number' ? parsed.minRating : null,
       kidsAges: finalKidsAges,
       adultsCount: rawAdults,
