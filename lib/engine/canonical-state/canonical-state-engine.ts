@@ -284,7 +284,8 @@ export function processCanonicalConversationTurn(
         signal.field,
         signal.value,
         signal.reason,
-        input.sourceMessageId
+        input.sourceMessageId,
+        signal.budget_metadata
       );
       state = conflictRes.updatedState;
     } else {
