@@ -15,6 +15,7 @@
 
 import { spawn, ChildProcess } from 'child_process';
 import * as http from 'http';
+import * as net from 'net';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -65,6 +66,23 @@ async function sleep(ms: number) {
   return new Promise(r => setTimeout(r, ms));
 }
 
+async function findAvailablePort(): Promise<number> {
+  const server = net.createServer();
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        server.close();
+        reject(new Error('Could not allocate a free CDP port'));
+        return;
+      }
+      const port = address.port;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
 async function isPortOpen(port: number): Promise<boolean> {
   return new Promise(resolve => {
     const req = http.get(`http://127.0.0.1:${port}/`, () => resolve(true));
@@ -97,7 +115,7 @@ async function runBrowserTest() {
   console.log('========================================================================\n');
 
   const APP_PORT = 3099;
-  const CDP_PORT = 9222;
+  const CDP_PORT = await findAvailablePort();
   const TEST_USER = {
     id: '550e8400-e29b-41d4-a716-446655440000',
     email: 'alex.traveler@example.com',
@@ -125,7 +143,7 @@ async function runBrowserTest() {
 
     // Wait up to 15s for server to start
     let ready = false;
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 60; i++) {
       await sleep(500);
       if (await isPortOpen(APP_PORT)) {
         ready = true;
