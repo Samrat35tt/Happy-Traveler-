@@ -81,6 +81,7 @@ export function RequirementReviewPanel({
   const canonLaundry = getReq('laundry');
   const canonPool = getReq('pool');
   const canonDates = getReq('dates');
+  const canonStayDuration = getReq('stay_duration_nights');
   const canonKidsClub = getReq('kids_club');
   const canonInfantCare = getReq('infant_care');
   const canonShuttle = getReq('shuttle');
@@ -144,8 +145,13 @@ export function RequirementReviewPanel({
     (canonicalState?.budget?.scope === 'TOTAL_STAY' || canonicalState?.budget?.scope === 'total_stay') ? 'TOTAL_STAY' :
     (typeof effMaxBudget === 'number' && effMaxBudget > 600 ? 'TOTAL_STAY' : 'PER_NIGHT');
 
-  const effCalculatedNightly = canonBudgetMeta?.calculated_per_night ?? (typeof canonBudget?.value === 'object' ? canonBudget?.value?.calculated_per_night : undefined);
-  const effDurationNights = (travelIntent?.dates as any)?.durationNights ?? (canonicalState?.dates as any)?.duration_nights;
+  const effDurationNights = (typeof canonStayDuration?.value === 'number' ? canonStayDuration.value : null)
+    ?? (canonicalState?.raw_context?.stay_duration_nights?.value as number | undefined)
+    ?? (travelIntent?.dates as any)?.durationNights
+    ?? (canonicalState?.dates as any)?.duration_nights;
+  const effCalculatedNightly = effBudgetScope === 'TOTAL_STAY' && effMaxBudget && effDurationNights && effDurationNights > 0
+    ? Math.round((effMaxBudget / effDurationNights) * 100) / 100
+    : undefined;
 
   const effIsBudgetMandatory = canonBudget
     ? canonBudget.priority === 'MUST_HAVE'
@@ -608,6 +614,10 @@ export function RequirementReviewPanel({
               ) : (
                 <span className="text-gray-400 italic">Dates flexible or not set</span>
               )}
+            </p>
+            <p className="mt-1 text-xs text-gray-700">
+              <span className="text-gray-500">Stay duration: </span>
+              <span className="font-semibold">{effDurationNights ? `${effDurationNights} ${effDurationNights === 1 ? "night" : "nights"}` : "Not specified"}</span>
             </p>
 
             {editingField === "dates" && (
