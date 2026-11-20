@@ -215,6 +215,10 @@ Extraction Rules:
       parsed.stayDurationNights = unit.startsWith('week') ? count * 7 : unit.startsWith('night') ? count : null;
       parsed.stayDurationDays = unit.startsWith('day') ? count : null;
     }
+    parsed.averageNightlyBudget = parsed.budgetScope === 'TOTAL_STAY' &&
+      typeof parsed.totalStayBudget === 'number' && typeof parsed.stayDurationNights === 'number' && parsed.stayDurationNights > 0
+        ? Math.round((parsed.totalStayBudget / parsed.stayDurationNights) * 100) / 100
+        : null;
     const finalKidsAges = Array.isArray(parsed.kidsAges) && parsed.kidsAges.length > 0 ? parsed.kidsAges : contextAges;
 
     const rawTotalGuests = typeof parsed.totalGuests === 'number' ? parsed.totalGuests : null;
@@ -299,6 +303,7 @@ Extraction Rules:
       totalStayBudget: typeof parsed.totalStayBudget === 'number' ? parsed.totalStayBudget : null,
       stayDurationNights: typeof parsed.stayDurationNights === 'number' ? parsed.stayDurationNights : null,
       stayDurationDays: typeof parsed.stayDurationDays === 'number' ? parsed.stayDurationDays : null,
+      averageNightlyBudget: typeof parsed.averageNightlyBudget === 'number' ? parsed.averageNightlyBudget : null,
       minRating: typeof parsed.minRating === 'number' ? parsed.minRating : null,
       kidsAges: finalKidsAges,
       adultsCount: rawAdults,
@@ -648,6 +653,11 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     }
   }
 
+  const averageNightlyBudget = budgetScope === 'TOTAL_STAY' && totalStayBudget !== null &&
+    stayDurationNights !== null && stayDurationNights > 0
+      ? Math.round((totalStayBudget / stayDurationNights) * 100) / 100
+      : null;
+
   // 6. Preferred Category
   let preferredCategory: ParsedTripIntent['preferredCategory'] = null;
   if (lower.includes('resort') || lower.includes('রিসোর্ট')) preferredCategory = 'Resort';
@@ -819,6 +829,7 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     totalStayBudget,
     stayDurationNights,
     stayDurationDays,
+    averageNightlyBudget,
     minRating: lower.includes('luxury') || lower.includes('5 star') || lower.includes('সেরা') ? 4.6 : null,
     kidsAges: detectedAges,
     adultsCount,
