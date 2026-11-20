@@ -1,6 +1,6 @@
 # Phase 3 — Acceptance Test Matrix
 
-**Status:** Proposed tests; none of these results are claimed as executed by this document.
+**Status:** Acceptance matrix for Phase 3. WP1/WP2/WP3 targeted suites and Phase 2 regressions have been executed successfully on the feature branch. The 14-test WP3 suite covers question identity, duplicate suppression, stale IDs, field-matched answers, uncertainty/skip/flexible handling, optional-field behavior, pending confirmation, conflict prompts, API-adapter persistence, and the main canonical clarification path. This does not imply every row in the broader matrix has been independently exercised.
 
 ## 1. Missing-information tests
 
