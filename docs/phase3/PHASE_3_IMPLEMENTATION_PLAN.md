@@ -2,7 +2,7 @@
 
 **Status:** WP0–WP2 implemented on the Phase 3 feature branch; verification pending.
 
-WP0 source audit is complete. WP1 operation contracts and WP2 change-classification/lifecycle safeguards are implemented, with targeted tests committed. No Phase 3 test suite is marked as passing until an actual run result is available.
+WP0 source audit is complete. WP1 operation contracts and WP2 change-classification/lifecycle safeguards are implemented. First CI execution confirmed all 11 WP2 tests, all 10 WP1 tests, ESLint, strict TypeScript and Next.js build passed. The Phase 2 regression suite then exposed a duration-correction edge case (`7 nights, not 5` remained at 5); the classifier was corrected and a regression test added. The post-fix CI rerun is in progress; WP2 is not yet cleared for WP3.
 
 ## 1. Branch and baseline
 
@@ -147,7 +147,7 @@ No test should be described as passing unless its command has actually been run 
 |---|---|---|
 | WP0 — Baseline audit | Complete (source inspection) | Call graph, operation inventory, occupancy/date contract findings, integration defects and file-level reuse/modify/retire map documented below; no tests run |
 | WP1 — Operation registry/contracts | Implemented; tests added, not executed | Registry, fail-closed readiness, operation-scoped conflicts and contract test file committed; execution evidence pending |
-| WP2 — Missing/ambiguity/conflict | Implemented; tests added, not executed | Explicit correction vs contradiction handling, retained conflict values, confidence-based pending confirmation, tentative kitchen ambiguity and targeted tests committed; additional lifecycle fixes ensure low-confidence new/corrected/re-added values remain pending with no confirmation timestamp; execution evidence pending |
+| WP2 — Missing/ambiguity/conflict | Implemented; partial CI pass; regression rerun in progress | 11/11 WP2 tests passed; 10/10 WP1 tests passed; ESLint, `tsc --noEmit` and Next.js build passed. Phase 2 regression exposed a stay-duration correction bug (`7 nights, not 5`); detector fix and dedicated test committed; post-fix CI rerun pending |
 | WP3 — Clarification | Not started | CL suite passes |
 | WP4 — Readiness | Not started | Every supported operation has explicit policy |
 | WP5 — Permission gate | Not started | RP negative authorization tests pass |
