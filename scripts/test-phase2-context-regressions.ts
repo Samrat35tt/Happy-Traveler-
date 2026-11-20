@@ -327,6 +327,7 @@ test('canonical duration correction replaces five nights with seven', () => {
   const first = processCanonicalConversationTurn(createEmptyCanonicalState('duration-correction'), { userMessage: 'We will stay for 5 nights.' });
   const second = processCanonicalConversationTurn(first.updatedState, { userMessage: 'We will stay for 7 nights, not 5.' });
   assert.equal(getActiveRequirementForField(second.updatedState, 'stay_duration')?.value.nights, 7);
+  assert.equal(second.updatedState.nightly_budget, null);
 });
 
 test('canonical mapping calculates average nightly budget only with total scope and known nights', () => {
@@ -340,6 +341,8 @@ test('canonical mapping calculates average nightly budget only with total scope 
   assert.equal(parsed.totalStayBudget, 2000);
   assert.equal(parsed.stayDurationNights, 5);
   assert.equal(parsed.averageNightlyBudget, 400);
+  assert.equal(state.nightly_budget?.amount, 400);
+  assert.equal(state.nightly_budget?.is_derived, true);
   assert.equal(parsed.maxBudgetPerNight, null);
 });
 
