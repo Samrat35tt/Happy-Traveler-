@@ -806,7 +806,7 @@ export function classifyContextChange(
   if (kitchenMentioned && !isKitchenRetracted) {
     const existingKitchen = getActiveRequirementForField(state, 'kitchen');
     const removedKitchen = getRemovedRequirementForField(state, 'kitchen');
-    const isKitchenTentative = /\b(?:might\s*(?:be|need|want)|thinking\s+about|maybe|could\s+use|not\s+sure|undecided|still\s+deciding)\b/i.test(lower);
+    const isKitchenTentative = /\b(?:might\s*(?:be|need|want)|thinking\s+about|maybe|could\s+(?:use|be\s+useful)|would\s+be\s+useful|not\s+sure|undecided|still\s+deciding)\b/i.test(lower);
     const kitchenPriority = isKitchenTentative ? 'UNDECIDED' : 'MUST_HAVE';
 
     if (existingKitchen) {
