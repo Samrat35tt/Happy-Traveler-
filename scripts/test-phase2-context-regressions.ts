@@ -9,7 +9,7 @@ import { evaluateSearchAuthorization } from '../lib/engine/search-authorizer';
 import { classifyContextChange } from '../lib/engine/canonical-state/change-classifier';
 import { createEmptyCanonicalState, getActiveRequirementForField } from '../lib/engine/canonical-state/lifecycle-engine';
 import { processCanonicalConversationTurn, mapCanonicalStateToParsedIntent } from '../lib/engine/canonical-state/canonical-state-engine';
-import { ensureCanonicalContext } from '../lib/conversation-intelligence';
+import { ensureCanonicalContext, adaptContextToCanonicalState } from '../lib/conversation-intelligence';
 
 const history = [{ sender: 'user' as const, text: 'We are planning a family trip to Miami.' }];
 
@@ -429,6 +429,21 @@ test('canonical context reconstruction preserves separate budget, duration and n
   assert.equal(context.context.nightly_budget?.value.amount, 400);
   assert.equal(context.context.nightly_budget?.value.is_derived, true);
   assert.equal(Object.prototype.hasOwnProperty.call(context.context.budget?.value ?? {}, 'calculated_per_night'), false);
+});
+
+test('context adapter round-trip preserves explicit scope and separate duration fields', () => {
+  let state = createEmptyCanonicalState('adapter-roundtrip');
+  state = processCanonicalConversationTurn(state, { userMessage: 'Our total accommodation budget is $2,000 for the entire stay.' }).updatedState;
+  state = processCanonicalConversationTurn(state, { userMessage: 'We will stay for 5 nights.' }).updatedState;
+  const context = ensureCanonicalContext(state, 'adapter-roundtrip');
+  const adapted = adaptContextToCanonicalState(context);
+  const budget = getActiveRequirementForField(adapted, 'budget');
+  const duration = getActiveRequirementForField(adapted, 'stay_duration');
+  assert.equal(budget?.value.amount, 2000);
+  assert.equal(budget?.value.scope, 'TOTAL_STAY');
+  assert.equal(duration?.value.nights, 5);
+  assert.equal(adapted.nightly_budget?.amount, 400);
+  assert.equal(budget?.budget_metadata?.calculated_per_night, undefined);
 });
 
 test('canonical context reconstruction does not infer nightly scope from amount', () => {
