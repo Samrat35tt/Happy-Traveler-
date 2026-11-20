@@ -580,7 +580,7 @@ export function adaptContextToCanonicalState(
     const b = ctx.context.budget.value;
     const budgetScope = b.scope === 'total_stay' ? 'TOTAL_STAY'
       : b.scope === 'per_night' ? 'PER_NIGHT' : 'UNSPECIFIED';
-    const bId = \`req_budget_\${ctx.conversation_id}\`;
+    const bId = `req_budget_${ctx.conversation_id}`;
     activeReqs[bId] = {
       requirement_id: bId,
       field: 'budget',
@@ -607,7 +607,7 @@ export function adaptContextToCanonicalState(
 
   if (ctx.context.stay_duration) {
     const duration = ctx.context.stay_duration.value;
-    const durationId = \`req_stay_duration_\${ctx.conversation_id}\`;
+    const durationId = `req_stay_duration_${ctx.conversation_id}`;
     activeReqs[durationId] = {
       requirement_id: durationId,
       field: 'stay_duration',
@@ -634,14 +634,14 @@ export function adaptContextToCanonicalState(
 
   if (ctx.context.travel_dates) {
     const d = ctx.context.travel_dates.value;
-    const dtId = \`req_dates_\${ctx.conversation_id}\`;
+    const dtId = `req_dates_${ctx.conversation_id}`;
     activeReqs[dtId] = {
       requirement_id: dtId,
       field: 'dates',
       value: {
         checkIn: d.check_in,
         checkOut: d.check_out,
-        formatted: d.check_in && d.check_out ? \`\${d.check_in} to \${d.check_out}\` : undefined,
+        formatted: d.check_in && d.check_out ? `${d.check_in} to ${d.check_out}` : undefined,
       },
       priority: 'MUST_HAVE',
       status: 'ACTIVE',
