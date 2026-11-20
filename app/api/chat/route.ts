@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { runHappyTravelerEngine, recordHotelQueryHit } from '@/lib/engine/decision-engine';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { checkRateLimit } from '@/lib/rate-limiter';
+import { consumeChatRateLimit } from '@/lib/intelligence/chat-rate-limit';
 import { isIpBlacklisted, blacklistIp } from '@/lib/security/ip-jail';
 import { inspectSecurityThreat } from '@/lib/engine/security-guard';
 import { getAuthenticatedUser, isUserSuspended } from '@/lib/auth/server-auth';
@@ -48,19 +48,26 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 3. Strict Rate Limiting (Exactly 30 queries per 10 seconds)
-    const rateStatus = checkRateLimit(rateLimitIdentifier, {
-      windowMs: 10000, // 10 seconds
-      maxRequests: 30, // 30 queries
-    });
+    // 3. Atomic distributed sliding-window rate limit (30 requests / rolling 10 seconds).
+    // Hash the identifier before storing it; raw IPs or authorization material never enter the table.
+    const rateLimitKey = crypto.createHash('sha256').update(rateLimitIdentifier).digest('hex');
+    let rateStatus;
+    try {
+      rateStatus = await consumeChatRateLimit(rateLimitKey);
+    } catch (rateLimitError) {
+      console.error('[Chat Rate Limit Store Error]:', rateLimitError);
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'The service is temporarily unavailable while security checks are being verified. Please try again shortly.',
+          code: 'RATE_LIMIT_STORE_UNAVAILABLE',
+        },
+        { status: 503, headers: { 'Retry-After': '5' } }
+      );
+    }
 
     if (!rateStatus.allowed) {
-      const waitSeconds = Math.ceil(rateStatus.resetInMs / 1000);
-
-      // If user aggressively exceeds limit, put IP in 30-minute jail
-      if (rateStatus.count >= 35) {
-        blacklistIp(clientIp, 'Exceeded 35 queries in 10 seconds (DoS flood attempt)', 30);
-      }
+      const waitSeconds = Math.max(1, Math.ceil(rateStatus.resetInMs / 1000));
 
       return NextResponse.json(
         {
