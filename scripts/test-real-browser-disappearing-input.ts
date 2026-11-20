@@ -259,7 +259,7 @@ async function runBrowserTest() {
     const userQuery = 'We need a family resort in Orlando for 4 with guaranteed connecting rooms and $250 budget';
     
     await evaluate(`
-      const input = document.querySelector('input:not([type]), input[type="text"], textarea');
+      const input = document.querySelector('input[placeholder="Ask anything about family hotels, trips, or travel plans..."]');
       if (!input) throw new Error("Chat input not found in DOM");
       const valuePrototype = input instanceof HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
       const nativeInputValueSetter = Object.getOwnPropertyDescriptor(valuePrototype, "value")?.set;
@@ -268,7 +268,7 @@ async function runBrowserTest() {
       input.dispatchEvent(new Event('input', { bubbles: true }));
     `);
 
-    const currentInputValue = await evaluate(`document.querySelector('input:not([type]), input[type="text"], textarea').value`);
+    const currentInputValue = await evaluate(`document.querySelector('input[placeholder="Ask anything about family hotels, trips, or travel plans..."]').value`);
     if (currentInputValue !== userQuery) {
       throw new Error(`Failed to set input value. Expected "${userQuery}", got "${currentInputValue}"`);
     }
@@ -286,7 +286,7 @@ async function runBrowserTest() {
     await sleep(250);
 
     const inFlightState = await evaluate(`(() => {
-      const input = document.querySelector('input:not([type]), input[type="text"], textarea');
+      const input = document.querySelector('input[placeholder="Ask anything about family hotels, trips, or travel plans..."]');
       const messages = Array.from(document.querySelectorAll('.space-y-4')).map(el => el.innerText);
       const hasBouncingDots = Boolean(document.querySelector('.animate-bounce'));
       return {
@@ -468,7 +468,7 @@ async function runBrowserTest() {
     // Enter hotel search query using native HTMLInputElement setter
     const cardSearchQuery = 'Find family resort in Orlando for 4';
     await evaluate(`(() => {
-      const input = document.querySelector('input:not([type]), input[type="text"], textarea');
+      const input = document.querySelector('input[placeholder="Ask anything about family hotels, trips, or travel plans..."]');
       if (!input) throw new Error("Chat input not found in DOM for card test");
       const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
       nativeSetter.call(input, ${JSON.stringify(cardSearchQuery)});
