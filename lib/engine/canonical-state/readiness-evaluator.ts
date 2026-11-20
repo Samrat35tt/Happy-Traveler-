@@ -35,7 +35,7 @@ function formatRequirementValue(field: RequirementField, value: unknown): string
     }
     if (typeof record.nights === 'number') return `${record.nights} nights`;
     if (record.checkIn || record.checkOut) return `${String(record.checkIn || 'unknown check-in')} to ${String(record.checkOut || 'unknown check-out')}`;
-    return JSON.stringify(value);
+    return JSON.stringify(value) || String(value);
   }
   if (field === 'adults_count') return `${String(value)} adults`;
   if (field === 'children_count') return `${String(value)} children`;
