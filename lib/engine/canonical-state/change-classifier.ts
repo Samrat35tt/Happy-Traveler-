@@ -1536,11 +1536,22 @@ export function classifyContextChange(
       }
     }
 
+    const durationNewCount = signal.value?.nights ?? signal.value?.days;
+    const durationOldCount = existing.value?.nights ?? existing.value?.days;
+    const isExplicitDurationCorrection =
+      signal.field === 'stay_duration' &&
+      Number.isFinite(durationNewCount) &&
+      Number.isFinite(durationOldCount) &&
+      (
+        new RegExp('\\b' + durationNewCount + '\\s*(?:nights?|days?)\\b.{0,24}\\b(?:not|instead\\s+of|rather\\s+than)\\s*' + durationOldCount + '\\b', 'i').test(lower) ||
+        new RegExp('\\b(?:not|instead\\s+of|rather\\s+than)\\s*' + durationOldCount + '\\b.{0,24}\\b(?:but|to)\\s*' + durationNewCount + '\\s*(?:nights?|days?)\\b', 'i').test(lower)
+      );
     const fieldSpecificCorrection =
       (['adults_count', 'children_count'].includes(String(signal.field)) &&
         /\bfrom\s+\d+\s+(?:adults?|children?|kids?)\s+to\s+\d+\s+(?:adults?|children?|kids?)\b/i.test(lower)) ||
       (signal.field === 'budget' &&
-        /\bfrom\s+\$?\d[\d,]*(?:\.\d{1,2})?\s+to\s+\$?\d[\d,]*(?:\.\d{1,2})?\b/i.test(lower));
+        /\bfrom\s+\$?\d[\d,]*(?:\.\d{1,2})?\s+to\s+\$?\d[\d,]*(?:\.\d{1,2})?\b/i.test(lower)) ||
+      isExplicitDurationCorrection;
     if (explicitCorrectionIntent || fieldSpecificCorrection) return signal;
     return {
       ...signal,
