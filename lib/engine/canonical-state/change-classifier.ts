@@ -1236,6 +1236,33 @@ export function classifyContextChange(
     });
   }
 
+  // ─── 4. INDEPENDENT TRAVEL-DATE EXTRACTION ──────────────────────────────────
+  const arrivalMatch = lower.match(/\b(?:arrive|arrival|check-?in)\s+(?:on\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})\b/i);
+  const departureMatch = lower.match(/\b(?:leave|leaving|depart|departure|check-?out)\s+(?:on\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})\b/i);
+  if (arrivalMatch && departureMatch) {
+    const dateValue = {
+      checkIn: arrivalMatch[1] + ' ' + arrivalMatch[2],
+      checkOut: departureMatch[1] + ' ' + departureMatch[2],
+      formatted: arrivalMatch[1] + ' ' + arrivalMatch[2] + ' to ' + departureMatch[1] + ' ' + departureMatch[2],
+    };
+    const existingDates = getActiveRequirementForField(state, 'dates');
+    const sameDates = existingDates?.value?.checkIn === dateValue.checkIn &&
+      existingDates?.value?.checkOut === dateValue.checkOut;
+    signals.push({
+      changeType: sameDates ? 'EXISTING_INFORMATION' : (existingDates ? 'CORRECTION' : 'ADDITION'),
+      field: 'dates',
+      value: dateValue,
+      priority: 'MUST_HAVE',
+      provenance: 'EXPLICIT',
+      confidence: 1.0,
+      reason: existingDates && !sameDates ? 'Travel dates explicitly corrected by the customer' : 'Customer explicitly provided arrival and departure dates',
+      isCorrection: Boolean(existingDates && !sameDates),
+      isRemoval: false,
+      isConfirmation: Boolean(sameDates),
+      isReaddition: false,
+    });
+  }
+
   // ─── 4A. INDEPENDENT STAY-DURATION EXTRACTION ───────────────────────────────
   // Duration is its own canonical requirement. It must never manufacture travel dates.
   const numberWords: Record<string, number> = {
