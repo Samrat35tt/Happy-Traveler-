@@ -261,6 +261,7 @@ export function applyRequirementTransition(
       confirmed_at: now,
       updated_at: now,
       conflict_with_id: null,
+      conflicting_value: undefined,
       notes: `Conflict resolved: ${input.reason}`,
     };
 
