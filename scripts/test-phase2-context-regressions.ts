@@ -342,6 +342,32 @@ test('canonical nightly average recalculates when duration changes from five to 
   assert.equal(getActiveRequirementForField(state, 'stay_duration')?.value.nights, 7);
 });
 
+test('review-model values stay synchronized after budget and duration corrections', () => {
+  let state = createEmptyCanonicalState('review-sync');
+  state = processCanonicalConversationTurn(state, { userMessage: 'Our total accommodation budget is $2,000 for the entire stay.' }).updatedState;
+  let parsed = mapCanonicalStateToParsedIntent(state);
+  assert.equal(parsed.totalStayBudget, 2000);
+  assert.equal(parsed.stayDurationNights, null);
+  assert.equal(parsed.averageNightlyBudget, null);
+
+  state = processCanonicalConversationTurn(state, { userMessage: 'We will stay for 5 nights.' }).updatedState;
+  parsed = mapCanonicalStateToParsedIntent(state);
+  assert.equal(parsed.averageNightlyBudget, 400);
+
+  state = processCanonicalConversationTurn(state, { userMessage: 'We will stay for 7 nights, not 5.' }).updatedState;
+  parsed = mapCanonicalStateToParsedIntent(state);
+  assert.equal(parsed.totalStayBudget, 2000);
+  assert.equal(parsed.stayDurationNights, 7);
+  assert.equal(parsed.averageNightlyBudget, 285.71);
+
+  state = processCanonicalConversationTurn(state, { userMessage: 'Update the total accommodation budget to $2,500 for the entire stay.' }).updatedState;
+  parsed = mapCanonicalStateToParsedIntent(state);
+  assert.equal(parsed.totalStayBudget, 2500);
+  assert.equal(parsed.stayDurationNights, 7);
+  assert.equal(parsed.averageNightlyBudget, 357.14);
+  assert.equal(state.nightly_budget?.amount, 357.14);
+});
+
 test('canonical mapping calculates average nightly budget only with total scope and known nights', () => {
   let state = createEmptyCanonicalState('canonical-budget');
   state = processCanonicalConversationTurn(state, { userMessage: 'Our total accommodation budget is $2,000 for the entire stay.' }).updatedState;
