@@ -747,6 +747,32 @@ export async function runHappyTravelerEngine(
   // Reconcile with Phase 2 canonical state (authoritative requirements)
   const canonicalIntent = turnResult.parsedIntent;
 
+  // Canonical budget scope is authoritative. A total-stay amount only becomes a
+  // nightly search ceiling after the user has supplied a confirmed stay duration.
+  const canonicalBudgetRequirement = getActiveRequirementForField(activeCanonicalState, 'budget');
+  const canonicalBudgetMeta = (canonicalBudgetRequirement as any)?.budget_metadata;
+  const canonicalBudgetValue = canonicalBudgetRequirement?.value;
+  const canonicalBudgetAmount = canonicalBudgetMeta?.amount
+    ?? (typeof canonicalBudgetValue === 'number' ? canonicalBudgetValue : canonicalBudgetValue?.amount);
+  const canonicalBudgetScope = canonicalBudgetMeta?.scope ?? canonicalBudgetValue?.scope;
+  const canonicalDurationRequirement = getActiveRequirementForField(activeCanonicalState, 'stay_duration_nights');
+  const canonicalStayDuration = typeof canonicalDurationRequirement?.value === 'number' && canonicalDurationRequirement.value > 0
+    ? canonicalDurationRequirement.value
+    : undefined;
+
+  if (canonicalBudgetAmount && (canonicalBudgetScope === 'TOTAL_STAY' || canonicalBudgetScope === 'total_stay')) {
+    parsedIntent.totalStayBudget = canonicalBudgetAmount;
+    parsedIntent.budgetScope = 'TOTAL_STAY';
+    parsedIntent.hasMandatoryBudget = canonicalBudgetRequirement?.priority === 'MUST_HAVE';
+    parsedIntent.maxBudgetPerNight = canonicalStayDuration
+      ? Math.round((canonicalBudgetAmount / canonicalStayDuration) * 100) / 100
+      : null;
+  } else if (canonicalBudgetAmount && (canonicalBudgetScope === 'PER_NIGHT' || canonicalBudgetScope === 'per_night')) {
+    parsedIntent.budgetScope = 'PER_NIGHT';
+    parsedIntent.maxBudgetPerNight = canonicalBudgetAmount;
+    parsedIntent.hasMandatoryBudget = canonicalBudgetRequirement?.priority === 'MUST_HAVE';
+  }
+
   // 1. Authoritative Generic Suppression of Tombstoned/Removed Requirements
   applyGenericTombstoneSuppression(parsedIntent, activeCanonicalState);
 
@@ -987,6 +1013,28 @@ export async function runHappyTravelerEngine(
       followUpSuggestions,
       parsedIntent,
       classification: classification.category,
+      decision: 'ANSWER',
+      phase6Output: orchestration.output,
+      canonicalState: activeCanonicalState,
+    };
+  }
+
+  // A total-stay budget cannot be validated against nightly hotel rates until
+  // the stay length is known. Ask for duration instead of comparing unlike units.
+  if (
+    parsedIntent.budgetScope === 'TOTAL_STAY' &&
+    parsedIntent.hasMandatoryBudget &&
+    !canonicalStayDuration
+  ) {
+    const total = canonicalBudgetAmount as number;
+    const currency = canonicalBudgetMeta?.currency || 'USD';
+    return {
+      responseType: 'REQUIREMENT_SUMMARY',
+      reply: `Your accommodation budget is ${currency} ${total.toLocaleString()} for the entire stay. How many nights are you planning to stay? I need the duration before I can verify whether hotel nightly rates fit your total budget.`,
+      recommendedHotels: [],
+      followUpSuggestions: ['We will stay for 5 nights'],
+      parsedIntent,
+      classification: 'HOTEL_SEARCH',
       decision: 'ANSWER',
       phase6Output: orchestration.output,
       canonicalState: activeCanonicalState,
