@@ -19,6 +19,7 @@ import { classifyContextChange } from '../lib/engine/canonical-state/change-clas
 import { evaluateMandatoryRequirements, resolveHotelPriceClassification } from '../lib/engine/rag-engine';
 import { validateHotelCardData } from '../lib/engine/hotel-validator';
 import { HotelRecord, ParsedTripIntent } from '../lib/engine/types';
+import { synchronizedHotelRegistry } from '../lib/engine/hotel-registry';
 
 let totalTests = 0;
 let passedTests = 0;
@@ -789,6 +790,22 @@ async function runRemediationTests() {
   testAssert('9.6 Bengali Turn 1 destination + occupancy isSearchAuthorized is true', turn1BengaliResult.isSearchAuthorized === true);
 
   // 9.3 Turn 1 execution produces recommended hotel cards on explicit search
+  // Seed deterministic local inventory so this test never depends on a live Supabase network.
+  synchronizedHotelRegistry.set('ci-orlando-family-suite', {
+    record: {
+      id: 'ci-orlando-family-suite',
+      name: 'CI Orlando Family Suite',
+      destination: 'Orlando, FL',
+      location: 'Orlando, FL',
+      category: 'Hotel',
+      starting_price: 300,
+      room_setup: 'Two-bedroom family suite; sleeps 6',
+      last_verified_at: '2026-11-01',
+      status: 'Active',
+    } as HotelRecord,
+    cachedAt: Date.now(),
+  });
+
   const turn1EngineResult = await runHappyTravelerEngine('Find hotels in Orlando for 2 adults and 2 kids', {
     conversationHistory: [],
     sessionId: 'session-turn1-cards-test',
