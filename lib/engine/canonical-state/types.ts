@@ -106,6 +106,11 @@ export interface TravelRequirement {
   conflict_with_id?: string | null;
   /** Incoming value retained separately while a field is conflicted. */
   conflicting_value?: any;
+  conflicting_budget_metadata?: {
+    amount: number;
+    currency: string;
+    scope: 'TOTAL_STAY' | 'PER_NIGHT';
+  };
   notes?: string;
   budget_metadata?: {
     amount: number;
