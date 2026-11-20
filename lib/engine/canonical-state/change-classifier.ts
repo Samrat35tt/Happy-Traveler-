@@ -1319,7 +1319,7 @@ export function classifyContextChange(
 
   const isBudgetRetracted = signals.some((signal) => signal.field === 'budget' && signal.isRemoval);
   if (budgetAmount !== null && Number.isFinite(budgetAmount) && budgetAmount > 0 && !isBudgetRetracted) {
-    const explicitlyPerNight = /\b(?:per\s+night|\/night|nightly|a\s+night)\b/i.test(lower);
+    const explicitlyPerNight = /\b(?:per\s+night|\/night|nightly|a\s+night)\b|(?:প্রতি\s*রাত(?:ে|ের)?|রাতের\s+জন্য|রাত্রির\s+জন্য|রাতপ্রতি)/i.test(lower);
     const explicitlyTotalStay = /\b(?:total(?:\s+accommodation)?\s+budget|entire\s+stay|whole\s+stay|for\s+the\s+entire\s+stay|total\s+stay|all\s+nights)\b/i.test(lower);
     const scope: 'PER_NIGHT' | 'TOTAL_STAY' | 'UNSPECIFIED' =
       explicitlyPerNight ? 'PER_NIGHT' : explicitlyTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
