@@ -29,6 +29,7 @@ const HOTEL_MATCHING_FIELDS: readonly RequirementField[] = [
   'adults_count',
   'children_count',
   'kids_ages',
+  'party_composition',
   'budget',
   'room_type',
   'connecting_rooms',
