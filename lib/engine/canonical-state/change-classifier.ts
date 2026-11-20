@@ -1513,7 +1513,6 @@ export function classifyContextChange(
   // as a conflict so the lifecycle engine can ask the customer to resolve it.
   const explicitCorrectionIntent =
     /\b(?:actually|instead|rather\s+than|change|switch|update|correct(?:ion)?|i\s+meant|make\s+it|sorry)\b/i.test(lower) ||
-    /\bfrom\s+.+\s+to\s+.+/i.test(lower) ||
     /\bnot\s+.+\s+but\s+.+/i.test(lower);
 
   const normalizedSignals = signals.map((signal) => {
@@ -1537,7 +1536,12 @@ export function classifyContextChange(
       }
     }
 
-    if (explicitCorrectionIntent) return signal;
+    const fieldSpecificCorrection =
+      (['adults_count', 'children_count'].includes(String(signal.field)) &&
+        /\bfrom\s+\d+\s+(?:adults?|children?|kids?)\s+to\s+\d+\s+(?:adults?|children?|kids?)\b/i.test(lower)) ||
+      (signal.field === 'budget' &&
+        /\bfrom\s+\$?\d[\d,]*(?:\.\d{1,2})?\s+to\s+\$?\d[\d,]*(?:\.\d{1,2})?\b/i.test(lower));
+    if (explicitCorrectionIntent || fieldSpecificCorrection) return signal;
     return {
       ...signal,
       changeType: 'CONTRADICTION' as const,
