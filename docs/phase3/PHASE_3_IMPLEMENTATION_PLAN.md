@@ -144,8 +144,8 @@ No test should be described as passing unless its command has actually been run 
 | Work package | Status | Evidence / exit condition |
 |---|---|---|
 | WP0 — Baseline audit | Complete (source inspection) | Call graph, operation inventory, occupancy/date contract findings, integration defects and file-level reuse/modify/retire map documented below; no tests run |
-| WP1 — Operation registry/contracts | Not started | Approved operation inventory and contract tests |
-| WP2 — Missing/ambiguity/conflict | Not started | MI, AM, CO suites pass |
+| WP1 — Operation registry/contracts | Implemented; tests added, not executed | Registry, fail-closed readiness, operation-scoped conflicts and contract test file committed; execution evidence pending |
+| WP2 — Missing/ambiguity/conflict | Implemented; tests added, not executed | Explicit correction vs contradiction handling, retained conflict values, confidence-based pending confirmation, tentative kitchen ambiguity and targeted tests committed; execution evidence pending |
 | WP3 — Clarification | Not started | CL suite passes |
 | WP4 — Readiness | Not started | Every supported operation has explicit policy |
 | WP5 — Permission gate | Not started | RP negative authorization tests pass |
@@ -268,3 +268,21 @@ Not changed in WP1:
 - Production deployment.
 
 **Verification:** GitHub file writes succeeded and the updated files were fetched back. Tests have not been executed; this work package is not marked test-passing until CI or a local test run confirms it.
+
+
+## 9. WP2 implementation record
+
+**Status:** Code and targeted tests committed on the Phase 3 planning branch. Tests have not been executed in this environment.
+
+Implemented:
+- `change-classifier.ts`: differing values are no longer automatically treated as corrections. Explicit correction language (for example, “actually”, “instead”, “change”, “I meant”, or “from X to Y”) permits replacement; otherwise the incoming value is classified as a contradiction.
+- `lifecycle-engine.ts`: conflicts preserve the previously accepted value and store the incoming incompatible value separately as `conflicting_value`; conflict resolution requires explicit, high-confidence input.
+- `lifecycle-engine.ts`: new or corrected values below 0.8 confidence remain `PENDING_CONFIRMATION` instead of becoming active.
+- `change-classifier.ts`: tentative kitchen language such as “could be useful” is marked UNKNOWN / low-confidence and UNDECIDED, so it does not silently become a confirmed must-have.
+- `operation-registry.ts`: party-composition conflicts are relevant to hotel discovery readiness.
+- `scripts/test-phase3-change-classification.ts`: covers contradiction preservation, explicit correction, correction after conflict, tentative optional information and low-confidence lifecycle behavior.
+- `package.json`: runs the new targeted tests before the other Phase 3 / Phase 2 test scripts.
+
+Known limitation retained for later integration: the current budget domain model has one primary `budget` field. Distinct total-stay and per-night scopes are classified as compatible additions, but complete dual-scope mapping into downstream matching is deferred to the data-contract / integration work rather than silently overwriting one value.
+
+**Verification:** GitHub writes and fetch-back verification are the available evidence. No local test runner or CI result was available during this work; no test is claimed to pass. WP2 exit gate remains open until targeted tests, strict TypeScript and Phase 2 regression suites are executed.
