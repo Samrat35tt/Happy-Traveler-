@@ -291,6 +291,7 @@ export function processCanonicalConversationTurn(
       const transitionRes = applyRequirementTransition(state, {
         field: signal.field,
         value: signal.value,
+        budget_metadata: signal.budget_metadata,
         priority: signal.priority,
         provenance: signal.provenance,
         confidence: signal.confidence,
