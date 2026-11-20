@@ -339,7 +339,9 @@ test('canonical nightly average recalculates when duration changes from five to 
   assert.equal(state.nightly_budget?.amount, 400);
   state = processCanonicalConversationTurn(state, { userMessage: 'We will stay for 7 nights, not 5.' }).updatedState;
   assert.equal(state.nightly_budget?.amount, 285.71);
-  assert.equal(getActiveRequirementForField(state, 'budget')?.value.amount, 2000);
+  const budgetRequirement = getActiveRequirementForField(state, 'budget');
+  assert.equal(budgetRequirement?.value, 2000);
+  assert.equal(budgetRequirement?.budget_metadata?.scope, 'TOTAL_STAY');
   assert.equal(getActiveRequirementForField(state, 'stay_duration')?.value.nights, 7);
 });
 
