@@ -1,15 +1,17 @@
 # Phase 3 — Implementation Plan & Progress Control
 
-**Status:** Planning only  
-**Implementation has not started.**
+**Status:** WP0–WP2 implemented on the Phase 3 feature branch; verification pending.
+
+WP0 source audit is complete. WP1 operation contracts and WP2 change-classification/lifecycle safeguards are implemented, with targeted tests committed. No Phase 3 test suite is marked as passing until an actual run result is available.
 
 ## 1. Branch and baseline
 
 - Repository: `Samrat35tt/Happy-Traveler-`
 - Planning branch: `planning/phase3-validation-decision-blueprint`
 - Planning branch base: Phase 2 branch commit `fd7f7bfbbbbe4c320767e97c7e844cfcce2ef944`
-- Phase 2 PR: #4 (open; not merged at audit time)
-- No changes to `main`.
+- Phase 2 PR #4 remains open; Phase 2 follow-up PR #5 contains later budget/duration fixes.
+- Phase 3 branch is currently two commits behind `main`; draft sync PR #6 reports merge conflicts and must not be merged without conflict review.
+- No Phase 3 runtime changes have been merged into `main`.
 - No production deployment as part of this planning branch.
 
 ## 2. Work package sequence
@@ -137,7 +139,7 @@ For every work package:
 7. Update this progress file with commit SHA and test evidence.
 8. Do not begin the next work package until the current gate passes.
 
-No test should be described as passing unless its command has actually been run and its output inspected.
+No test should be described as passing unless its command has actually been run and its output inspected. The shared CI workflow now includes `planning/**` branches, so Phase 3 pushes receive the full lint, strict TypeScript, Next.js build, regression and browser automation gate. The connector currently does not expose push-triggered workflow run details; commit status alone has not confirmed those results.
 
 ## 5. Progress tracker
 
@@ -145,7 +147,7 @@ No test should be described as passing unless its command has actually been run 
 |---|---|---|
 | WP0 — Baseline audit | Complete (source inspection) | Call graph, operation inventory, occupancy/date contract findings, integration defects and file-level reuse/modify/retire map documented below; no tests run |
 | WP1 — Operation registry/contracts | Implemented; tests added, not executed | Registry, fail-closed readiness, operation-scoped conflicts and contract test file committed; execution evidence pending |
-| WP2 — Missing/ambiguity/conflict | Implemented; tests added, not executed | Explicit correction vs contradiction handling, retained conflict values, confidence-based pending confirmation, tentative kitchen ambiguity and targeted tests committed; execution evidence pending |
+| WP2 — Missing/ambiguity/conflict | Implemented; tests added, not executed | Explicit correction vs contradiction handling, retained conflict values, confidence-based pending confirmation, tentative kitchen ambiguity and targeted tests committed; additional lifecycle fixes ensure low-confidence new/corrected/re-added values remain pending with no confirmation timestamp; execution evidence pending |
 | WP3 — Clarification | Not started | CL suite passes |
 | WP4 — Readiness | Not started | Every supported operation has explicit policy |
 | WP5 — Permission gate | Not started | RP negative authorization tests pass |
