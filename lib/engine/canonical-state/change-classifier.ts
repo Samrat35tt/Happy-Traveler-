@@ -625,9 +625,10 @@ export function classifyContextChange(
   if (isoDateMatch) {
     detectedDates = `${isoDateMatch[1]} to ${isoDateMatch[2]}`;
   } else if (textDateMatch) {
-    const month1 = textDateMatch[1];
+    const month1 = textDateMatch[1].charAt(0).toUpperCase() + textDateMatch[1].slice(1).toLowerCase();
     const day1 = textDateMatch[2];
-    const month2 = textDateMatch[3] || month1;
+    const rawMonth2 = textDateMatch[3] || textDateMatch[1];
+    const month2 = rawMonth2.charAt(0).toUpperCase() + rawMonth2.slice(1).toLowerCase();
     const day2 = textDateMatch[4];
     const year = textDateMatch[5] ? `, ${textDateMatch[5]}` : '';
     detectedDates = `${month1} ${day1} to ${month2} ${day2}${year}`;
