@@ -1508,9 +1508,47 @@ export function classifyContextChange(
     }
   }
 
+  // A different value is not automatically a correction. Only explicit correction
+  // language may replace an already accepted value; otherwise preserve both sides
+  // as a conflict so the lifecycle engine can ask the customer to resolve it.
+  const explicitCorrectionIntent =
+    /\\b(?:actually|instead|rather\\s+than|change|switch|update|correct(?:ion)?|i\\s+meant|make\\s+it|sorry)\\b/i.test(lower) ||
+    /\\bfrom\\s+.+\\s+to\\s+.+/i.test(lower) ||
+    /\\bnot\\s+.+\\s+but\\s+.+/i.test(lower);
+
+  const normalizedSignals = signals.map((signal) => {
+    if (signal.changeType !== 'CORRECTION' || signal.isRemoval) return signal;
+    const existing = getActiveRequirementForField(state, signal.field);
+    if (!existing || JSON.stringify(existing.value) === JSON.stringify(signal.value)) return signal;
+
+    // A total-stay budget and a per-night cap are compatible constraints.
+    if (signal.field === 'budget') {
+      const oldScope = existing.value?.scope || existing.budget_metadata?.scope || 'UNSPECIFIED';
+      const newScope = signal.value?.scope || 'UNSPECIFIED';
+      if (oldScope !== 'UNSPECIFIED' && newScope !== 'UNSPECIFIED' && oldScope !== newScope) {
+        return {
+          ...signal,
+          changeType: 'ADDITION' as const,
+          isCorrection: false,
+          isConfirmation: false,
+          reason: 'A second budget scope was supplied; it is compatible with the existing budget constraint and must be retained separately during budget-contract integration.',
+        };
+      }
+    }
+
+    if (explicitCorrectionIntent) return signal;
+    return {
+      ...signal,
+      changeType: 'CONTRADICTION' as const,
+      isCorrection: false,
+      isConfirmation: false,
+      reason: `A different ${String(signal.field).replace(/_/g, ' ')} value was supplied without explicit correction language; previous value and incoming value require customer resolution.`,
+    };
+  });
+
   return {
-    signals,
-    isVagueOrUnspecified: signals.length === 0,
+    signals: normalizedSignals,
+    isVagueOrUnspecified: normalizedSignals.length === 0,
     rawIntentSummary: text,
     isGeographicallyAmbiguous,
     geographicAmbiguityReason,
