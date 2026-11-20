@@ -544,7 +544,8 @@ export function markRequirementConflict(
   field: RequirementField,
   conflictingValue: any,
   reason: string,
-  sourceMessageId?: string | null
+  sourceMessageId?: string | null,
+  conflictingBudgetMetadata?: TravelRequirement['budget_metadata']
 ): {
   updatedState: CanonicalConversationState;
   event: RequirementLifecycleEvent;
@@ -563,6 +564,8 @@ export function markRequirementConflict(
     // Preserve the previously accepted value; retain the new incompatible value separately.
     value: existing?.value ?? null,
     conflicting_value: conflictingValue,
+    conflicting_budget_metadata: conflictingBudgetMetadata,
+    budget_metadata: existing?.budget_metadata,
     priority: existing?.priority || 'MUST_HAVE',
     status: 'CONFLICTED',
     provenance: existing?.provenance || 'UNKNOWN',
