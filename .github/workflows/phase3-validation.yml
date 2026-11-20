@@ -4,9 +4,6 @@ on:
   push:
     branches:
       - 'planning/phase3-validation-decision-blueprint'
-  pull_request:
-    branches:
-      - 'fix/phase2-context-and-search-authorization'
 
 concurrency:
   group: phase3-validation-${{ github.ref }}
