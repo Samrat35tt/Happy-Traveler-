@@ -191,4 +191,5 @@ test('explicit but low-confidence re-additions remain unconfirmed', () => {
   });
   assert.equal(result.requirement.status, 'PENDING_CONFIRMATION');
   assert.equal(result.requirement.confirmed_at, null);
+  assert.equal(Object.values(result.updatedState.active_requirements).find((r) => r.field === 'kitchen')?.status, 'PENDING_CONFIRMATION');
 });
