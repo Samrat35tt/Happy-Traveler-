@@ -165,7 +165,7 @@ export function applyRequirementTransition(
   // ─── 2. RE-ADDITION OF PREVIOUSLY REMOVED REQUIREMENT ────────────────────────
   if (existingRemoved && !existingActive && input.provenance === 'EXPLICIT') {
     eventType = 'RE_ADDED';
-    newStatus = 'ACTIVE';
+    newStatus = (input.confidence ?? 1.0) >= 0.8 ? 'ACTIVE' : 'PENDING_CONFIRMATION';
 
     requirement = {
       requirement_id: crypto.randomUUID(),
@@ -178,7 +178,7 @@ export function applyRequirementTransition(
       source_message_id: input.source_message_id || null,
       created_at: now,
       updated_at: now,
-      confirmed_at: now,
+      confirmed_at: newStatus === 'ACTIVE' ? now : null,
       removed_at: null,
       supersedes_requirement_id: existingRemoved.requirement_id,
       notes: `Re-added after prior removal: ${input.reason}`,
@@ -319,7 +319,7 @@ export function applyRequirementTransition(
       source_message_id: input.source_message_id || null,
       created_at: now,
       updated_at: now,
-      confirmed_at: input.provenance === 'EXPLICIT' ? now : null,
+      confirmed_at: newStatus === 'ACTIVE' ? now : null,
       removed_at: null,
       supersedes_requirement_id: supersededId,
       notes: `Corrected from ${JSON.stringify(existingActive.value)}: ${input.reason}`,
@@ -470,7 +470,7 @@ export function applyRequirementTransition(
       source_message_id: input.source_message_id || null,
       created_at: now,
       updated_at: now,
-      confirmed_at: input.provenance === 'EXPLICIT' ? now : null,
+      confirmed_at: newStatus === 'ACTIVE' ? now : null,
       removed_at: null,
       supersedes_requirement_id: null,
       notes: input.reason,
