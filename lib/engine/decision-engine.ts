@@ -726,9 +726,22 @@ export async function runHappyTravelerEngine(
   if (canonicalIntent.kidsAges && canonicalIntent.kidsAges.length > 0) {
     parsedIntent.kidsAges = canonicalIntent.kidsAges;
   }
-  if (canonicalIntent.maxBudgetPerNight) {
-    parsedIntent.maxBudgetPerNight = canonicalIntent.maxBudgetPerNight;
+  // Canonical budget scope is authoritative, including an explicit null nightly limit.
+  // A total-stay amount must never survive here as a model-generated per-night value.
+  if (canonicalIntent.budgetAmount !== null && canonicalIntent.budgetAmount !== undefined) {
+    parsedIntent.budgetAmount = canonicalIntent.budgetAmount;
+    parsedIntent.budgetScope = canonicalIntent.budgetScope || 'UNSPECIFIED';
+    parsedIntent.totalStayBudget = canonicalIntent.totalStayBudget ?? null;
+    parsedIntent.maxBudgetPerNight = canonicalIntent.maxBudgetPerNight ?? null;
+    parsedIntent.averageNightlyBudget = canonicalIntent.averageNightlyBudget ?? null;
     parsedIntent.hasMandatoryBudget = canonicalIntent.hasMandatoryBudget ?? true;
+  }
+
+  // Duration is an independent canonical field; it does not populate check-in/check-out.
+  if (canonicalIntent.stayDurationNights !== null || canonicalIntent.stayDurationDays !== null) {
+    parsedIntent.stayDurationNights = canonicalIntent.stayDurationNights ?? null;
+    parsedIntent.stayDurationDays = canonicalIntent.stayDurationDays ?? null;
+    parsedIntent.averageNightlyBudget = canonicalIntent.averageNightlyBudget ?? null;
   }
   for (const amenity of canonicalIntent.keyAmenities) {
     if (!parsedIntent.keyAmenities.includes(amenity)) {
