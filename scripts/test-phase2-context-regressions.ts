@@ -368,6 +368,14 @@ test('fallback parser keeps total-stay budget out of nightly filter', () => {
   assert.equal(intent.maxBudgetPerNight, null);
 });
 
+test('fallback parser calculates average nightly budget only when total budget and nights are both known', () => {
+  const intent = fallbackRuleBasedParser('Our total accommodation budget is $2,000 for the entire stay. We will stay for 5 nights.', []);
+  assert.equal(intent.totalStayBudget, 2000);
+  assert.equal(intent.stayDurationNights, 5);
+  assert.equal(intent.averageNightlyBudget, 400);
+  assert.equal(intent.maxBudgetPerNight, null);
+});
+
 test('fallback parser does not infer nightly scope from amount alone', () => {
   const intent = fallbackRuleBasedParser('Our budget is $300.', []);
   assert.equal(intent.budgetAmount, 300);
