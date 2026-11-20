@@ -47,6 +47,17 @@ test('different adults count without correction language becomes a contradiction
   assert.equal(result.shouldProceedWithSearch, false);
 });
 
+test('explicit stay-duration correction with not-old wording replaces the previous duration', () => {
+  const initial = stateWith(requirement('stay_duration', { nights: 5, days: null, source: 'user_explicit', status: 'CONFIRMED' }), requirement('destination', 'Orlando, FL'));
+  const result = processCanonicalConversationTurn(initial, {
+    userMessage: 'We will stay for 7 nights, not 5.',
+    targetOperation: 'HOTEL_DISCOVERY',
+  });
+  const duration = Object.values(result.updatedState.active_requirements).find((r) => r.field === 'stay_duration');
+  assert.equal(duration?.status, 'ACTIVE');
+  assert.equal(duration?.value?.nights, 7);
+  assert.equal(duration?.conflicting_value, undefined);
+});
 test('explicit correction language replaces the prior value', () => {
   const initial = stateWith(requirement('adults_count', 2), requirement('destination', 'Orlando, FL'));
   const result = processCanonicalConversationTurn(initial, {
