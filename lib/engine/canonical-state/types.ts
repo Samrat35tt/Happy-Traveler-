@@ -164,10 +164,19 @@ export interface OperationReadinessResult {
 /**
  * Root canonical conversation state object persisted with versioning.
  */
+export interface CanonicalNightlyBudget {
+  amount: number;
+  currency: string;
+  scope: 'PER_NIGHT';
+  is_derived: boolean;
+  source: 'calculated_average' | 'user_explicit';
+}
+
 export interface CanonicalConversationState {
   version: number;
   session_id: string;
   active_requirements: Record<string, TravelRequirement>; // keyed by requirement_id
+  nightly_budget?: CanonicalNightlyBudget | null;
   removed_requirements: Record<string, TravelRequirement>; // tombstones keyed by requirement_id
   lifecycle_events: RequirementLifecycleEvent[];
   clarifications: Record<string, FieldClarificationRecord>; // keyed by field
