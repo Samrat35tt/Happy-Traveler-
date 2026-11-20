@@ -264,7 +264,7 @@ export function ensureCanonicalContext(
 
       const requirements: ExtractedRequirementItem[] = [];
       for (const req of active) {
-        if (['destination', 'dates', 'adults_count', 'children_count', 'kids_ages', 'budget'].includes(req.field)) continue;
+        if (['destination', 'dates', 'adults_count', 'children_count', 'kids_ages', 'budget', 'stay_duration'].includes(req.field)) continue;
         requirements.push({
           id: req.requirement_id,
           name: req.field,
