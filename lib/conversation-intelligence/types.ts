@@ -76,10 +76,17 @@ export interface StructuredDates {
   is_contradictory?: boolean;
 }
 
+export interface StructuredStayDuration {
+  nights: number | null;
+  days: number | null;
+  source: 'user_explicit';
+  status: 'CONFIRMED';
+}
+
 export interface StructuredBudget {
   amount: number;
   currency: string;
-  scope: 'total_stay' | 'per_night';
+  scope: 'total_stay' | 'per_night' | 'unspecified';
   calculated_per_night?: number;
 }
 
@@ -169,6 +176,7 @@ export interface CanonicalConversationContext {
   context: {
     destination?: EntityMetadata<string>;
     travel_dates?: EntityMetadata<StructuredDates>;
+    stay_duration?: EntityMetadata<StructuredStayDuration>;
     travelers?: EntityMetadata<StructuredTravelers>;
     budget?: EntityMetadata<StructuredBudget>;
     trip_type?: EntityMetadata<string>;
