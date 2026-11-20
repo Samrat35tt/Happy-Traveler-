@@ -275,9 +275,12 @@ export function manageClarificationForReadiness(
   let nextState = state;
   const signals = input.signals || [];
   const responseType = classifyClarificationResponse(input.userMessage);
+  const pendingEntries = Object.entries(nextState.clarifications)
+    .filter(([, clarification]) => clarification.status === 'PENDING')
+    .sort(([, left], [, right]) => (right.last_asked_turn ?? 0) - (left.last_asked_turn ?? 0));
+  const latestPendingField = pendingEntries[0]?.[0];
 
-  for (const [field, clarification] of Object.entries(nextState.clarifications)) {
-    if (clarification.status !== 'PENDING') continue;
+  for (const [field, clarification] of pendingEntries) {
     const matchingSignal = signals.find((signal) =>
       signal.field === field &&
       signal.changeType !== 'CONTRADICTION' &&
@@ -295,6 +298,7 @@ export function manageClarificationForReadiness(
         responseType: 'ANSWER',
       });
     } else if (
+      field === latestPendingField &&
       signals.length === 0 &&
       (responseType === 'UNCERTAIN' || responseType === 'SKIPPED' || responseType === 'FLEXIBLE')
     ) {
