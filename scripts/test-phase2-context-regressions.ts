@@ -371,4 +371,20 @@ test('fallback parser preserves six days without converting to nights', () => {
   assert.equal(intent.stayDurationDays, 6);
 });
 
+
+test('arrival and departure dates are extracted separately from duration', () => {
+  const extracted = extractTripEntities('We arrive June 10 and leave June 15.');
+  assert.equal(extracted.travel_dates?.value.check_in, 'June 10');
+  assert.equal(extracted.travel_dates?.value.check_out, 'June 15');
+  assert.equal(extracted.stay_duration, undefined);
+});
+
+test('canonical classifier stores arrival and departure dates independently', () => {
+  const result = classifyContextChange('We arrive June 10 and leave June 15.', createEmptyCanonicalState('date-test'));
+  const dates = result.signals.find(signal => signal.field === 'dates');
+  assert.equal(dates?.value.checkIn, 'June 10');
+  assert.equal(dates?.value.checkOut, 'June 15');
+  assert.equal(result.signals.some(signal => signal.field === 'stay_duration'), false);
+});
+
 console.log('Phase 2 context regression tests completed.');
