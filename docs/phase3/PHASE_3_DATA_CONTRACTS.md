@@ -1,6 +1,6 @@
 # Phase 3 — Data Contracts
 
-**Status:** Proposed contract for review; reconcile with existing exported types before implementation.
+**Status:** WP1 implemented in code on the Phase 3 planning branch. The registry is authoritative for operation support and readiness policy; execution permission remains a later work package.
 
 ## 1. Source of truth
 
@@ -19,18 +19,17 @@ Use the existing requirement lifecycle and tombstones. Removed requirements must
 
 ## 2. Operation identity
 
-The final operation union must be derived from the audited runtime operations, not guessed from the Phase 3 document.
+The implemented TravelOperation union and OPERATION_REGISTRY are derived from the audited chat dispatch:
+- GENERAL_TRAVEL_QUESTION — supported answer-only operation.
+- DESTINATION_DISCOVERY — supported destination discovery.
+- HOTEL_DISCOVERY — supported catalog retrieval; destination mandatory, adult count recommended.
+- HOTEL_INFORMATION — supported non-search answer path; no catalog/live retrieval.
+- HOTEL_COMPARISON — supported comparison; at least two distinct identifiable targets required.
+- LIVE_AVAILABILITY — explicitly unsupported; no provider dispatch exists in the audited path.
 
-Proposed minimum operation families:
-- `GENERAL_TRAVEL_QUESTION`
-- `DESTINATION_DISCOVERY`
-- `HOTEL_DISCOVERY`
-- `LIVE_AVAILABILITY`
-- `HOTEL_INFORMATION`
-- `AMENITY_VERIFICATION`
-- `HOTEL_COMPARISON`
+Amenity verification is not a separate operation because no distinct user-facing dispatch was found. Comparison attribute follow-up remains within the comparison operation family until a separate operation contract is warranted by a distinct service boundary.
 
-Do not add unsupported operations merely because they appear in a conceptual blueprint. If the repository has additional real operation entry points, include them with explicit policies.
+Source of truth: lib/engine/canonical-state/operation-registry.ts. Unknown operation strings are also unsupported.
 
 ## 3. Validation request
 
@@ -200,3 +199,16 @@ Rules:
 ## 10. Compatibility requirement
 
 Before changing exported types, search all imports and callers. Add adapters only at a clearly defined boundary. Do not duplicate canonical state in `conversation-intelligence/types.ts` and `canonical-state/types.ts`.
+
+
+## 10.1 WP1 implementation notes
+
+- TravelOperation now reflects the audited operation families and includes HOTEL_INFORMATION.
+- ReadinessStatus includes UNSUPPORTED_OPERATION.
+- OPERATION_REGISTRY owns supported status, execution kind, mandatory fields, recommended fields and operation-relevant conflict fields.
+- evaluateOperationReadiness() now consults the registry, scopes conflicts to relevant fields and denies unknown/unsupported operations.
+- Hotel catalog discovery does not require dates or occupancy; adult count remains recommended. Supplied party and matching constraints remain handled downstream by matching/eligibility logic.
+- Live availability is unsupported regardless of whether destination/dates/occupancy are present.
+- Contract tests are in scripts/test-phase3-operation-registry.ts and are registered first in npm test.
+
+**Verification status:** files were committed and fetched back from GitHub. The test script has been added but has not been executed in this environment; no test-pass claim is made.
