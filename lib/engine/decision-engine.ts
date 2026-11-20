@@ -420,7 +420,7 @@ function generateRequirementSummaryText(
     const meta = (budgetReq as any)?.budget_metadata;
     const value = budgetReq.value;
     const amount = meta?.amount ?? (typeof value === 'number' ? value : value?.amount);
-    const scope = meta?.scope ?? value?.scope;
+    const scope = meta?.scope ?? value?.scope ?? (typeof value === 'number' ? (value > 600 ? 'TOTAL_STAY' : 'PER_NIGHT') : undefined);
     if (amount && (scope === 'TOTAL_STAY' || scope === 'total_stay')) {
       const averageNightly = stayDurationNights
         ? Math.round((amount / stayDurationNights) * 100) / 100
