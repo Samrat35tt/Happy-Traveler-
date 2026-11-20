@@ -220,6 +220,7 @@ export function ensureCanonicalContext(
           occurred_at: e.occurred_at || now,
           source_message_id: e.source_message_id,
         })),
+        clarifications: raw.clarifications || {},
       };
     }
 
@@ -423,6 +424,7 @@ export function ensureCanonicalContext(
           can_proceed_to_search: Boolean(reconstructedContext.destination),
         },
         lifecycle_history: [],
+        clarifications: raw.clarifications || {},
       };
     }
   }
@@ -456,6 +458,7 @@ export function ensureCanonicalContext(
       can_proceed_to_search: false,
     },
     lifecycle_history: [],
+    clarifications: {},
   };
 }
 
@@ -684,7 +687,7 @@ export function adaptContextToCanonicalState(
       source_message_id: h.source_message_id || null,
       occurred_at: h.occurred_at,
     })),
-    clarifications: {},
+    clarifications: ctx.clarifications || {},
     turn_count: ctx.state_version,
     last_updated_at: new Date().toISOString(),
     readiness: {
