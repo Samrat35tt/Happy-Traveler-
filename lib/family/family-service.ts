@@ -842,25 +842,24 @@ export async function requestAccountDeletion(
   reason?: string,
   supabaseClient?: any
 ): Promise<AccountDeletionRequest> {
-  const reqId = typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `del_${Date.now()}`;
-  const now = new Date();
-  const scheduledDate = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000); // 30 day grace period
+  const { requestUserAccountDeletion } = await import('./deletion-service');
+  const record = await requestUserAccountDeletion(userId, reason);
 
   const request: AccountDeletionRequest = {
-    id: reqId,
-    userId,
-    status: 'PENDING',
-    reason: reason || null,
-    requestedAt: now.toISOString(),
-    scheduledFor: scheduledDate.toISOString(),
+    id: record.id,
+    userId: record.userId,
+    status: record.status as any,
+    reason: record.reason || null,
+    requestedAt: record.requestedAt,
+    scheduledFor: record.scheduledFor,
   };
 
-  localDeletionRequests.set(reqId, request);
+  localDeletionRequests.set(record.id, request);
 
   const localProf = localProfiles.get(userId);
   if (localProf) {
     localProf.accountStatus = 'DELETION_REQUESTED';
-    localProf.updatedAt = now.toISOString();
+    localProf.updatedAt = record.requestedAt;
   }
 
   // Update profile account_status
@@ -868,15 +867,15 @@ export async function requestAccountDeletion(
     try {
       await supabaseClient
         .from('profiles')
-        .update({ account_status: 'DELETION_REQUESTED', updated_at: now.toISOString() })
+        .update({ account_status: 'DELETION_REQUESTED', updated_at: record.requestedAt })
         .eq('id', userId);
 
       await supabaseClient.from('account_deletion_requests').insert({
-        id: reqId,
+        id: record.id,
         user_id: userId,
         status: 'PENDING',
         reason: reason || null,
-        scheduled_for: scheduledDate.toISOString(),
+        scheduled_for: record.scheduledFor,
       });
     } catch (e) {}
   }
@@ -887,7 +886,7 @@ export async function requestAccountDeletion(
       action: 'ACCOUNT_DELETION_REQUESTED',
       targetEntity: 'USER',
       entityId: userId,
-      details: { scheduledFor: scheduledDate.toISOString(), reason },
+      details: { scheduledFor: record.scheduledFor, reason },
     },
     supabaseClient
   );

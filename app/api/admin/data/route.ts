@@ -36,6 +36,12 @@ import {
   getInMemoryImportRows,
   resolveRowReview,
 } from "@/lib/hotels/import-service";
+import {
+  processScheduledAccountDeletions,
+  getAllActiveDeletionRequests,
+  cancelUserAccountDeletion,
+  purgeUserPermanently,
+} from "@/lib/family/deletion-service";
 
 async function checkAdminAuth(req: NextRequest): Promise<boolean> {
   // 1. Check HTTP-Only admin_session cookie issued by server admin auth
@@ -331,11 +337,35 @@ export async function GET(req: NextRequest) {
       ];
     }
 
+    // 0. Automatically purge any accounts whose 30-day grace period has expired (auto purge)
+    try {
+      await processScheduledAccountDeletions();
+    } catch (purgeErr) {
+      console.warn("[Admin data GET auto-purge error]:", purgeErr);
+    }
+
+    // Reconcile and attach 30-day account deletion requests
+    const activeDeletions = getAllActiveDeletionRequests();
+    for (const u of users) {
+      const delReq = activeDeletions[u.id];
+      if (delReq) {
+        u.account_status = 'DELETION_REQUESTED';
+        u.deletion_request = delReq;
+        u.days_remaining = delReq.daysRemaining ?? 30;
+        u.is_deletion_pending = true;
+      } else if (u.account_status === 'DELETION_REQUESTED') {
+        u.is_deletion_pending = true;
+        u.days_remaining = 30;
+      } else {
+        u.is_deletion_pending = false;
+      }
+    }
+
     const payload = {
       success: true,
       data: {
         totalHotels: hotels.length,
-        totalUsers,
+        totalUsers: users.length,
         totalQueries,
         totalSaves,
         hotels,
@@ -749,6 +779,12 @@ export async function POST(req: NextRequest) {
         console.warn("[Admin deleteUser disk error]:", diskErr);
       }
 
+      try {
+        await purgeUserPermanently(id);
+      } catch (pErr) {
+        console.warn("[Admin deleteUser purgeUserPermanently error]:", pErr);
+      }
+
       invalidateAdminCache();
 
       return NextResponse.json({
@@ -807,6 +843,21 @@ export async function POST(req: NextRequest) {
 
       invalidateAdminCache();
       return NextResponse.json({ success: true, newStatus, isSuspended });
+    }
+
+    // ── ACTION: Cancel User Deletion Request (Stop Deletion) ──
+    if (action === "cancel_user_deletion") {
+      const { id } = body;
+      if (!id) {
+        return NextResponse.json({ success: false, error: "User ID is required" }, { status: 400 });
+      }
+
+      const result = await cancelUserAccountDeletion(id, "ADMIN");
+      invalidateAdminCache();
+      return NextResponse.json({
+        success: result.success,
+        message: result.message,
+      });
     }
 
     return NextResponse.json({ success: false, error: "Invalid action" }, { status: 400 });

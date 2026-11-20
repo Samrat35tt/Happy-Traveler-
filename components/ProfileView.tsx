@@ -127,9 +127,15 @@ export function ProfileView({
 
   const [isLoading, setIsLoading] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isCancellingDeletion, setIsCancellingDeletion] = useState(false);
   const [deletionSuccessMsg, setDeletionSuccessMsg] = useState<string | null>(null);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletionReason, setDeletionReason] = useState("");
+  const [deletionDetails, setDeletionDetails] = useState<{
+    requestedAt?: string;
+    scheduledFor?: string;
+    daysRemaining?: number;
+  } | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -140,14 +146,18 @@ export function ProfileView({
 
         if (user && isValidUserUuid(user.id) && isMounted) {
           purgeOtherUserCaches(user.id);
+          const authHeaders: Record<string, string> = {
+            ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+          };
+
           // Parallel background revalidation without blocking UI
           const [profileRes, profileApiRes, membersRes, tripsRes, savedRes, familiesRes] = await Promise.allSettled([
             supabase.from("profiles").select("*").eq("id", user.id).single(),
-            fetch("/api/user/profile").then(res => res.json()).catch(() => null),
+            fetch("/api/user/profile", { headers: authHeaders }).then(res => res.json()).catch(() => null),
             supabase.from("family_members").select("*").eq("user_id", user.id),
             supabase.from("trips").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(1),
             supabase.from("saved_hotels").select("*, hotels(*)").eq("user_id", user.id).order("created_at", { ascending: false }).limit(1),
-            fetch("/api/family").then(res => res.json()).catch(() => null),
+            fetch("/api/family", { headers: authHeaders }).then(res => res.json()).catch(() => null),
           ]);
 
           if (!isMounted) return;
@@ -157,9 +167,18 @@ export function ProfileView({
 
           const fullName = apiP?.fullName || dbP?.full_name || user.user_metadata?.full_name || "Traveler";
           const email = user.email || apiP?.email || dbP?.email || "";
-          const location = (apiP?.location && apiP.location !== "Not set") ? apiP.location : (dbP?.location || "Not set");
-          const travelStyle = apiP?.travelStyle || dbP?.travel_style || "Family Leisure";
-          const preferredDestinations = Array.isArray(apiP?.preferredDestinations) ? apiP.preferredDestinations : [];
+          const location = (apiP?.location && apiP.location !== "Not set") ? apiP.location : (dbP?.location || user.user_metadata?.location || "Not set");
+          const travelStyle = apiP?.travelStyle || dbP?.travel_style || user.user_metadata?.travelStyle || "Family Leisure";
+          const preferredDestinations = (Array.isArray(apiP?.preferredDestinations) && apiP.preferredDestinations.length > 0)
+            ? apiP.preferredDestinations
+            : (Array.isArray(user.user_metadata?.preferredDestinations) && user.user_metadata.preferredDestinations.length > 0)
+              ? user.user_metadata.preferredDestinations
+              : [];
+
+          const activeDel = profileApiRes.status === "fulfilled" ? profileApiRes.value?.deletionRequest : null;
+          if (activeDel) {
+            setDeletionDetails(activeDel);
+          }
 
           const nextProfile = {
             id: user.id,
@@ -167,7 +186,7 @@ export function ProfileView({
             email,
             location,
             travelStyle,
-            accountStatus: apiP?.accountStatus || dbP?.account_status || "ACTIVE",
+            accountStatus: apiP?.accountStatus || (activeDel ? "DELETION_REQUESTED" : (dbP?.account_status || "ACTIVE")),
             preferredDestinations,
           };
           setUserProfile(nextProfile);
@@ -246,15 +265,24 @@ export function ProfileView({
   const handleRequestDeletion = async () => {
     setIsDeleting(true);
     try {
+      const { data: { session } } = await supabase.auth.getSession();
       const res = await fetch("/api/user/account", {
         method: "DELETE",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
         body: JSON.stringify({ reason: deletionReason }),
       });
       const data = await res.json();
       if (data.success) {
         setDeletionSuccessMsg("Account deletion requested. A 30-day grace period is active before permanent removal.");
         setUserProfile((prev) => ({ ...prev, accountStatus: "DELETION_REQUESTED" }));
+        if (data.deletionRequest) {
+          setDeletionDetails(data.deletionRequest);
+        } else {
+          setDeletionDetails({ daysRemaining: 30 });
+        }
         setShowDeleteModal(false);
       } else {
         alert(data.error || "Failed to submit deletion request.");
@@ -263,6 +291,34 @@ export function ProfileView({
       alert("Error requesting deletion: " + err.message);
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  // Handle Cancel Account Deletion
+  const handleCancelDeletion = async () => {
+    setIsCancellingDeletion(true);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const res = await fetch("/api/user/account", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
+        body: JSON.stringify({ action: "cancel_deletion" }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setUserProfile((prev) => ({ ...prev, accountStatus: "ACTIVE" }));
+        setDeletionDetails(null);
+        setDeletionSuccessMsg("Account deletion cancelled. Your account remains active.");
+      } else {
+        alert(data.error || "Failed to cancel deletion request.");
+      }
+    } catch (err: any) {
+      alert("Error cancelling deletion: " + err.message);
+    } finally {
+      setIsCancellingDeletion(false);
     }
   };
 
@@ -290,6 +346,62 @@ export function ProfileView({
           </p>
         </div>
       </div>
+
+      {/* Success Notification Banner */}
+      {deletionSuccessMsg && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-center justify-between text-xs text-emerald-800 animate-in fade-in">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{deletionSuccessMsg}</span>
+          </div>
+          <button
+            onClick={() => setDeletionSuccessMsg(null)}
+            className="text-emerald-700 hover:text-emerald-900 font-bold ml-4 cursor-pointer"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {/* 30-Day Deletion Grace Period Active Banner */}
+      {userProfile.accountStatus === "DELETION_REQUESTED" && (
+        <div className="bg-amber-50 border border-amber-200/90 rounded-3xl p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4 animate-in fade-in">
+          <div className="flex items-start gap-4">
+            <div className="w-10 h-10 rounded-2xl bg-amber-100/80 border border-amber-200 flex items-center justify-center shrink-0 text-amber-700">
+              <AlertTriangle className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm sm:text-base font-bold text-amber-950">
+                  Account Deletion Requested — 30-Day Grace Period Active
+                </h3>
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-200 text-amber-900">
+                  {deletionDetails?.daysRemaining ?? 30} days remaining
+                </span>
+              </div>
+              <p className="text-xs text-amber-800/90 mt-1 leading-relaxed max-w-2xl">
+                Your account is scheduled for permanent purge on{" "}
+                <span className="font-semibold text-amber-950">
+                  {deletionDetails?.scheduledFor
+                    ? new Date(deletionDetails.scheduledFor).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                    : "in 30 days"}
+                </span>
+                . After 30 days, your account and all associated traveler records, trips, and preferences will be permanently wiped automatically. You can stop this deletion anytime before the purge date.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 sm:self-center">
+            <button
+              onClick={handleCancelDeletion}
+              disabled={isCancellingDeletion}
+              className="px-4 py-2 rounded-xl bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {isCancellingDeletion ? "Stopping Deletion..." : "Cancel Deletion Request"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 2. USER PROFILE INFO CARD */}
       <div className="bg-white rounded-3xl border border-gray-200/90 p-5 sm:p-6 shadow-[0_1px_3px_rgba(0,0,0,0.03)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -491,10 +603,24 @@ export function ProfileView({
         </div>
 
         <div className="flex items-center gap-3 shrink-0">
-          {userProfile.accountStatus === "ACTIVE" && (
+          {userProfile.accountStatus === "DELETION_REQUESTED" ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-100 text-amber-900 text-xs font-bold border border-amber-200">
+                <Clock className="w-3.5 h-3.5 text-amber-700" />
+                <span>Deletion Pending ({deletionDetails?.daysRemaining ?? 30} days left)</span>
+              </span>
+              <button
+                onClick={handleCancelDeletion}
+                disabled={isCancellingDeletion}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white border border-amber-300 text-amber-900 hover:bg-amber-50 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 shadow-2xs"
+              >
+                <span>{isCancellingDeletion ? "Stopping..." : "Cancel Deletion"}</span>
+              </button>
+            </div>
+          ) : (
             <button
               onClick={() => setShowDeleteModal(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 text-xs font-semibold transition-colors cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>Request Account Deletion</span>

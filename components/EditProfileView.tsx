@@ -206,10 +206,23 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
   useEffect(() => {
     async function loadUserData() {
       try {
-        const { data: { user } } = await supabase.auth.getUser();
+        const { data: { session } } = await supabase.auth.getSession();
+        const user = session?.user;
+        const authHeaders: Record<string, string> = {
+          "Content-Type": "application/json",
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        };
+
         if (user) {
           setUserId(user.id);
           setEmail(user.email || "");
+
+          if (user.user_metadata?.location && user.user_metadata.location !== "Not set") {
+            setLocation(user.user_metadata.location);
+          }
+          if (Array.isArray(user.user_metadata?.preferredDestinations) && user.user_metadata.preferredDestinations.length > 0) {
+            setDestinations(user.user_metadata.preferredDestinations);
+          }
 
           const { data: profile } = await supabase
             .from("profiles")
@@ -219,7 +232,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
 
           if (profile) {
             setFullName(profile.full_name || user.user_metadata?.full_name || "");
-            setLocation(profile.location || "");
+            if (profile.location && profile.location !== "Not set") setLocation(profile.location);
             if (profile.preferred_language) setPreferredLanguage(profile.preferred_language);
             if (profile.travel_style) {
               const style = profile.travel_style.toLowerCase();
@@ -232,7 +245,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
           }
 
           // 1. Fetch server-side profile (durable location, destinations, style)
-          fetch("/api/user/profile")
+          fetch("/api/user/profile", { headers: authHeaders })
             .then((r) => r.json())
             .then((res) => {
               if (res.success && res.profile) {
@@ -264,7 +277,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
           }
 
           // 3. Fetch server explicit preferences
-          fetch("/api/user/preferences")
+          fetch("/api/user/preferences", { headers: authHeaders })
             .then((r) => r.json())
             .then((res) => {
               if (res.success && res.explicitPreferences) {
@@ -414,11 +427,34 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
         } catch (e) {}
       }
 
-      // 1. Persist unified profile (fullName, location, travelStyle, preferredDestinations) to server API
+      const { data: { session: activeSession } } = await supabase.auth.getSession();
+      const saveHeaders: Record<string, string> = {
+        "Content-Type": "application/json",
+        ...(activeSession?.access_token ? { Authorization: `Bearer ${activeSession.access_token}` } : {}),
+      };
+
+      // 1. Direct client-side Supabase DB upsert for immediate consistency
+      if (isValidUserUuid(activeId)) {
+        try {
+          await supabase
+            .from("profiles")
+            .upsert({
+              id: activeId,
+              full_name: profilePayload.fullName,
+              location: profilePayload.location,
+              travel_style: profilePayload.travelStyle,
+              updated_at: new Date().toISOString(),
+            }, { onConflict: "id" });
+        } catch (dbErr) {
+          // Swallow client upsert error; server PATCH will perform authoritative upsert
+        }
+      }
+
+      // 2. Persist unified profile to server API
       try {
         await fetch("/api/user/profile", {
           method: "PATCH",
-          headers: { "Content-Type": "application/json" },
+          headers: saveHeaders,
           body: JSON.stringify({
             fullName: profilePayload.fullName,
             location: profilePayload.location,
@@ -431,11 +467,11 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
         console.warn("Profile API save warning:", profErr);
       }
 
-      // 2. Persist explicit preferences to server API
+      // 3. Persist explicit preferences to server API
       try {
         await fetch("/api/user/preferences", {
           method: "PATCH",
-          headers: { "Content-Type": "application/json" },
+          headers: saveHeaders,
           body: JSON.stringify({
             travelStyle: profilePayload.travelStyle,
             preferredDestinations: destinations,
@@ -462,10 +498,15 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
         console.warn("Preferences save warning:", prefErr);
       }
 
-      // 3. Update auth metadata if client session exists
+      // 4. Update auth metadata so location and destinations are permanently bonded to user auth
       if (user) {
         await supabase.auth.updateUser({
-          data: { full_name: profilePayload.fullName },
+          data: {
+            full_name: profilePayload.fullName,
+            location: profilePayload.location,
+            preferredDestinations: destinations,
+            travelStyle: profilePayload.travelStyle,
+          },
         }).catch(() => {});
       }
     } catch (err) {

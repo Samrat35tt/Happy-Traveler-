@@ -522,13 +522,17 @@ export default function HappyTravelerApp() {
         const user = session?.user;
         if (user && isValidUserUuid(user.id) && isMounted) {
           purgeOtherUserCaches(user.id);
+          const authHeaders: Record<string, string> = {
+            ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+          };
+
           const [profileApiRes, profileRes, savedRes, tripsRes, prefsRes, famRes] = await Promise.allSettled([
-            fetch("/api/user/profile").then((r) => r.json()),
+            fetch("/api/user/profile", { headers: authHeaders }).then((r) => r.json()),
             supabase.from("profiles").select("full_name, email, location, travel_style").eq("id", user.id).single(),
-            fetch("/api/user/saved-hotels").then((r) => r.json()),
-            fetch("/api/user/trips").then((r) => r.json()),
-            fetch("/api/user/preferences").then((r) => r.json()),
-            fetch("/api/user/family-members").then((r) => r.json()),
+            fetch("/api/user/saved-hotels", { headers: authHeaders }).then((r) => r.json()),
+            fetch("/api/user/trips", { headers: authHeaders }).then((r) => r.json()),
+            fetch("/api/user/preferences", { headers: authHeaders }).then((r) => r.json()),
+            fetch("/api/user/family-members", { headers: authHeaders }).then((r) => r.json()),
           ]);
 
           if (!isMounted) return;
@@ -541,13 +545,31 @@ export default function HappyTravelerApp() {
           );
           setIsAccountSuspended(isSuspended);
           const profile = profileRes.status === "fulfilled" ? profileRes.value.data : null;
+
+          const location =
+            (pApi?.location && pApi.location !== "Not set")
+              ? pApi.location
+              : (profile?.location && profile.location !== "Not set")
+                ? profile.location
+                : (user.user_metadata?.location && user.user_metadata.location !== "Not set")
+                  ? user.user_metadata.location
+                  : (profile?.location || "Not set");
+
+          const preferredDestinations =
+            (Array.isArray(pApi?.preferredDestinations) && pApi.preferredDestinations.length > 0)
+              ? pApi.preferredDestinations
+              : (Array.isArray(user.user_metadata?.preferredDestinations) && user.user_metadata.preferredDestinations.length > 0)
+                ? user.user_metadata.preferredDestinations
+                : [];
+
           const nextUser = {
             id: user.id,
             email: user.email || pApi?.email || profile?.email || "",
             fullName: pApi?.fullName || profile?.full_name || user.user_metadata?.full_name || "Traveler",
-            location: (pApi?.location && pApi.location !== "Not set") ? pApi.location : (profile?.location || "Not set"),
-            travelStyle: pApi?.travelStyle || profile?.travel_style || "Family Focused",
-            preferredDestinations: Array.isArray(pApi?.preferredDestinations) ? pApi.preferredDestinations : [],
+            location,
+            travelStyle: pApi?.travelStyle || profile?.travel_style || user.user_metadata?.travelStyle || "Family Focused",
+            preferredDestinations,
+            accountStatus: pApi?.accountStatus || "ACTIVE",
           };
           setCurrentUser(nextUser);
           writeUserScopedCache(CACHE_KEYS.USER_PROFILE, user.id, nextUser);
