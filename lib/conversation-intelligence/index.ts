@@ -80,6 +80,103 @@ export function ensureCanonicalContext(
         }
       }
 
+      const reconstructedContext: CanonicalConversationContext['context'] = { ...raw.raw_context };
+      const activeForContext = Object.values(raw.active_requirements || {}) as TravelRequirement[];
+      const activeBudget = activeForContext.find(req => req.field === 'budget');
+      const activeDuration = activeForContext.find(req => req.field === 'stay_duration');
+      const activeDates = activeForContext.find(req => req.field === 'dates');
+
+      if (activeDuration) {
+        reconstructedContext.stay_duration = {
+          value: {
+            nights: typeof activeDuration.value?.nights === 'number' ? activeDuration.value.nights : null,
+            days: typeof activeDuration.value?.days === 'number' ? activeDuration.value.days : null,
+            source: 'user_explicit',
+            status: 'CONFIRMED',
+          },
+          source_message_id: activeDuration.source_message_id,
+          source_type: 'explicit',
+          confidence: activeDuration.confidence ?? 0.98,
+          confirmation_status: 'confirmed',
+          updated_at: activeDuration.updated_at || now,
+        };
+      }
+
+      if (activeDates) {
+        const value = activeDates.value;
+        const parts = typeof value === 'string' ? value.split(/\s+(?:to|-|–)\s+/i) : [];
+        const checkIn = typeof value === 'object' ? (value.checkIn || value.check_in) : parts[0]?.trim();
+        const checkOut = typeof value === 'object' ? (value.checkOut || value.check_out) : parts[1]?.trim();
+        if (checkIn || checkOut) {
+          reconstructedContext.travel_dates = {
+            value: { check_in: checkIn || '', check_out: checkOut || '' },
+            source_message_id: activeDates.source_message_id,
+            source_type: 'explicit',
+            confidence: activeDates.confidence ?? 0.95,
+            confirmation_status: 'confirmed',
+            updated_at: activeDates.updated_at || now,
+          };
+        }
+      }
+
+      if (activeBudget) {
+        const value = activeBudget.value;
+        const meta = activeBudget.budget_metadata;
+        const amount = typeof value === 'object' && value !== null && typeof value.amount === 'number'
+          ? value.amount
+          : (typeof value === 'number' ? value : meta?.amount ?? 0);
+        const rawScope = typeof value === 'object' && value !== null ? value.scope : meta?.scope;
+        const scope = rawScope ? String(rawScope).toLowerCase() : 'unspecified';
+        const currency = (typeof value === 'object' && value !== null ? value.currency : null) || meta?.currency || 'USD';
+        reconstructedContext.budget = {
+          value: { amount, currency, scope: scope === 'total_stay' || scope === 'per_night' ? scope : 'unspecified' },
+          source_message_id: activeBudget.source_message_id,
+          source_type: 'explicit',
+          confidence: activeBudget.confidence ?? 0.96,
+          confirmation_status: 'confirmed',
+          updated_at: activeBudget.updated_at || now,
+        };
+
+        const canonicalNightly = raw.nightly_budget;
+        const nights = activeDuration?.value?.nights;
+        if (canonicalNightly && typeof canonicalNightly.amount === 'number') {
+          reconstructedContext.nightly_budget = {
+            value: {
+              amount: canonicalNightly.amount,
+              currency: canonicalNightly.currency || currency,
+              scope: 'per_night',
+              is_derived: Boolean(canonicalNightly.is_derived),
+              source: canonicalNightly.source || (canonicalNightly.is_derived ? 'calculated_average' : 'user_explicit'),
+            },
+            source_message_id: activeBudget.source_message_id,
+            source_type: canonicalNightly.is_derived ? 'inferred' : 'explicit',
+            confidence: 1,
+            confirmation_status: canonicalNightly.is_derived ? 'detected' : 'confirmed',
+            updated_at: now,
+          };
+        } else if (scope === 'per_night' && amount > 0) {
+          reconstructedContext.nightly_budget = {
+            value: { amount, currency, scope: 'per_night', is_derived: false, source: 'user_explicit' },
+            source_message_id: activeBudget.source_message_id,
+            source_type: 'explicit',
+            confidence: activeBudget.confidence ?? 0.96,
+            confirmation_status: 'confirmed',
+            updated_at: now,
+          };
+        } else if (scope === 'total_stay' && amount > 0 && typeof nights === 'number' && nights > 0) {
+          reconstructedContext.nightly_budget = {
+            value: { amount: Math.round((amount / nights) * 100) / 100, currency, scope: 'per_night', is_derived: true, source: 'calculated_average' },
+            source_message_id: activeBudget.source_message_id,
+            source_type: 'inferred',
+            confidence: 1,
+            confirmation_status: 'detected',
+            updated_at: now,
+          };
+        } else {
+          delete reconstructedContext.nightly_budget;
+        }
+      }
+
       return {
         conversation_id: raw.session_id || sessionId,
         turn_id: `turn_${raw.turn_count ?? raw.version ?? 0}`,
@@ -89,7 +186,7 @@ export function ensureCanonicalContext(
           secondary: [],
           confidence: 0.95,
         },
-        context: raw.raw_context,
+        context: reconstructedContext,
         requirements,
         decomposed: {
           facts: [],
