@@ -214,7 +214,7 @@ export function mergeContextEntities(
     if (!existing.budget) {
       const duration = stay_duration?.value.nights;
       const calculatedPerNight = fresh.budget.value.scope === 'total_stay' && duration && duration > 0
-        ? Math.round(fresh.budget.value.amount / duration)
+        ? Math.round((fresh.budget.value.amount / duration) * 100) / 100
         : fresh.budget.value.calculated_per_night;
 
       budget = {
@@ -237,10 +237,10 @@ export function mergeContextEntities(
       const eB = existing.budget.value;
       const fB = fresh.budget.value;
       // Budget corrections must preserve the original scope unless explicitly overridden
-      const resolvedScope = eB.scope || fB.scope;
+      const resolvedScope = fB.scope !== 'unspecified' ? fB.scope : (eB.scope || fB.scope);
       const resolvedDuration = stay_duration?.value.nights;
       const calculatedPerNight = resolvedScope === 'total_stay' && resolvedDuration && resolvedDuration > 0
-        ? Math.round(fB.amount / resolvedDuration)
+        ? Math.round((fB.amount / resolvedDuration) * 100) / 100
         : (resolvedScope === 'per_night' ? fB.amount : undefined);
 
       const mergedBudgetValue: StructuredBudget = {
