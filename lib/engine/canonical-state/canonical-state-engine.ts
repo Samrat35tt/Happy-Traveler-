@@ -259,7 +259,13 @@ export function processCanonicalConversationTurn(
   // 2. Check pending clarifications against incoming customer response
   for (const [field, clarif] of Object.entries(state.clarifications)) {
     if (clarif.status === 'PENDING') {
-      const matchingSignal = classification.signals.find((s) => s.field === field);
+      const matchingSignal = classification.signals.find(
+        (signal) =>
+          signal.field === field &&
+          signal.changeType !== 'CONTRADICTION' &&
+          signal.provenance === 'EXPLICIT' &&
+          signal.confidence >= 0.8
+      );
       if (matchingSignal) {
         state = recordClarificationResponse(state, {
           field,
