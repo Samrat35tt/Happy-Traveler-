@@ -112,6 +112,10 @@ JSON schema required:
 {
   "destination": string | null,
   "maxBudgetPerNight": number | null,
+  "budgetAmount": number | null,
+  "budgetScope": "TOTAL_STAY" | "PER_NIGHT" | "UNSPECIFIED",
+  "stayDurationNights": number | null,
+  "stayDurationDays": number | null,
   "minRating": number | null,
   "kidsAges": number[],
   "adultsCount": number | null,
@@ -158,7 +162,7 @@ Extraction Rules:
   * If they mention in-suite washer/dryer specifically, set requiresInSuiteLaundry to true.
   * If washer, dryer, or laundry facilities mentioned, set requiresLaundry to true.
 - Shuttle / Theme Parks: If they ask for theme park shuttles, park transportation, Disney or Universal shuttles, set requiresShuttle to true.
-- Budget: Extract any max price mentioned per night (e.g. "under $500", "budget 300", "৪০০ ডলারের মধ্যে") into maxBudgetPerNight (numeric integer).
+- Budget: Set maxBudgetPerNight ONLY when the user explicitly says per night, nightly, or /night. Never infer nightly scope from amount or amount thresholds. For total/entire-stay wording, populate budgetAmount and budgetScope=TOTAL_STAY, and leave maxBudgetPerNight null. If scope is not explicit, use UNSPECIFIED and leave maxBudgetPerNight null.\n- Stay duration: Extract explicit nights, days, and weeks independently of check-in/check-out dates. One week means 7 nights. Do not invent dates from duration.
 - Amenities: Extract any amenities like Pool, Kids Club, Water Park, Beach, Breakfast, Spa, Kitchen, Laundry, Shuttle.
 - Summary: Provide a 1-sentence summary of the parent's core intent.
 - Return ONLY valid JSON.
@@ -175,6 +179,30 @@ Extraction Rules:
     });
 
     const parsed = JSON.parse(response.choices[0]?.message?.content || '{}');
+    // Deterministic scope guard: model output cannot promote an unscoped/total amount to nightly.
+    const explicitPerNight = /\\b(?:per\\s+night|\\/night|nightly|a\\s+night)\\b/i.test(userMessage);
+    const explicitTotalStay = /\\b(?:total(?:\\s+accommodation)?\\s+budget|entire\\s+stay|whole\\s+stay|total\\s+stay|all\\s+nights)\\b/i.test(userMessage);
+    const rawBudgetMatch = userMessage.match(/\\$\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)/i) ||
+      userMessage.match(/\\b(?:budget|cap|limit)\\s*(?:is|of|to|:|=)?\\s*([0-9][0-9,]*(?:\\.\\d{1,2})?)/i);
+    if (rawBudgetMatch) {
+      const amount = Number(rawBudgetMatch[1].replace(/,/g, ''));
+      if (Number.isFinite(amount) && amount > 0) {
+        parsed.budgetAmount = amount;
+        parsed.budgetScope = explicitPerNight ? 'PER_NIGHT' : explicitTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
+        parsed.maxBudgetPerNight = explicitPerNight ? amount : null;
+      }
+    } else if (!explicitPerNight) {
+      parsed.maxBudgetPerNight = null;
+    }
+    const numberWords: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+    const durationMatch = userMessage.toLowerCase().match(/\\b(?:stay(?:ing)?|spend(?:ing)?|trip|visit(?:ing)?)\\s+(?:for\\s+)?(\\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\\s*(nights?|days?|weeks?)\\b/i) ||
+      userMessage.toLowerCase().match(/\\b(\\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]?(nights?|days?|weeks?)\\b/i);
+    if (durationMatch) {
+      const count = numberWords[durationMatch[1].toLowerCase()] ?? parseInt(durationMatch[1], 10);
+      const unit = durationMatch[2].toLowerCase();
+      parsed.stayDurationNights = unit.startsWith('week') ? count * 7 : unit.startsWith('night') ? count : null;
+      parsed.stayDurationDays = unit.startsWith('day') ? count : null;
+    }
     const finalKidsAges = Array.isArray(parsed.kidsAges) && parsed.kidsAges.length > 0 ? parsed.kidsAges : contextAges;
 
     const rawTotalGuests = typeof parsed.totalGuests === 'number' ? parsed.totalGuests : null;
@@ -581,6 +609,28 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     maxBudget = isNeg || val <= 0 ? 0 : val;
   }
 
+  // Budget scope is explicit; an amount alone is never a nightly limit.
+  const explicitPerNight = /\\b(?:per\\s+night|\\/night|nightly|a\\s+night)\\b/i.test(lower);
+  const explicitTotalStay = /\\b(?:total(?:\\s+accommodation)?\\s+budget|entire\\s+stay|whole\\s+stay|total\\s+stay|all\\s+nights)\\b/i.test(lower);
+  const budgetAmount = maxBudget;
+  const budgetScope = explicitPerNight ? 'PER_NIGHT' : explicitTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
+  const totalStayBudget = budgetScope === 'TOTAL_STAY' ? budgetAmount : null;
+  maxBudget = budgetScope === 'PER_NIGHT' ? budgetAmount : null;
+
+  const durationWords: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+  const durationMatch = lower.match(/\\b(?:stay(?:ing)?|spend(?:ing)?|trip|visit(?:ing)?)\\s+(?:for\\s+)?(\\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\\s*(nights?|days?|weeks?)\\b/i) ||
+    lower.match(/\\b(\\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]?(nights?|days?|weeks?)\\b/i);
+  let stayDurationNights: number | null = null;
+  let stayDurationDays: number | null = null;
+  if (durationMatch) {
+    const count = durationWords[durationMatch[1].toLowerCase()] ?? parseInt(durationMatch[1], 10);
+    const unit = durationMatch[2].toLowerCase();
+    if (Number.isFinite(count) && count > 0) {
+      stayDurationNights = unit.startsWith('week') ? count * 7 : unit.startsWith('night') ? count : null;
+      stayDurationDays = unit.startsWith('day') ? count : null;
+    }
+  }
+
   // 6. Preferred Category
   let preferredCategory: ParsedTripIntent['preferredCategory'] = null;
   if (lower.includes('resort') || lower.includes('রিসোর্ট')) preferredCategory = 'Resort';
@@ -747,6 +797,11 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   return {
     destination,
     maxBudgetPerNight: typeof maxBudget === 'number' ? maxBudget : null,
+    budgetAmount: typeof budgetAmount === 'number' ? budgetAmount : null,
+    budgetScope,
+    totalStayBudget,
+    stayDurationNights,
+    stayDurationDays,
     minRating: lower.includes('luxury') || lower.includes('5 star') || lower.includes('সেরা') ? 4.6 : null,
     kidsAges: detectedAges,
     adultsCount,
