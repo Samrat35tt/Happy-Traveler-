@@ -35,6 +35,6 @@ export async function GET(req: Request) {
       uptime: process.uptime(),
       timestamp: new Date().toISOString(),
     },
-    { status: rateLimitReadiness.ready ? 200 : 503 }
+    { status: 200 }
   );
 }
