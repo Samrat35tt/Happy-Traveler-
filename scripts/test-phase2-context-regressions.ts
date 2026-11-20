@@ -432,6 +432,9 @@ test('arrival and departure dates are extracted separately from duration', () =>
   const extracted = extractTripEntities('We arrive June 10 and leave June 15.');
   assert.equal(extracted.travel_dates?.value.check_in, 'June 10');
   assert.equal(extracted.travel_dates?.value.check_out, 'June 15');
+  const lowercase = extractTripEntities('we arrive june 10 and leave june 15.');
+  assert.equal(lowercase.travel_dates?.value.check_in, 'June 10');
+  assert.equal(lowercase.travel_dates?.value.check_out, 'June 15');
   assert.equal(extracted.stay_duration, undefined);
 });
 
