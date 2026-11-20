@@ -175,6 +175,7 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
       stay_duration: mergedEntities.stay_duration,
       travelers: mergedEntities.travelers,
       budget: mergedEntities.budget,
+      nightly_budget: mergedEntities.nightly_budget,
       trip_type: mergedEntities.trip_type,
     },
     requirements: [
