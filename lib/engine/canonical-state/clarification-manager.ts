@@ -217,7 +217,8 @@ export function recordClarificationResponse(
   const now = new Date().toISOString();
   const existing = state.clarifications[input.field];
   if (!existing || existing.status !== 'PENDING') return state;
-  if (input.questionId && existing.question_id && input.questionId !== existing.question_id) return state;
+  // Require the active question ID whenever one exists; omission must not bypass stale-response protection.
+  if (existing.question_id && input.questionId !== existing.question_id) return state;
 
   const responseType = input.responseType || classifyClarificationResponse(input.response);
   let status: FieldClarificationRecord['status'] = 'PENDING';
