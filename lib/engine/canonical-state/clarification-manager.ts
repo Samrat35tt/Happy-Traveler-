@@ -6,6 +6,7 @@
  * question, and prevents repeated or irrelevant clarification loops.
  */
 
+import crypto from 'crypto';
 import {
   CanonicalConversationState,
   ClarificationResponseType,
@@ -175,7 +176,7 @@ export function recordClarificationQuestion(
     (existing.last_response_type === 'UNCERTAIN' || existing.last_response_type === 'LOW_CONFIDENCE')
       ? rephraseQuestion(input.field, input.question)
       : input.question;
-  const questionId = `clarification:${String(input.field)}:${state.turn_count}:${askCount}`;
+  const questionId = `clarification:${crypto.randomUUID()}`;
 
   const record: FieldClarificationRecord = {
     field: input.field,
