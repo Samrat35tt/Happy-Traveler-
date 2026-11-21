@@ -26,6 +26,20 @@ import { ParsedTripIntent } from '../engine/types';
  * CanonicalConversationContext, or empty) into an authoritative CanonicalConversationContext.
  * Guarantees zero data loss across database reload cycles.
  */
+function confirmationStatusForRequirement(status: TravelRequirement['status']): 'detected' | 'confirmed' | 'disputed' | 'pending_confirmation' {
+  if (status === 'CONFLICTED') return 'disputed';
+  if (status === 'PENDING_CONFIRMATION') return 'pending_confirmation';
+  if (status === 'DETECTED') return 'detected';
+  return 'confirmed';
+}
+
+function canonicalStatusForConfirmation(status: 'detected' | 'confirmed' | 'disputed' | 'pending_confirmation'): TravelRequirement['status'] {
+  if (status === 'disputed') return 'CONFLICTED';
+  if (status === 'pending_confirmation') return 'PENDING_CONFIRMATION';
+  if (status === 'detected') return 'DETECTED';
+  return 'ACTIVE';
+}
+
 export function ensureCanonicalContext(
   raw: any,
   sessionId: string
@@ -101,7 +115,7 @@ export function ensureCanonicalContext(
           source_message_id: activeDuration.source_message_id,
           source_type: 'explicit',
           confidence: activeDuration.confidence ?? 0.98,
-          confirmation_status: 'confirmed',
+          confirmation_status: confirmationStatusForRequirement(activeDuration.status),
           updated_at: activeDuration.updated_at || now,
         };
       }
@@ -117,7 +131,7 @@ export function ensureCanonicalContext(
             source_message_id: activeDates.source_message_id,
             source_type: 'explicit',
             confidence: activeDates.confidence ?? 0.95,
-            confirmation_status: 'confirmed',
+            confirmation_status: confirmationStatusForRequirement(activeDates.status),
             updated_at: activeDates.updated_at || now,
           };
         }
@@ -137,7 +151,7 @@ export function ensureCanonicalContext(
           source_message_id: activeBudget.source_message_id,
           source_type: 'explicit',
           confidence: activeBudget.confidence ?? 0.96,
-          confirmation_status: 'confirmed',
+          confirmation_status: confirmationStatusForRequirement(activeBudget.status),
           updated_at: activeBudget.updated_at || now,
         };
 
@@ -512,7 +526,7 @@ export function adaptContextToCanonicalState(
       field: 'destination',
       value: ctx.context.destination.value,
       priority: 'MUST_HAVE',
-      status: 'ACTIVE',
+      status: canonicalStatusForConfirmation(ctx.context.destination.confirmation_status),
       provenance: 'EXPLICIT',
       confidence: ctx.context.destination.confidence,
       source_message_id: ctx.context.destination.source_message_id,
@@ -532,7 +546,7 @@ export function adaptContextToCanonicalState(
       field: 'adults_count',
       value: t.adults,
       priority: 'MUST_HAVE',
-      status: 'ACTIVE',
+      status: canonicalStatusForConfirmation(ctx.context.travelers.confirmation_status),
       provenance: 'EXPLICIT',
       confidence: ctx.context.travelers.confidence,
       source_message_id: ctx.context.travelers.source_message_id,
@@ -593,7 +607,7 @@ export function adaptContextToCanonicalState(
       field: 'budget',
       value: { amount: b.amount, currency: b.currency || 'USD', scope: budgetScope },
       priority: 'MUST_HAVE',
-      status: 'ACTIVE',
+      status: canonicalStatusForConfirmation(ctx.context.budget.confirmation_status),
       provenance: 'EXPLICIT',
       confidence: ctx.context.budget.confidence,
       source_message_id: ctx.context.budget.source_message_id,
@@ -625,7 +639,7 @@ export function adaptContextToCanonicalState(
         status: 'CONFIRMED',
       },
       priority: 'MUST_HAVE',
-      status: 'ACTIVE',
+      status: canonicalStatusForConfirmation(ctx.context.stay_duration.confirmation_status),
       provenance: 'EXPLICIT',
       confidence: ctx.context.stay_duration.confidence,
       source_message_id: ctx.context.stay_duration.source_message_id,
@@ -651,7 +665,7 @@ export function adaptContextToCanonicalState(
         formatted: d.check_in && d.check_out ? `${d.check_in} to ${d.check_out}` : undefined,
       },
       priority: 'MUST_HAVE',
-      status: 'ACTIVE',
+      status: canonicalStatusForConfirmation(ctx.context.travel_dates.confirmation_status),
       provenance: 'EXPLICIT',
       confidence: ctx.context.travel_dates.confidence,
       source_message_id: ctx.context.travel_dates.source_message_id,
