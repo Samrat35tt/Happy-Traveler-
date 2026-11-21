@@ -90,6 +90,21 @@ test('stale question IDs cannot resolve a newer pending question', () => {
   assert.equal(state.clarifications.destination.previous_customer_response, null);
 });
 
+test('omitting a question ID cannot resolve a question that has an active ID', () => {
+  const first = recordClarificationQuestion(createEmptyCanonicalState('missing-question-id'), {
+    field: 'destination',
+    question: 'Which city?',
+    reason: 'Need destination',
+  });
+  const unchanged = recordClarificationResponse(first.updatedState, {
+    field: 'destination',
+    response: 'Orlando',
+    isResolved: true,
+  });
+  assert.equal(unchanged.clarifications.destination.status, 'PENDING');
+  assert.equal(unchanged.clarifications.destination.previous_customer_response, null);
+});
+
 test('explicit matching answer resolves only the active field clarification', () => {
   const state = recordClarificationQuestion(createEmptyCanonicalState('answer-match'), {
     field: 'destination',
