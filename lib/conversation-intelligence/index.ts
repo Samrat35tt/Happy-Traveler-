@@ -46,7 +46,7 @@ export function ensureCanonicalContext(
       const requirements: ExtractedRequirementItem[] = [];
       if (raw.active_requirements) {
         for (const [id, req] of Object.entries(raw.active_requirements as Record<string, TravelRequirement>)) {
-          if (['destination', 'dates', 'adults_count', 'children_count', 'kids_ages', 'budget'].includes(req.field)) continue;
+          if (['destination', 'dates', 'stay_duration_nights', 'adults_count', 'children_count', 'kids_ages', 'budget'].includes(req.field)) continue;
           requirements.push({
             id: req.requirement_id || id,
             name: req.field,
@@ -80,6 +80,21 @@ export function ensureCanonicalContext(
         }
       }
 
+      const restoredContext = { ...raw.raw_context } as CanonicalConversationContext['context'];
+      const durationRequirement = raw.active_requirements
+        ? Object.values(raw.active_requirements as Record<string, TravelRequirement>).find(req => req.field === 'stay_duration_nights')
+        : undefined;
+      if (!restoredContext.stay_duration_nights && durationRequirement && typeof durationRequirement.value === 'number') {
+        restoredContext.stay_duration_nights = {
+          value: durationRequirement.value,
+          source_message_id: durationRequirement.source_message_id || null,
+          source_type: 'explicit',
+          confidence: durationRequirement.confidence ?? 0.96,
+          confirmation_status: 'confirmed',
+          updated_at: durationRequirement.updated_at || now,
+        };
+      }
+
       return {
         conversation_id: raw.session_id || sessionId,
         turn_id: `turn_${raw.turn_count ?? raw.version ?? 0}`,
@@ -89,7 +104,7 @@ export function ensureCanonicalContext(
           secondary: [],
           confidence: 0.95,
         },
-        context: raw.raw_context,
+        context: restoredContext,
         requirements,
         decomposed: {
           facts: [],
@@ -132,6 +147,7 @@ export function ensureCanonicalContext(
       const removed = Object.values(raw.removed_requirements || {}) as TravelRequirement[];
       const destReq = active.find(r => r.field === 'destination');
       const datesReq = active.find(r => r.field === 'dates');
+      const stayDurationReq = active.find(r => r.field === 'stay_duration_nights');
       const adultsReq = active.find(r => r.field === 'adults_count');
       const childrenReq = active.find(r => r.field === 'children_count');
       const kidsAgesReq = active.find(r => r.field === 'kids_ages');
@@ -184,6 +200,17 @@ export function ensureCanonicalContext(
         };
       }
 
+      if (stayDurationReq && typeof stayDurationReq.value === 'number') {
+        reconstructedContext.stay_duration_nights = {
+          value: stayDurationReq.value,
+          source_message_id: stayDurationReq.source_message_id || null,
+          source_type: 'explicit',
+          confidence: stayDurationReq.confidence ?? 0.96,
+          confirmation_status: 'confirmed',
+          updated_at: stayDurationReq.updated_at || now,
+        };
+      }
+
       if (budgetReq) {
         const meta = budgetReq.budget_metadata;
         const bAmount = meta?.amount ?? (typeof budgetReq.value === 'number' ? budgetReq.value : typeof budgetReq.value === 'object' && budgetReq.value?.amount ? budgetReq.value.amount : 0);
@@ -205,7 +232,7 @@ export function ensureCanonicalContext(
 
       const requirements: ExtractedRequirementItem[] = [];
       for (const req of active) {
-        if (['destination', 'dates', 'adults_count', 'children_count', 'kids_ages', 'budget'].includes(req.field)) continue;
+        if (['destination', 'dates', 'stay_duration_nights', 'adults_count', 'children_count', 'kids_ages', 'budget'].includes(req.field)) continue;
         requirements.push({
           id: req.requirement_id,
           name: req.field,
@@ -411,6 +438,26 @@ export function adaptContextToCanonicalState(
         };
       }
     }
+  }
+
+  if (ctx.context.stay_duration_nights) {
+    const duration = ctx.context.stay_duration_nights;
+    const durationId = `req_stay_duration_${ctx.conversation_id}`;
+    activeReqs[durationId] = {
+      requirement_id: durationId,
+      field: 'stay_duration_nights',
+      value: duration.value,
+      priority: 'MUST_HAVE',
+      status: 'ACTIVE',
+      provenance: 'EXPLICIT',
+      confidence: duration.confidence,
+      source_message_id: duration.source_message_id,
+      created_at: duration.updated_at,
+      updated_at: duration.updated_at,
+      confirmed_at: duration.updated_at,
+      removed_at: null,
+      supersedes_requirement_id: null,
+    };
   }
 
   if (ctx.context.budget) {

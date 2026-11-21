@@ -101,7 +101,7 @@ async function run7StepVerification() {
   assert(t2.responseType === 'REQUIREMENT_SUMMARY', 'Turn 2 responseType is REQUIREMENT_SUMMARY');
   assert(t2.hotelsCount === 0, 'Turn 2 returns 0 hotel recommendations');
   assert(t2.reply.includes('$1,500 total stay'), 'Turn 2 preserves original $1,500 total stay budget');
-  assert(t2.reply.includes('(approx. $214/night)'), 'Turn 2 derives nightly estimate without overwriting total');
+  assert(t2.reply.includes('(approx. $214.29/night for 7 nights)'), 'Turn 2 derives precise average nightly estimate without overwriting total');
   assert(t2.reply.includes('Orlando'), 'Turn 2 retains Orlando destination');
 
   // ─── Step 3: Mandatory & Optional Requirements ──────────────────────────────
@@ -144,7 +144,7 @@ async function run7StepVerification() {
   assert(t5.responseType === 'REQUIREMENT_SUMMARY', 'Turn 5 responseType is REQUIREMENT_SUMMARY');
   assert(t5.hotelsCount === 0, 'Turn 5 returns 0 hotel recommendations');
   assert(t5.reply.includes('$1,800 total stay'), 'Turn 5 updates budget to $1,800 total stay');
-  assert(t5.reply.includes('(approx. $257/night)'), 'Turn 5 updates calculated nightly rate to ~$257/night');
+  assert(t5.reply.includes('(approx. $257.14/night for 7 nights)'), 'Turn 5 updates calculated nightly rate to ~$257.14/night');
   assert(t5.reply.includes('Orlando'), 'Turn 5 retains destination Orlando intact');
 
   // ─── Step 6: Destination Correction (Orlando -> Miami) ──────────────────────

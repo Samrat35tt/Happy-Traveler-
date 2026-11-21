@@ -396,6 +396,7 @@ function generateRequirementSummaryText(
   const kidsAgesReq = getActiveRequirementForField(activeCanonicalState, 'kids_ages');
   const budgetReq = getActiveRequirementForField(activeCanonicalState, 'budget');
   const datesReq = getActiveRequirementForField(activeCanonicalState, 'dates');
+  const stayDurationReq = getActiveRequirementForField(activeCanonicalState, 'stay_duration_nights');
   const connectingReq = getActiveRequirementForField(activeCanonicalState, 'connecting_rooms');
   const kitchenReq = getActiveRequirementForField(activeCanonicalState, 'kitchen');
   const laundryReq = getActiveRequirementForField(activeCanonicalState, 'laundry');
@@ -408,23 +409,30 @@ function generateRequirementSummaryText(
   const children = typeof childrenReq?.value === 'number' ? childrenReq.value : 0;
   const kidsAges = Array.isArray(kidsAgesReq?.value) ? kidsAgesReq.value : [];
 
+  const stayDurationNights = typeof stayDurationReq?.value === 'number' && stayDurationReq.value > 0
+    ? stayDurationReq.value
+    : (typeof activeCanonicalState?.raw_context?.stay_duration_nights?.value === 'number'
+      ? activeCanonicalState.raw_context.stay_duration_nights.value
+      : activeCanonicalState?.raw_context?.travel_dates?.value?.duration_nights);
   let budgetDisplay = 'No budget specified';
   if (budgetReq) {
     const isBudgetMandatory = budgetReq.priority === 'MUST_HAVE';
     const meta = (budgetReq as any)?.budget_metadata;
-    if (meta && meta.scope === 'TOTAL_STAY') {
-      const nightly = meta.calculated_per_night ? ` (approx. $${meta.calculated_per_night}/night)` : '';
-      budgetDisplay = `$${meta.amount.toLocaleString()} total stay${nightly} (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
-    } else if (typeof budgetReq.value === 'object' && budgetReq.value !== null && (budgetReq.value.scope === 'TOTAL_STAY' || budgetReq.value.scope === 'total_stay')) {
-      const nightly = budgetReq.value.calculated_per_night ? ` (approx. $${budgetReq.value.calculated_per_night}/night)` : '';
-      budgetDisplay = `$${budgetReq.value.amount.toLocaleString()} total stay${nightly} (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
-    } else if (typeof budgetReq.value === 'number' && budgetReq.value > 600) {
-      budgetDisplay = `$${budgetReq.value.toLocaleString()} total stay (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
-    } else {
-      const amt = meta?.amount ?? (typeof budgetReq.value === 'number' ? budgetReq.value : budgetReq.value?.amount);
-      if (amt) {
-        budgetDisplay = `$${amt}/night (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
-      }
+    const value = budgetReq.value;
+    const amount = meta?.amount ?? (typeof value === 'number' ? value : value?.amount);
+    const scope = meta?.scope ?? value?.scope ?? (typeof value === 'number' ? (value > 600 ? 'TOTAL_STAY' : 'PER_NIGHT') : undefined);
+    if (amount && (scope === 'TOTAL_STAY' || scope === 'total_stay')) {
+      const averageNightly = stayDurationNights
+        ? Math.round((amount / stayDurationNights) * 100) / 100
+        : undefined;
+      const nightly = averageNightly !== undefined
+        ? ` (approx. $${averageNightly.toLocaleString('en-US', { maximumFractionDigits: 2 })}/night for ${stayDurationNights} nights)`
+        : '';
+      budgetDisplay = `$${amount.toLocaleString()} total stay${nightly} (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
+    } else if (amount && (scope === 'PER_NIGHT' || scope === 'per_night')) {
+      budgetDisplay = `$${amount.toLocaleString()}/night (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
+    } else if (amount) {
+      budgetDisplay = `$${amount.toLocaleString()} (budget scope not specified; ${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
     }
   }
 
@@ -470,7 +478,8 @@ function generateRequirementSummaryText(
   text += `• Party Size: ${adults} ${adults === 1 ? 'adult' : 'adults'}` +
     (children > 0 ? `, ${children} ${children === 1 ? 'child' : 'children'}` : '') +
     (kidsAges.length > 0 ? ` (ages: ${kidsAges.join(', ')})` : '') + `\n`;
-  if (datesVal) text += `• Travel Dates: ${datesVal}\n`;
+  if (datesVal && datesVal !== 'Unspecified to Unspecified') text += `• Travel Dates: ${datesVal}\n`;
+  if (stayDurationNights) text += `• Stay Duration: ${stayDurationNights} ${stayDurationNights === 1 ? 'night' : 'nights'}\n`;
   text += `• Accommodation Budget: ${budgetDisplay}\n`;
   if (connecting) text += `• Room Accommodation: ${isConnectingGuaranteed ? 'Two separate connecting rooms (Guaranteed connecting doors)' : 'Two separate connecting rooms'}\n`;
   if (kitchen) text += `• Kitchen: Full kitchen / cooking facilities required (${kitchenReq?.priority === 'MUST_HAVE' ? 'Mandatory' : 'Preferred'})\n`;
@@ -740,6 +749,34 @@ export async function runHappyTravelerEngine(
   // Reconcile with Phase 2 canonical state (authoritative requirements)
   const canonicalIntent = turnResult.parsedIntent;
 
+  // Canonical budget scope is authoritative. A total-stay amount only becomes a
+  // nightly search ceiling after the user has supplied a confirmed stay duration.
+  const canonicalBudgetRequirement = getActiveRequirementForField(activeCanonicalState, 'budget');
+  const canonicalBudgetMeta = (canonicalBudgetRequirement as any)?.budget_metadata;
+  const canonicalBudgetValue = canonicalBudgetRequirement?.value;
+  const canonicalBudgetAmount = canonicalBudgetMeta?.amount
+    ?? (typeof canonicalBudgetValue === 'number' ? canonicalBudgetValue : canonicalBudgetValue?.amount);
+  const canonicalBudgetScope = canonicalBudgetMeta?.scope ?? canonicalBudgetValue?.scope;
+  const canonicalDurationRequirement = getActiveRequirementForField(activeCanonicalState, 'stay_duration_nights');
+  const canonicalStayDuration = typeof canonicalDurationRequirement?.value === 'number' && canonicalDurationRequirement.value > 0
+    ? canonicalDurationRequirement.value
+    : (typeof activeCanonicalState?.raw_context?.stay_duration_nights?.value === 'number'
+      ? activeCanonicalState.raw_context.stay_duration_nights.value
+      : activeCanonicalState?.raw_context?.travel_dates?.value?.duration_nights);
+
+  if (canonicalBudgetAmount && (canonicalBudgetScope === 'TOTAL_STAY' || canonicalBudgetScope === 'total_stay')) {
+    parsedIntent.totalStayBudget = canonicalBudgetAmount;
+    parsedIntent.budgetScope = 'TOTAL_STAY';
+    parsedIntent.hasMandatoryBudget = canonicalBudgetRequirement?.priority === 'MUST_HAVE';
+    parsedIntent.maxBudgetPerNight = canonicalStayDuration
+      ? Math.round((canonicalBudgetAmount / canonicalStayDuration) * 100) / 100
+      : null;
+  } else if (canonicalBudgetAmount && (canonicalBudgetScope === 'PER_NIGHT' || canonicalBudgetScope === 'per_night')) {
+    parsedIntent.budgetScope = 'PER_NIGHT';
+    parsedIntent.maxBudgetPerNight = canonicalBudgetAmount;
+    parsedIntent.hasMandatoryBudget = canonicalBudgetRequirement?.priority === 'MUST_HAVE';
+  }
+
   // 1. Authoritative Generic Suppression of Tombstoned/Removed Requirements
   applyGenericTombstoneSuppression(parsedIntent, activeCanonicalState);
 
@@ -980,6 +1017,28 @@ export async function runHappyTravelerEngine(
       followUpSuggestions,
       parsedIntent,
       classification: classification.category,
+      decision: 'ANSWER',
+      phase6Output: orchestration.output,
+      canonicalState: activeCanonicalState,
+    };
+  }
+
+  // A total-stay budget cannot be validated against nightly hotel rates until
+  // the stay length is known. Ask for duration instead of comparing unlike units.
+  if (
+    parsedIntent.budgetScope === 'TOTAL_STAY' &&
+    parsedIntent.hasMandatoryBudget &&
+    !canonicalStayDuration
+  ) {
+    const total = canonicalBudgetAmount as number;
+    const currency = canonicalBudgetMeta?.currency || 'USD';
+    return {
+      responseType: 'REQUIREMENT_SUMMARY',
+      reply: `Your accommodation budget is ${currency} ${total.toLocaleString()} for the entire stay. How many nights are you planning to stay? I need the duration before I can verify whether hotel nightly rates fit your total budget.`,
+      recommendedHotels: [],
+      followUpSuggestions: ['We will stay for 5 nights'],
+      parsedIntent,
+      classification: 'HOTEL_SEARCH',
       decision: 'ANSWER',
       phase6Output: orchestration.output,
       canonicalState: activeCanonicalState,

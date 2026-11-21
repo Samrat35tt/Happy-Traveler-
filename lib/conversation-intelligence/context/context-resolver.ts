@@ -240,6 +240,7 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
     context: {
       destination: mergedEntities.destination,
       travel_dates: mergedEntities.travel_dates,
+      stay_duration_nights: mergedEntities.stay_duration_nights,
       travelers: mergedEntities.travelers,
       budget: mergedEntities.budget,
       trip_type: mergedEntities.trip_type,

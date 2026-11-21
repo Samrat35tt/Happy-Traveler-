@@ -18,6 +18,7 @@ import {
 export interface ExtractedTripEntities {
   destination?: EntityMetadata<string>;
   travel_dates?: EntityMetadata<StructuredDates>;
+  stay_duration_nights?: EntityMetadata<number>;
   travelers?: EntityMetadata<StructuredTravelers>;
   budget?: EntityMetadata<StructuredBudget>;
   trip_type?: EntityMetadata<string>;
@@ -185,24 +186,32 @@ export function extractTripEntities(
         confirmation_status: isContradictory ? 'disputed' : 'confirmed',
         updated_at: now,
       };
+      if (typeof duration === 'number' && duration > 0 && !isContradictory) {
+        result.stay_duration_nights = {
+          value: duration,
+          source_message_id: sourceMessageId,
+          source_type: 'explicit',
+          confidence: 0.96,
+          confirmation_status: 'confirmed',
+          updated_at: now,
+        };
+      }
     }
   }
 
-  // Fallback: standalone duration
-  if (!result.travel_dates) {
-    const durMatch = lower.match(/\b([0-9]+)\s*nights?\b/);
-    if (durMatch) {
-      const nights = parseInt(durMatch[1], 10);
-      result.travel_dates = {
-        value: {
-          check_in: 'Unspecified',
-          check_out: 'Unspecified',
-          duration_nights: nights,
-        },
+  // Standalone duration is independent of check-in/check-out dates.
+  // A correction such as "7 nights, not 5 nights" resolves to the first stated value.
+  if (!result.stay_duration_nights) {
+    const nightsMatch = normalized.match(/\b([0-9]+)\s*nights?\b/i);
+    const weekMatch = normalized.match(/\b(?:one|a)\s+week\b|\b1\s+week\b/i);
+    const nights = nightsMatch ? parseInt(nightsMatch[1], 10) : weekMatch ? 7 : null;
+    if (nights !== null && Number.isInteger(nights) && nights > 0 && nights <= 365) {
+      result.stay_duration_nights = {
+        value: nights,
         source_message_id: sourceMessageId,
         source_type: 'explicit',
-        confidence: 0.90,
-        confirmation_status: 'detected',
+        confidence: 0.96,
+        confirmation_status: 'confirmed',
         updated_at: now,
       };
     }
@@ -355,14 +364,14 @@ export function extractTripEntities(
 
     // Determine scope
     const isPerNight = /\b(?:per\s*night|\/night|a\s*night|nightly)\b/i.test(normalized) || /(?:প্রতি\s*রাত|\/রাত)/.test(raw);
-    const isTotal = /\b(?:total|entire\s*stay|total\s*budget|all\s*together|total\s+accommodation\s+budget)\b/i.test(normalized) || /(?:টোটাল|মোট|সম্পূর্ণ)/.test(raw);
+    const isTotal = /\b(?:total\s+(?:accommodation\s+)?budget|entire\s+stay|whole\s+stay|whole\s+trip|all\s+together)\b/i.test(normalized) || /(?:টোটাল\s*বাজেট|মোট\s*(?:আবাসন\s*)?বাজেট|সম্পূর্ণ\s*(?:থাকা|ভ্রমণ)|পুরো\s*(?:থাকা|ভ্রমণ))/.test(raw);
     const scope: 'total_stay' | 'per_night' = isPerNight ? 'per_night' : isTotal ? 'total_stay' : (amount > 600 ? 'total_stay' : 'per_night');
 
     let calculatedPerNight: number | undefined;
     if (scope === 'per_night') {
       calculatedPerNight = amount;
-    } else if (result.travel_dates?.value.duration_nights && result.travel_dates.value.duration_nights > 0) {
-      calculatedPerNight = Math.round(amount / result.travel_dates.value.duration_nights);
+    } else if (result.stay_duration_nights?.value && result.stay_duration_nights.value > 0) {
+      calculatedPerNight = Math.round((amount / result.stay_duration_nights.value) * 100) / 100;
     }
 
     result.budget = {

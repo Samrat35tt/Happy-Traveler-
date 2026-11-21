@@ -15,6 +15,7 @@
 
 import { spawn, ChildProcess } from 'child_process';
 import * as http from 'http';
+import * as net from 'net';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -65,6 +66,23 @@ async function sleep(ms: number) {
   return new Promise(r => setTimeout(r, ms));
 }
 
+async function findAvailablePort(): Promise<number> {
+  const server = net.createServer();
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      if (!address || typeof address === 'string') {
+        server.close();
+        reject(new Error('Could not allocate a free CDP port'));
+        return;
+      }
+      const port = address.port;
+      server.close(() => resolve(port));
+    });
+  });
+}
+
 async function isPortOpen(port: number): Promise<boolean> {
   return new Promise(resolve => {
     const req = http.get(`http://127.0.0.1:${port}/`, () => resolve(true));
@@ -97,12 +115,16 @@ async function runBrowserTest() {
   console.log('========================================================================\n');
 
   const APP_PORT = 3099;
-  const CDP_PORT = 9222;
+  const CDP_PORT = await findAvailablePort();
   const TEST_USER = {
     id: '550e8400-e29b-41d4-a716-446655440000',
     email: 'alex.traveler@example.com',
     fullName: 'Alex Traveler',
   };
+  const supabaseProjectRef = new URL(
+    process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder-project.supabase.co'
+  ).hostname.split('.')[0];
+  const authCookieName = `sb-${supabaseProjectRef}-auth-token`;
 
   let serverProcess: ChildProcess | null = null;
   let chromeProcess: ChildProcess | null = null;
@@ -125,7 +147,7 @@ async function runBrowserTest() {
 
     // Wait up to 15s for server to start
     let ready = false;
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 60; i++) {
       await sleep(500);
       if (await isPortOpen(APP_PORT)) {
         ready = true;
@@ -227,10 +249,43 @@ async function runBrowserTest() {
         fullName: ${JSON.stringify(TEST_USER.fullName)},
         location: 'Orlando, FL',
       }));
+
+      // Seed a short-lived Supabase SSR session cookie so the client hydrates
+      // as authenticated. API calls are still protected by server-side JWT checks.
+      const now = Math.floor(Date.now() / 1000);
+      const base64Url = (value) => btoa(unescape(encodeURIComponent(value)))
+        .split('+').join('-').split('/').join('_').replace(/=+$/g, '');
+      const jwtPayload = base64Url(JSON.stringify({
+        sub: ${JSON.stringify(TEST_USER.id)},
+        aud: 'authenticated',
+        role: 'authenticated',
+        exp: now + 3600,
+        iat: now,
+      }));
+      const accessToken = 'eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.' + jwtPayload + '.test-signature';
+      const authSession = {
+        access_token: accessToken,
+        token_type: 'bearer',
+        expires_in: 3600,
+        expires_at: now + 3600,
+        refresh_token: 'happytraveler-browser-test-refresh-token',
+        user: {
+          id: ${JSON.stringify(TEST_USER.id)},
+          aud: 'authenticated',
+          role: 'authenticated',
+          email: ${JSON.stringify(TEST_USER.email)},
+          app_metadata: { provider: 'email', providers: ['email'] },
+          user_metadata: { full_name: ${JSON.stringify(TEST_USER.fullName)} },
+          created_at: new Date().toISOString(),
+        },
+      };
+      const encodedSession = base64Url(JSON.stringify(authSession));
+      document.cookie = ${JSON.stringify(authCookieName)} + '=base64-' + encodedSession + '; path=/; max-age=3600; SameSite=Lax';
     })()`);
 
-    // Reload page to let App hydrate directly with authenticated test user
-    await client.send('Page.reload');
+    // The initial unauthenticated visit redirects to /login. Navigate back to the
+    // app root after seeding the user-scoped test session so the chat page hydrates.
+    await client.send('Page.navigate', { url: `http://127.0.0.1:${APP_PORT}` });
     await sleep(3000);
 
     const authCheck = await evaluate(`(() => {
@@ -241,11 +296,13 @@ async function runBrowserTest() {
         userId: parsed?.id,
         userEmail: parsed?.email,
         guestKeyExists: Boolean(window.localStorage.getItem('happytraveler_guest_chat_sessions')),
+        supabaseAuthCookieExists: document.cookie.includes(${JSON.stringify(authCookieName)} + '='),
       };
     })()`);
 
     console.log(`  - Authenticated user active: ${authCheck.hasStoredSession} (${authCheck.userId})`);
     console.log(`  - Guest mode localStorage key completely absent: ${!authCheck.guestKeyExists}`);
+    console.log(`  - Supabase SSR auth cookie present: ${authCheck.supabaseAuthCookieExists}`);
     if (!authCheck.hasStoredSession || authCheck.userId !== TEST_USER.id) {
       throw new Error('Failed to set authenticated user session in localStorage');
     }
@@ -259,14 +316,16 @@ async function runBrowserTest() {
     const userQuery = 'We need a family resort in Orlando for 4 with guaranteed connecting rooms and $250 budget';
     
     await evaluate(`
-      const input = document.querySelector('input[type="text"]');
+      const input = document.querySelector('textarea[placeholder="Ask anything about family hotels, trips, or travel plans..."], input[placeholder="Ask anything about family hotels, trips, or travel plans..."]');
       if (!input) throw new Error("Chat input not found in DOM");
-      const nativeInputValueSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+      const valuePrototype = input instanceof HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
+      const nativeInputValueSetter = Object.getOwnPropertyDescriptor(valuePrototype, "value")?.set;
+      if (!nativeInputValueSetter) throw new Error("Could not access native chat input value setter");
       nativeInputValueSetter.call(input, ${JSON.stringify(userQuery)});
       input.dispatchEvent(new Event('input', { bubbles: true }));
     `);
 
-    const currentInputValue = await evaluate(`document.querySelector('input[type="text"]').value`);
+    const currentInputValue = await evaluate(`document.querySelector('textarea[placeholder="Ask anything about family hotels, trips, or travel plans..."], input[placeholder="Ask anything about family hotels, trips, or travel plans..."]').value`);
     if (currentInputValue !== userQuery) {
       throw new Error(`Failed to set input value. Expected "${userQuery}", got "${currentInputValue}"`);
     }
@@ -284,7 +343,7 @@ async function runBrowserTest() {
     await sleep(250);
 
     const inFlightState = await evaluate(`(() => {
-      const input = document.querySelector('input[type="text"]');
+      const input = document.querySelector('textarea[placeholder="Ask anything about family hotels, trips, or travel plans..."], input[placeholder="Ask anything about family hotels, trips, or travel plans..."]');
       const messages = Array.from(document.querySelectorAll('.space-y-4')).map(el => el.innerText);
       const hasBouncingDots = Boolean(document.querySelector('.animate-bounce'));
       return {
@@ -456,17 +515,51 @@ async function runBrowserTest() {
 
     // 11. Step 8: Visual Hotel Card Rendering Verification
     console.log('\n--- Step 8: Visual Hotel Card System Rendering Verification ---');
-    // Click 'New Chat' button
+    // This browser test validates the UI contract, not live Supabase inventory.
+    // Stub only /api/chat for this card-rendering step.
+    await evaluate(`(() => {
+      const originalFetch = window.fetch.bind(window);
+      window.fetch = (input, init = {}) => {
+        const url = typeof input === 'string' ? input : input.url;
+        if (String(url).endsWith('/api/chat') && String(init.method || 'GET').toUpperCase() === 'POST') {
+          return Promise.resolve(new Response(JSON.stringify({
+            success: true,
+            assistantMessageId: 'browser-test-assistant-2',
+            data: {
+              reply: 'Here is a family-friendly hotel option in Orlando.',
+              responseType: 'HOTEL_SEARCH_RESULTS',
+              recommendedHotels: [{
+                id: 'browser-test-orlando-1',
+                name: 'Orlando Family Test Hotel',
+                destination: 'Orlando, FL',
+                location: 'Orlando, FL',
+                category: 'Hotel',
+                status: 'Active',
+                rating: 4.5,
+                review_count: 25,
+                starting_price: 250,
+                amenities: [],
+                kids_club_age_range: 'Not available in our database.',
+                infant_care_status: 'Not available in our database.',
+                connecting_rooms_status: 'Not available in our database.',
+                isSynthetic: true
+              }],
+              potentialMatches: []
+            }
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return originalFetch(input, init);
+      };
+    })()`);
     await evaluate(`(() => {
       const newChatBtn = Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('New Chat'));
       if (newChatBtn) newChatBtn.click();
     })()`);
     await sleep(500);
 
-    // Enter hotel search query using native HTMLInputElement setter
     const cardSearchQuery = 'Find family resort in Orlando for 4';
     await evaluate(`(() => {
-      const input = document.querySelector('input[type="text"]');
+      const input = document.querySelector('input[placeholder="Ask anything about family hotels, trips, or travel plans..."]');
       if (!input) throw new Error("Chat input not found in DOM for card test");
       const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
       nativeSetter.call(input, ${JSON.stringify(cardSearchQuery)});

@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start -p ${PORT:-10000}",
     "lint": "next lint",
-    "test": "npx tsx scripts/test-production-bug-remediation.ts && npx tsx scripts/automated-hotel-qa-and-regression.ts && npx tsx scripts/verify-mandatory-matching.ts && npx tsx scripts/verify-rag-engine.ts && npx tsx scripts/verify-google-maps-integration.ts && npx tsx scripts/verify-phase5-family-traveler.ts && npx tsx scripts/test-phase2-laundry-and-response-accuracy.ts && npx tsx scripts/test-phase2-complete-remediation.ts && npx tsx scripts/test-phase2-ui-e2e-verification.ts",
+    "test": "npx tsx scripts/test-phase2-budget-duration.ts && npx tsx scripts/test-production-bug-remediation.ts && npx tsx scripts/automated-hotel-qa-and-regression.ts && npx tsx scripts/verify-mandatory-matching.ts && npx tsx scripts/verify-rag-engine.ts && npx tsx scripts/verify-google-maps-integration.ts && npx tsx scripts/verify-phase5-family-traveler.ts && npx tsx scripts/test-phase2-laundry-and-response-accuracy.ts && npx tsx scripts/test-phase2-complete-remediation.ts && npx tsx scripts/test-phase2-ui-e2e-verification.ts",
     "test:phase2": "npx tsx scripts/test-phase2-laundry-and-response-accuracy.ts && npx tsx scripts/test-phase2-complete-remediation.ts && npx tsx scripts/test-phase2-ui-e2e-verification.ts",
     "test:browser": "npx tsx scripts/test-real-browser-disappearing-input.ts",
     "test:all": "npm test && npm run test:browser",

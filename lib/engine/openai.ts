@@ -121,6 +121,8 @@ JSON schema required:
 {
   "destination": string | null,
   "maxBudgetPerNight": number | null,
+  "totalStayBudget": number | null,
+  "budgetScope": "TOTAL_STAY" | "PER_NIGHT" | "UNKNOWN",
   "minRating": number | null,
   "kidsAges": number[],
   "adultsCount": number | null,
@@ -167,7 +169,7 @@ Extraction Rules:
   * If they mention in-suite washer/dryer specifically, set requiresInSuiteLaundry to true.
   * If washer, dryer, or laundry facilities mentioned, set requiresLaundry to true.
 - Shuttle / Theme Parks: If they ask for theme park shuttles, park transportation, Disney or Universal shuttles, set requiresShuttle to true.
-- Budget: Extract any max price mentioned per night (e.g. "under $500", "budget 300", "৪০০ ডলারের মধ্যে") into maxBudgetPerNight (numeric integer).
+- Budget: If the user explicitly gives a total/entire-stay budget, put the amount in totalStayBudget and set budgetScope to TOTAL_STAY; never put it in maxBudgetPerNight. Only extract a nightly limit into maxBudgetPerNight when the user explicitly says per night/nightly. Set budgetScope to PER_NIGHT for explicit nightly limits, otherwise UNKNOWN.
 - Amenities: Extract any amenities like Pool, Kids Club, Water Park, Beach, Breakfast, Spa, Kitchen, Laundry, Shuttle.
 - Summary: Provide a 1-sentence summary of the parent's core intent.
 - Return ONLY valid JSON.
@@ -184,6 +186,14 @@ Extraction Rules:
     });
 
     const parsed = JSON.parse(response.choices[0]?.message?.content || '{}');
+    const explicitPerNightBudget = /\b(?:per\s*night|nightly|a\s*night|each\s*night)\b/i.test(userMessage);
+    const explicitTotalStayBudget = !explicitPerNightBudget && /\b(?:total\s+(?:accommodation\s+)?budget|entire\s+stay|whole\s+stay|whole\s+trip|all\s+together)\b/i.test(userMessage);
+    const explicitBudgetAmount = userMessage.match(/\$\s*([0-9][0-9,]*)|\b(?:budget|accommodation)\D{0,24}([0-9][0-9,]*)/i);
+    const finalTotalStayBudget = explicitTotalStayBudget
+      ? (typeof parsed.totalStayBudget === 'number' ? parsed.totalStayBudget : explicitBudgetAmount ? parseInt((explicitBudgetAmount[1] || explicitBudgetAmount[2]).replace(/,/g, ''), 10) : null)
+      : null;
+    const finalNightlyBudget = explicitTotalStayBudget ? null : (typeof parsed.maxBudgetPerNight === 'number' ? parsed.maxBudgetPerNight : null);
+    const finalBudgetScope = explicitTotalStayBudget ? 'TOTAL_STAY' : explicitPerNightBudget ? 'PER_NIGHT' : 'UNKNOWN';
     const finalKidsAges = Array.isArray(parsed.kidsAges) && parsed.kidsAges.length > 0 ? parsed.kidsAges : contextAges;
 
     const rawTotalGuests = typeof parsed.totalGuests === 'number' ? parsed.totalGuests : null;
@@ -238,7 +248,9 @@ Extraction Rules:
 
     return {
       destination: parsed.destination || familyContext?.destination || null,
-      maxBudgetPerNight: typeof parsed.maxBudgetPerNight === 'number' ? parsed.maxBudgetPerNight : null,
+      maxBudgetPerNight: finalNightlyBudget,
+      totalStayBudget: finalTotalStayBudget,
+      budgetScope: finalBudgetScope,
       minRating: typeof parsed.minRating === 'number' ? parsed.minRating : null,
       kidsAges: finalKidsAges,
       adultsCount: rawAdults,
@@ -578,7 +590,7 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   const hasTeens = detectedAges.some(a => a >= 13 && a <= 17) || /teen|teenager|older\s*kids|কিশোর/i.test(lower);
   const requiresShuttle = !isNegated(/shuttle|শাটল/i) && /shuttle|transportation|disney\s*transport|universal\s*transport|park\s*access|skyliner|শাটল/i.test(lower);
 
-  // 5. Price Budget per Night (supports $0, negative budgets, and positive limits)
+  // 5. Budget parsing keeps total-stay and per-night amounts separate.
   let maxBudget: number | null = null;
   const budgetMatch = lower.match(/(?:budget|বাজেট)\s*(?:is|of|:)?\s*(-?\s*\$|\$?\s*-?)\s*([0-9,]+)|(?<!(?:infant|child|kid|age|aged|baby)\s+)(?:under|below|less than|up to)\s*(?:is|of|:)?\s*(-?\s*\$|\$?\s*-?)\s*([0-9,]+)/i);
   const directPriceMatch = lower.match(/(?:^|\s)(?:-\$|\$-|\$)\s*([0-9,]+)(?:\s*(?:\/|\s*a\s*|\s*per\s*)night)?/i);
@@ -603,6 +615,11 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     const val = parseInt(currencyMatch[1].replace(/[^0-9]/g, ''), 10);
     maxBudget = isNeg || val <= 0 ? 0 : val;
   }
+
+  const explicitPerNightBudget = /\b(?:per\s*night|nightly|a\s*night|each\s*night)\b/i.test(lower);
+  const explicitTotalStayBudget = !explicitPerNightBudget && /\b(?:total\s+(?:accommodation\s+)?budget|entire\s+stay|whole\s+stay|whole\s+trip|all\s+together)\b/i.test(lower);
+  const totalStayBudget = explicitTotalStayBudget ? maxBudget : null;
+  if (explicitTotalStayBudget) maxBudget = null;
 
   // 6. Preferred Category
   let preferredCategory: ParsedTripIntent['preferredCategory'] = null;
@@ -757,12 +774,14 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     else mandatoryRequirements.push('kids_club');
   }
 
-  const hasMandatoryBudget = Boolean(maxBudget !== null && (lower.includes('under') || lower.includes('below') || lower.includes('max') || lower.includes('strictly') || lower.includes('budget') || lower.includes('বাজেট')));
+  const hasMandatoryBudget = Boolean((maxBudget !== null || totalStayBudget !== null) && (lower.includes('under') || lower.includes('below') || lower.includes('max') || lower.includes('strictly') || lower.includes('budget') || lower.includes('বাজেট')));
   if (hasMandatoryBudget) mandatoryRequirements.push('budget');
 
   return {
     destination,
     maxBudgetPerNight: typeof maxBudget === 'number' ? maxBudget : null,
+    totalStayBudget: typeof totalStayBudget === 'number' ? totalStayBudget : null,
+    budgetScope: explicitTotalStayBudget ? 'TOTAL_STAY' : explicitPerNightBudget ? 'PER_NIGHT' : 'UNKNOWN',
     minRating: lower.includes('luxury') || lower.includes('5 star') || lower.includes('সেরা') ? 4.6 : null,
     kidsAges: detectedAges,
     adultsCount,

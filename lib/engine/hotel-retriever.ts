@@ -86,7 +86,7 @@ const COMMON_US_STATES = new Set([
 
 function getSupabaseClient(): SupabaseClient | null {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-  const isPlaceholderUrl = !supabaseUrl || supabaseUrl.includes('placeholder-project');
+  const isPlaceholderUrl = !supabaseUrl || /placeholder[-_](?:project|ci)/i.test(supabaseUrl);
   if (isPlaceholderUrl) return null;
 
   const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
