@@ -249,6 +249,19 @@ test('clarification records survive Phase 2 context reconstruction and canonical
   assert.equal(adapted.clarifications.destination.ask_count, 1);
 });
 
+test('context reconstruction preserves conflicted canonical requirements', () => {
+  const initial = withRequirement('kitchen', true);
+  const conflicted = markRequirementConflict(initial, 'kitchen', false, 'Conflicting kitchen preference');
+  const rawState = { ...conflicted.updatedState, raw_context: {} };
+  const context = ensureCanonicalContext(rawState, 'conflict-roundtrip');
+  const reconstructed = context.requirements.find((requirement) => requirement.field === 'kitchen');
+  assert.equal(reconstructed?.status, 'CONTRADICTED');
+
+  const adapted = adaptContextToCanonicalState(context);
+  const canonical = Object.values(adapted.active_requirements).find((requirement) => requirement.field === 'kitchen');
+  assert.equal(canonical?.status, 'CONFLICTED');
+});
+
 test('API-path clarification manager resolves a pending answer without replaying requirement transitions', () => {
   const initial = withRequirement('destination', 'Orlando, FL');
   const question = recordClarificationQuestion(initial, {
