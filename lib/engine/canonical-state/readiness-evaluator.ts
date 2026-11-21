@@ -16,12 +16,23 @@ export interface ReadinessOptions {
   comparisonTargets?: string[];
 }
 
-function hasUsableValue(value: unknown): boolean {
+function hasUsableValue(field: RequirementField, value: unknown): boolean {
   if (value === null || value === undefined) return false;
+  if (field === 'destination') {
+    return typeof value === 'string' && value.trim().length > 0;
+  }
   if (typeof value === 'string') return value.trim().length > 0;
-  if (typeof value === 'number') return Number.isFinite(value);
-  if (Array.isArray(value)) return value.length > 0;
-  return true;
+  if (typeof value === 'number') return Number.isFinite(value) && value >= 0;
+  if (Array.isArray(value)) {
+    return value.length > 0 && value.every((item) =>
+      item !== null && item !== undefined &&
+      (typeof item !== 'string' || item.trim().length > 0)
+    );
+  }
+  if (typeof value === 'object') {
+    return Object.keys(value as Record<string, unknown>).length > 0;
+  }
+  return typeof value === 'boolean';
 }
 
 function formatRequirementValue(field: RequirementField, value: unknown): string {
@@ -132,13 +143,16 @@ export function evaluateOperationReadiness(
   for (const field of policy.requiredFields) {
     if (field === 'comparison_targets') {
       const minimum = policy.minimumComparisonTargets ?? 2;
-      const targets = [...new Set((options?.comparisonTargets || []).map((target) => target.trim()).filter(Boolean))];
+      const targets = [...new Set((options?.comparisonTargets || [])
+        .filter((target): target is string => typeof target === 'string')
+        .map((target) => target.trim())
+        .filter(Boolean))];
       if (targets.length < minimum) missingMandatory.push(field);
       continue;
     }
 
     const requirement = getActiveRequirementForField(state, field);
-    if (!requirement || requirement.status !== 'ACTIVE' || !hasUsableValue(requirement.value)) {
+    if (!requirement || requirement.status !== 'ACTIVE' || !hasUsableValue(field, requirement.value)) {
       missingMandatory.push(field);
     }
   }
