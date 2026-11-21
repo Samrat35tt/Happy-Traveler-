@@ -21,6 +21,16 @@ function hasUsableValue(field: RequirementField, value: unknown): boolean {
   if (field === 'destination') {
     return typeof value === 'string' && value.trim().length > 0;
   }
+  if (field === 'adults_count') {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 1;
+  }
+  if (field === 'children_count') {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+  }
+  if (field === 'kids_ages') {
+    return Array.isArray(value) && value.length > 0 &&
+      value.every((age) => typeof age === 'number' && Number.isInteger(age) && age >= 0 && age <= 17);
+  }
   if (typeof value === 'string') return value.trim().length > 0;
   if (typeof value === 'number') return Number.isFinite(value) && value >= 0;
   if (Array.isArray(value)) {
