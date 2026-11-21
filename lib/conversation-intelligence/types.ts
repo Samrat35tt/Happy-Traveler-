@@ -39,7 +39,7 @@ export type RequirementLifecycleState =
   | 'CONTRADICTED';
 
 export type SourceType = 'explicit' | 'inferred' | 'unknown';
-export type ConfirmationStatus = 'detected' | 'confirmed' | 'disputed';
+export type ConfirmationStatus = 'detected' | 'confirmed' | 'disputed' | 'pending_confirmation';
 
 export interface EntityMetadata<T> {
   value: T;
