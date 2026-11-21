@@ -103,6 +103,36 @@ export function ensureCanonicalContext(
       const activeBudget = activeForContext.find(req => req.field === 'budget');
       const activeDuration = activeForContext.find(req => req.field === 'stay_duration');
       const activeDates = activeForContext.find(req => req.field === 'dates');
+      const activeDestination = activeForContext.find(req => req.field === 'destination');
+      const activeAdults = activeForContext.find(req => req.field === 'adults_count');
+      const activeChildren = activeForContext.find(req => req.field === 'children_count');
+      const activeKidsAges = activeForContext.find(req => req.field === 'kids_ages');
+
+      if (activeDestination) {
+        reconstructedContext.destination = {
+          value: String(activeDestination.value),
+          source_message_id: activeDestination.source_message_id,
+          source_type: (activeDestination.provenance || 'EXPLICIT').toLowerCase() as any,
+          confidence: activeDestination.confidence ?? 0.98,
+          confirmation_status: confirmationStatusForRequirement(activeDestination.status),
+          updated_at: activeDestination.updated_at || now,
+        };
+      }
+
+      const travelerRequirements = [activeAdults, activeChildren, activeKidsAges].filter(Boolean) as TravelRequirement[];
+      if (reconstructedContext.travelers && travelerRequirements.length > 0) {
+        const lifecycleStatus = travelerRequirements.some(req => req.status === 'CONFLICTED') ? 'disputed'
+          : travelerRequirements.some(req => req.status === 'PENDING_CONFIRMATION') ? 'pending_confirmation'
+          : travelerRequirements.some(req => req.status === 'DETECTED') ? 'detected'
+          : 'confirmed';
+        reconstructedContext.travelers = {
+          ...reconstructedContext.travelers,
+          confirmation_status: lifecycleStatus,
+          source_message_id: activeAdults?.source_message_id || activeChildren?.source_message_id || activeKidsAges?.source_message_id || reconstructedContext.travelers.source_message_id,
+          confidence: Math.min(...travelerRequirements.map(req => req.confidence ?? 0.95)),
+          updated_at: travelerRequirements.map(req => req.updated_at || now).sort().at(-1) || now,
+        };
+      }
 
       if (activeDuration) {
         reconstructedContext.stay_duration = {
