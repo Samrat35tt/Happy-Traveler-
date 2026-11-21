@@ -262,6 +262,43 @@ test('context reconstruction preserves conflicted canonical requirements', () =>
   assert.equal(canonical?.status, 'CONFLICTED');
 });
 
+test('core travel requirement lifecycle survives Phase 2 context reconstruction and canonical adaptation', () => {
+  const fixtures: Array<{ field: string; value: unknown; context: Record<string, any> }> = [
+    { field: 'destination', value: 'Orlando, FL', context: { destination: { value: 'Orlando, FL', source_message_id: 'test', source_type: 'explicit', confidence: 1, confirmation_status: 'confirmed', updated_at: new Date(0).toISOString() } } },
+    { field: 'dates', value: { checkIn: '2027-02-01', checkOut: '2027-02-05' }, context: { travel_dates: { value: { check_in: '2027-02-01', check_out: '2027-02-05' }, source_message_id: 'test', source_type: 'explicit', confidence: 1, confirmation_status: 'confirmed', updated_at: new Date(0).toISOString() } } },
+    { field: 'adults_count', value: 2, context: { travelers: { value: { adults: 2, children_count: 0, children: [] }, source_message_id: 'test', source_type: 'explicit', confidence: 1, confirmation_status: 'confirmed', updated_at: new Date(0).toISOString() } } },
+    { field: 'budget', value: { amount: 1200, currency: 'USD', scope: 'TOTAL_STAY' }, context: { budget: { value: { amount: 1200, currency: 'USD', scope: 'total_stay' }, source_message_id: 'test', source_type: 'explicit', confidence: 1, confirmation_status: 'confirmed', updated_at: new Date(0).toISOString() } } },
+    { field: 'stay_duration', value: { nights: 4, days: 5 }, context: { stay_duration: { value: { nights: 4, days: 5, source: 'user_explicit', status: 'CONFIRMED' }, source_message_id: 'test', source_type: 'explicit', confidence: 1, confirmation_status: 'confirmed', updated_at: new Date(0).toISOString() } } },
+  ];
+
+  for (const fixture of fixtures) {
+    for (const lifecycle of ['CONFLICTED', 'PENDING_CONFIRMATION'] as const) {
+      const initial = withRequirement(fixture.field, fixture.value);
+      const requirement = Object.values(initial.active_requirements).find((item) => item.field === fixture.field);
+      assert.ok(requirement);
+      const state = {
+        ...initial,
+        active_requirements: {
+          ...initial.active_requirements,
+          [requirement.requirement_id]: { ...requirement, status: lifecycle },
+        },
+        raw_context: fixture.context,
+      };
+      const context = ensureCanonicalContext(state, `core-roundtrip-${fixture.field}-${lifecycle}`);
+      const reconstructedMetadata = fixture.field === 'destination' ? context.context.destination
+        : fixture.field === 'dates' ? context.context.travel_dates
+        : fixture.field === 'budget' ? context.context.budget
+        : fixture.field === 'stay_duration' ? context.context.stay_duration
+        : context.context.travelers;
+      assert.equal(reconstructedMetadata?.confirmation_status, lifecycle === 'CONFLICTED' ? 'disputed' : 'pending_confirmation', `${fixture.field} metadata`);
+
+      const adapted = adaptContextToCanonicalState(context);
+      const adaptedRequirement = Object.values(adapted.active_requirements).find((item) => item.field === fixture.field);
+      assert.equal(adaptedRequirement?.status, lifecycle, `${fixture.field} canonical status`);
+    }
+  }
+});
+
 test('API-path clarification manager resolves a pending answer without replaying requirement transitions', () => {
   const initial = withRequirement('destination', 'Orlando, FL');
   const question = recordClarificationQuestion(initial, {
