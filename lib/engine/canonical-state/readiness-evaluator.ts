@@ -159,7 +159,7 @@ export function evaluateOperationReadiness(
 
   const missingRecommended = policy.recommendedFields.filter((field) => {
     const requirement = getActiveRequirementForField(state, field);
-    return !requirement || !hasUsableValue(requirement.value);
+    return !requirement || !hasUsableValue(field, requirement.value);
   });
 
   if (missingMandatory.length > 0) {
