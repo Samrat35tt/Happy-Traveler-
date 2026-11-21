@@ -30,10 +30,12 @@ export async function POST(req: NextRequest) {
 
   try {
     // 1. Identify Client IP & User Anchor
+    // Vercel supplies these client-IP headers at the trusted edge. Never derive
+    // a pre-authentication rate-limit identity from a caller-controlled auth token.
+    const realIp = req.headers.get('x-real-ip');
     const forwardedFor = req.headers.get('x-forwarded-for');
-    const clientIp = forwardedFor ? forwardedFor.split(',')[0].trim() : '127.0.0.1';
-    const authHeader = req.headers.get('authorization') || '';
-    const rateLimitIdentifier = authHeader.length > 20 ? authHeader.slice(-20) : clientIp;
+    const clientIp = (realIp || forwardedFor?.split(',')[0] || '127.0.0.1').trim();
+    const rateLimitIdentifier = clientIp;
 
     // 2. Automated IP Blacklist Check
     const blacklistStatus = isIpBlacklisted(clientIp);
