@@ -72,6 +72,26 @@ test('hotel discovery requires a destination', () => {
   assert.equal(result.can_proceed, false);
 });
 
+test('hotel discovery rejects blank, non-string and empty-object destinations', () => {
+  for (const invalidDestination of ['   ', 42, {}, [], null]) {
+    const result = evaluateOperationReadiness(
+      makeState([makeRequirement('destination', invalidDestination)]),
+      'HOTEL_DISCOVERY'
+    );
+    assert.equal(result.status, 'INSUFFICIENT_INPUT');
+    assert.deepEqual(result.missing_mandatory_fields, ['destination']);
+    assert.equal(result.can_proceed, false);
+  }
+});
+
+test('comparison targets safely ignore non-string and blank entries', () => {
+  const result = evaluateOperationReadiness(makeState(), 'HOTEL_COMPARISON', {
+    comparisonTargets: ['Hotel A', null as unknown as string, '  ', 7 as unknown as string],
+  });
+  assert.equal(result.status, 'INSUFFICIENT_INPUT');
+  assert.equal(result.can_proceed, false);
+});
+
 test('hotel discovery can proceed without optional dates or occupancy', () => {
   const state = makeState([makeRequirement('destination', 'Orlando, FL')]);
   const result = evaluateOperationReadiness(state, 'HOTEL_DISCOVERY');
