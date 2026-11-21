@@ -97,6 +97,25 @@ test('tentative kitchen language remains undecided and pending confirmation', ()
   assert.equal(result.shouldProceedWithSearch, true);
 });
 
+test('explicit kitchen removal creates a tombstone and explicit re-addition restores it', () => {
+  const initial = stateWith(requirement('kitchen', true), requirement('destination', 'Orlando, FL'));
+  const removed = processCanonicalConversationTurn(initial, {
+    userMessage: 'We no longer need a kitchen.',
+    targetOperation: 'HOTEL_DISCOVERY',
+  });
+  assert.equal(Object.values(removed.updatedState.active_requirements).some((r) => r.field === 'kitchen'), false);
+  assert.equal(Object.values(removed.updatedState.removed_requirements).some((r) => r.field === 'kitchen' && r.status === 'REMOVED'), true);
+
+  const readded = processCanonicalConversationTurn(removed.updatedState, {
+    userMessage: 'Actually, we need a kitchen.',
+    targetOperation: 'HOTEL_DISCOVERY',
+  });
+  const kitchen = Object.values(readded.updatedState.active_requirements).find((r) => r.field === 'kitchen');
+  assert.equal(kitchen?.status, 'ACTIVE');
+  assert.equal(kitchen?.value, true);
+  assert.equal(Object.values(readded.updatedState.removed_requirements).some((r) => r.field === 'kitchen'), false);
+});
+
 test('low-confidence inferred requirements cannot become active', () => {
   const initial = createEmptyCanonicalState('wp2-low-confidence');
   const result = applyRequirementTransition(initial, {
