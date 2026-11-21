@@ -54,7 +54,11 @@ export function ensureCanonicalContext(
             value: req.value,
             classification: req.priority as RequirementClassification,
             source_type: (req.provenance || 'EXPLICIT').toLowerCase() as any,
-            status: req.status === 'REMOVED' ? 'REMOVED' : 'CONFIRMED',
+            status: req.status === 'REMOVED' ? 'REMOVED'
+              : req.status === 'CONFLICTED' ? 'CONTRADICTED'
+              : req.status === 'PENDING_CONFIRMATION' ? 'NEEDS_CLARIFICATION'
+              : req.status === 'DETECTED' ? 'DETECTED'
+              : 'CONFIRMED',
             confidence: req.confidence ?? 0.95,
             source_message_id: req.source_message_id,
             created_at: req.created_at,
