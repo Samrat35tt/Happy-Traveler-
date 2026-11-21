@@ -200,5 +200,6 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
         : undefined,
     },
     lifecycle_history: combinedHistory,
+    clarifications: existingContext?.clarifications || {},
   };
 }

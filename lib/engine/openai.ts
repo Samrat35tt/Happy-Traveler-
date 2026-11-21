@@ -163,7 +163,7 @@ Extraction Rules:
   * If they mention in-suite washer/dryer specifically, set requiresInSuiteLaundry to true.
   * If washer, dryer, or laundry facilities mentioned, set requiresLaundry to true.
 - Shuttle / Theme Parks: If they ask for theme park shuttles, park transportation, Disney or Universal shuttles, set requiresShuttle to true.
-- Budget: Set maxBudgetPerNight ONLY when the user explicitly says per night, nightly, or /night. Never infer nightly scope from amount or amount thresholds. For total/entire-stay wording, populate budgetAmount and budgetScope=TOTAL_STAY, and leave maxBudgetPerNight null. If scope is not explicit, use UNSPECIFIED and leave maxBudgetPerNight null.\n- Stay duration: Extract explicit nights, days, and weeks independently of check-in/check-out dates. One week means 7 nights. Do not invent dates from duration.
+- Budget: Set maxBudgetPerNight ONLY when the user explicitly says per night, nightly, /night, or Bengali equivalents প্রতি রাতে, রাতের জন্য, প্রতি রাত, or রাতপ্রতি. Never infer nightly scope from amount or amount thresholds. For total/entire-stay wording, populate budgetAmount and budgetScope=TOTAL_STAY, and leave maxBudgetPerNight null. If scope is not explicit, use UNSPECIFIED and leave maxBudgetPerNight null.\n- Stay duration: Extract explicit nights, days, and weeks independently of check-in/check-out dates. One week means 7 nights. Do not invent dates from duration.
 - Amenities: Extract any amenities like Pool, Kids Club, Water Park, Beach, Breakfast, Spa, Kitchen, Laundry, Shuttle.
 - Summary: Provide a 1-sentence summary of the parent's core intent.
 - Return ONLY valid JSON.
@@ -181,7 +181,7 @@ Extraction Rules:
 
     const parsed = JSON.parse(response.choices[0]?.message?.content || '{}');
     // Deterministic scope guard: model output cannot promote an unscoped/total amount to nightly.
-    const explicitPerNight = /\b(?:per\s+night|\/night|nightly|a\s+night)\b/i.test(userMessage);
+    const explicitPerNight = /\b(?:per\s+night|\/night|nightly|a\s+night)\b|(?:প্রতি\s*রাত(?:ে|ের)?|রাতের\s+জন্য|রাত্রির\s+জন্য|রাতপ্রতি)/i.test(userMessage);
     const explicitTotalStay = /\b(?:total(?:\s+accommodation)?\s+budget|entire\s+stay|whole\s+stay|total\s+stay|all\s+nights)\b/i.test(userMessage);
     const rawBudgetMatch = userMessage.match(/\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i) ||
       userMessage.match(/\b(?:budget|cap|limit)\s*(?:is|of|to|:|=)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i);
@@ -632,7 +632,7 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   }
 
   // Budget scope is explicit; an amount alone is never a nightly limit.
-  const explicitPerNight = /\b(?:per\s+night|\/night|nightly|a\s+night)\b/i.test(lower);
+  const explicitPerNight = /\b(?:per\s+night|\/night|nightly|a\s+night)\b|(?:প্রতি\s*রাত(?:ে|ের)?|রাতের\s+জন্য|রাত্রির\s+জন্য|রাতপ্রতি)/i.test(lower);
   const explicitTotalStay = /\b(?:total(?:\s+accommodation)?\s+budget|entire\s+stay|whole\s+stay|total\s+stay|all\s+nights)\b/i.test(lower);
   const budgetAmount = maxBudget;
   const budgetScope = explicitPerNight ? 'PER_NIGHT' : explicitTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';

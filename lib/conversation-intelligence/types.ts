@@ -3,6 +3,8 @@
  * Core Type Definitions & Standardized Contracts
  */
 
+import type { FieldClarificationRecord } from '../engine/canonical-state/types';
+
 export type PrimaryIntent =
   | 'HOTEL_SEARCH'
   | 'HOTEL_INFORMATION'
@@ -37,7 +39,7 @@ export type RequirementLifecycleState =
   | 'CONTRADICTED';
 
 export type SourceType = 'explicit' | 'inferred' | 'unknown';
-export type ConfirmationStatus = 'detected' | 'confirmed' | 'disputed';
+export type ConfirmationStatus = 'detected' | 'confirmed' | 'disputed' | 'pending_confirmation';
 
 export interface EntityMetadata<T> {
   value: T;
@@ -194,4 +196,6 @@ export interface CanonicalConversationContext {
   context_changes: ContextChangeType[];
   readiness: ReadinessEvaluation;
   lifecycle_history: RequirementHistoryEntry[];
+  /** Canonical Phase 3 clarification state persisted across API turns. */
+  clarifications?: Record<string, FieldClarificationRecord>;
 }

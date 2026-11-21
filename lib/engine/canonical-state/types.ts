@@ -46,14 +46,16 @@ export type TravelOperation =
   | 'GENERAL_TRAVEL_QUESTION'
   | 'DESTINATION_DISCOVERY'
   | 'HOTEL_DISCOVERY'
-  | 'LIVE_AVAILABILITY'
-  | 'HOTEL_COMPARISON';
+  | 'HOTEL_INFORMATION'
+  | 'HOTEL_COMPARISON'
+  | 'LIVE_AVAILABILITY';
 
 export type ReadinessStatus =
   | 'READY'
   | 'NEEDS_CLARIFICATION'
   | 'INSUFFICIENT_INPUT'
-  | 'CONFLICTED';
+  | 'CONFLICTED'
+  | 'UNSUPPORTED_OPERATION';
 
 export type ClarificationStatus =
   | 'PENDING'
@@ -102,6 +104,13 @@ export interface TravelRequirement {
   removed_at: string | null; // ISO 8601 (tombstone marker)
   supersedes_requirement_id: string | null;
   conflict_with_id?: string | null;
+  /** Incoming value retained separately while a field is conflicted. */
+  conflicting_value?: any;
+  conflicting_budget_metadata?: {
+    amount: number;
+    currency: string;
+    scope: 'TOTAL_STAY' | 'PER_NIGHT';
+  };
   notes?: string;
   budget_metadata?: {
     amount: number;
@@ -132,6 +141,13 @@ export interface RequirementLifecycleEvent {
 /**
  * Per-field clarification tracker following Section 8.
  */
+export type ClarificationResponseType =
+  | 'ANSWER'
+  | 'UNCERTAIN'
+  | 'SKIPPED'
+  | 'FLEXIBLE'
+  | 'LOW_CONFIDENCE';
+
 export interface FieldClarificationRecord {
   field: RequirementField;
   reason: string;
@@ -141,13 +157,23 @@ export interface FieldClarificationRecord {
   status: ClarificationStatus;
   created_at: string;
   updated_at: string;
+  /** Stable identity for the currently pending question. */
+  question_id?: string;
+  /** Operation whose readiness check required this clarification. */
+  operation?: string;
+  /** Conversation turn when the latest question was emitted. */
+  last_asked_turn?: number;
+  /** Classification of the latest response, used for safe re-asking. */
+  last_response_type?: ClarificationResponseType;
+  resolved_at?: string | null;
+  response_message_id?: string | null;
 }
 
 /**
  * Result of evaluating operational readiness following Section 7.
  */
 export interface OperationReadinessResult {
-  operation: TravelOperation;
+  operation: string;
   status: ReadinessStatus;
   missing_mandatory_fields: RequirementField[];
   missing_recommended_fields: RequirementField[];

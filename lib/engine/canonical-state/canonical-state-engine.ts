@@ -21,7 +21,7 @@ import {
 } from './lifecycle-engine';
 import { classifyContextChange, ClassificationResult } from './change-classifier';
 import { evaluateOperationReadiness } from './readiness-evaluator';
-import { recordClarificationQuestion, recordClarificationResponse } from './clarification-manager';
+import { manageClarificationForReadiness } from './clarification-manager';
 import { ParsedTripIntent } from '../types';
 
 export interface ProcessTurnInput {
@@ -133,7 +133,7 @@ export function mapCanonicalStateToParsedIntent(
   const stayDurationDays = typeof durationValue?.days === 'number' ? durationValue.days : null;
   const averageNightlyBudget = budgetScope === 'TOTAL_STAY' && totalStayBudget !== null &&
     stayDurationNights !== null && stayDurationNights > 0
-      ? totalStayBudget / stayDurationNights
+      ? Math.round((totalStayBudget / stayDurationNights) * 100) / 100
       : null;
 
   const hasMandatoryBudget = Boolean(budgetReq && (budgetReq.priority === 'MUST_HAVE' || Boolean(maxBudgetPerNight || totalStayBudget)));
@@ -242,32 +242,27 @@ export function processCanonicalConversationTurn(
   // 1. Classify Context Change
   const classification = classifyContextChange(input.userMessage, state);
 
-  // If vague or empty ("something nice", "hello"), return no fabricated search
+  // Vague or empty messages never trigger retrieval. If the caller explicitly
+  // requested an operation that needs missing information, track that question
+  // through the same clarification lifecycle rather than emitting an untracked prompt.
   if (classification.isVagueOrUnspecified) {
     const operation = input.targetOperation || 'GENERAL_TRAVEL_QUESTION';
     const readiness = evaluateOperationReadiness(state, operation);
+    const clarificationResult = manageClarificationForReadiness(state, {
+      userMessage: input.userMessage,
+      readiness,
+      operation,
+      sourceMessageId: input.sourceMessageId,
+      signals: classification.signals,
+    });
     return {
-      updatedState: state,
+      updatedState: clarificationResult.updatedState,
       readiness,
       classification,
-      parsedIntent: mapCanonicalStateToParsedIntent(state, input.userMessage),
-      clarificationPrompt: 'I would love to help you plan! Which city or destination are you and your family considering?',
+      parsedIntent: mapCanonicalStateToParsedIntent(clarificationResult.updatedState, input.userMessage),
+      clarificationPrompt: clarificationResult.clarificationPrompt,
       shouldProceedWithSearch: false,
     };
-  }
-
-  // 2. Check pending clarifications against incoming customer response
-  for (const [field, clarif] of Object.entries(state.clarifications)) {
-    if (clarif.status === 'PENDING') {
-      const matchingSignal = classification.signals.find((s) => s.field === field);
-      if (matchingSignal) {
-        state = recordClarificationResponse(state, {
-          field,
-          response: input.userMessage,
-          isResolved: true,
-        });
-      }
-    }
   }
 
   // 3. Apply Lifecycle Transitions for each classified signal
@@ -278,13 +273,15 @@ export function processCanonicalConversationTurn(
         signal.field,
         signal.value,
         signal.reason,
-        input.sourceMessageId
+        input.sourceMessageId,
+        signal.budget_metadata
       );
       state = conflictRes.updatedState;
     } else {
       const transitionRes = applyRequirementTransition(state, {
         field: signal.field,
         value: signal.value,
+        budget_metadata: signal.budget_metadata,
         priority: signal.priority,
         provenance: signal.provenance,
         confidence: signal.confidence,
@@ -333,21 +330,16 @@ export function processCanonicalConversationTurn(
     };
   }
 
-  // 6. Manage Clarifications if needed
-  let clarificationPrompt: string | undefined;
-  if (readiness.status === 'INSUFFICIENT_INPUT' || readiness.status === 'CONFLICTED' || readiness.status === 'NEEDS_CLARIFICATION') {
-    if (readiness.clarification_needed) {
-      const clarifRes = recordClarificationQuestion(state, {
-        field: readiness.clarification_needed.field,
-        question: readiness.clarification_needed.suggested_question,
-        reason: readiness.clarification_needed.reason,
-      });
-      state = clarifRes.updatedState;
-      clarificationPrompt = clarifRes.shouldAsk
-        ? readiness.clarification_needed.suggested_question
-        : clarifRes.alternativeNextStep;
-    }
-  }
+  // 6. Manage clarification responses and questions through one lifecycle owner.
+  const clarificationResult = manageClarificationForReadiness(state, {
+    userMessage: input.userMessage,
+    readiness,
+    operation: targetOp,
+    sourceMessageId: input.sourceMessageId,
+    signals: classification.signals,
+  });
+  state = clarificationResult.updatedState;
+  const clarificationPrompt = clarificationResult.clarificationPrompt;
 
   const parsedIntent = mapCanonicalStateToParsedIntent(state, input.userMessage);
   const shouldProceedWithSearch = readiness.status === 'READY' && readiness.can_proceed;

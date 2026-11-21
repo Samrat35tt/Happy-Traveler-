@@ -312,8 +312,22 @@ test('canonical classifier preserves total budget scope and parses comma-separat
   const state = createEmptyCanonicalState('budget-test');
   const result = classifyContextChange('Our total accommodation budget is now $2,000 for the entire stay.', state);
   const budget = result.signals.find(signal => signal.field === 'budget');
-  assert.equal(budget?.value.amount, 2000);
-  assert.equal(budget?.value.scope, 'TOTAL_STAY');
+  assert.equal(budget?.value, 2000);
+  assert.equal(budget?.budget_metadata?.amount, 2000);
+  assert.equal(budget?.budget_metadata?.scope, 'TOTAL_STAY');
+});
+
+test('Bengali per-night budget wording is recognized by fallback and canonical classifiers', () => {
+  const message = 'আমাদের দুইটা বাচ্চা আছে, একজনের বয়স ৪ বছর আরেকজনের ১ বছর। আমরা অরল্যান্ডো যেতে চাই, বাজেট রাতের জন্য ৪০০ ডলার। কিডস ক্লাব আর কানেক্টিং রুম দরকার।';
+  const intent = fallbackRuleBasedParser(message, []);
+  assert.equal(intent.maxBudgetPerNight, 400);
+  assert.equal(intent.budgetAmount, 400);
+  assert.equal(intent.budgetScope, 'PER_NIGHT');
+
+  const result = classifyContextChange(message, createEmptyCanonicalState('bengali-nightly-budget'));
+  const budget = result.signals.find(signal => signal.field === 'budget');
+  assert.equal(budget?.value, 400);
+  assert.equal(budget?.budget_metadata?.scope, 'PER_NIGHT');
 });
 
 test('canonical classifier extracts five nights without adding dates', () => {
@@ -338,7 +352,9 @@ test('canonical nightly average recalculates when duration changes from five to 
   assert.equal(state.nightly_budget?.amount, 400);
   state = processCanonicalConversationTurn(state, { userMessage: 'We will stay for 7 nights, not 5.' }).updatedState;
   assert.equal(state.nightly_budget?.amount, 285.71);
-  assert.equal(getActiveRequirementForField(state, 'budget')?.value.amount, 2000);
+  const budgetRequirement = getActiveRequirementForField(state, 'budget');
+  assert.equal(budgetRequirement?.value, 2000);
+  assert.equal(budgetRequirement?.budget_metadata?.scope, 'TOTAL_STAY');
   assert.equal(getActiveRequirementForField(state, 'stay_duration')?.value.nights, 7);
 });
 
@@ -432,6 +448,9 @@ test('arrival and departure dates are extracted separately from duration', () =>
   const extracted = extractTripEntities('We arrive June 10 and leave June 15.');
   assert.equal(extracted.travel_dates?.value.check_in, 'June 10');
   assert.equal(extracted.travel_dates?.value.check_out, 'June 15');
+  const lowercase = extractTripEntities('we arrive june 10 and leave june 15.');
+  assert.equal(lowercase.travel_dates?.value.check_in, 'June 10');
+  assert.equal(lowercase.travel_dates?.value.check_out, 'June 15');
   assert.equal(extracted.stay_duration, undefined);
 });
 

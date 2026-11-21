@@ -119,8 +119,8 @@ export function extractTripEntities(
   const arrivalMatch = raw.match(/\b(?:arrive|arrival|check-?in)\s+(?:on\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})\b/i);
   const departureMatch = raw.match(/\b(?:leave|leaving|depart|departure|check-?out)\s+(?:on\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})\b/i);
   if (arrivalMatch && departureMatch) {
-    const checkIn = `${arrivalMatch[1]} ${arrivalMatch[2]}`;
-    const checkOut = `${departureMatch[1]} ${departureMatch[2]}`;
+    const checkIn = `${arrivalMatch[1].charAt(0).toUpperCase()}${arrivalMatch[1].slice(1).toLowerCase()} ${arrivalMatch[2]}`;
+    const checkOut = `${departureMatch[1].charAt(0).toUpperCase()}${departureMatch[1].slice(1).toLowerCase()} ${departureMatch[2]}`;
     const sameMonth = arrivalMatch[1].toLowerCase().slice(0, 3) === departureMatch[1].toLowerCase().slice(0, 3);
     const dayDifference = parseInt(departureMatch[2], 10) - parseInt(arrivalMatch[2], 10);
     result.travel_dates = {
@@ -141,9 +141,10 @@ export function extractTripEntities(
 
   const dateMatch = raw.match(dateRegex);
   if (dateMatch && !result.travel_dates) {
-    const startMonth = dateMatch[1];
+    const startMonth = `${dateMatch[1].charAt(0).toUpperCase()}${dateMatch[1].slice(1).toLowerCase()}`;
     const startDay = dateMatch[2];
-    const endMonth = dateMatch[3] || startMonth;
+    const rawEndMonth = dateMatch[3] || dateMatch[1];
+    const endMonth = `${rawEndMonth.charAt(0).toUpperCase()}${rawEndMonth.slice(1).toLowerCase()}`;
     const endDay = dateMatch[4];
 
     if (endDay) {

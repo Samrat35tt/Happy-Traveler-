@@ -37,8 +37,10 @@ import {
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { processCanonicalConversationTurn, mapCanonicalStateToParsedIntent } from './canonical-state/canonical-state-engine';
 import { createEmptyCanonicalState, getActiveRequirementForField } from './canonical-state/lifecycle-engine';
+import { classifyContextChange } from './canonical-state/change-classifier';
+import { manageClarificationForReadiness } from './canonical-state/clarification-manager';
 import { applyGenericTombstoneSuppression } from './canonical-state/tombstone-enforcer';
-import type { CanonicalConversationState } from './canonical-state/types';
+import type { CanonicalConversationState, OperationReadinessResult } from './canonical-state/types';
 
 function getSupabaseClient() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://placeholder-project.supabase.co";
@@ -498,20 +500,32 @@ export async function runHappyTravelerEngine(
   let turnResult: { updatedState: CanonicalConversationState; readiness: any; parsedIntent: any; clarificationPrompt?: string };
 
   if (rawCanonical && rawCanonical.active_requirements && rawCanonical.schema_version) {
-    // Authoritative Phase 2 pipeline already resolved in chat route
-    activeCanonicalState = rawCanonical;
+    // Phase 2 has already applied requirement transitions. Run only the Phase 3
+    // clarification lifecycle here so API turns retain question/answer tracking.
+    const readiness: OperationReadinessResult = rawCanonical.readiness || {
+      operation: 'HOTEL_DISCOVERY',
+      status: 'INSUFFICIENT_INPUT',
+      missing_mandatory_fields: [],
+      missing_recommended_fields: [],
+      conflicted_fields: [],
+      can_proceed: false,
+    };
+    const clarificationClassification = classifyContextChange(userMessage, rawCanonical);
+    const managedClarification = manageClarificationForReadiness(rawCanonical, {
+      userMessage,
+      readiness,
+      operation: readiness.operation || 'HOTEL_DISCOVERY',
+      signals: clarificationClassification.signals,
+    });
+    activeCanonicalState = {
+      ...managedClarification.updatedState,
+      readiness,
+    };
     turnResult = {
       updatedState: activeCanonicalState,
-      readiness: activeCanonicalState.readiness || {
-        operation: 'HOTEL_DISCOVERY',
-        status: 'INSUFFICIENT_INPUT',
-        missing_mandatory_fields: [],
-        missing_recommended_fields: [],
-        conflicted_fields: [],
-        can_proceed: false,
-      },
+      readiness,
       parsedIntent: mapCanonicalStateToParsedIntent(activeCanonicalState),
-      clarificationPrompt: activeCanonicalState.readiness?.clarification_needed?.suggested_question,
+      clarificationPrompt: managedClarification.clarificationPrompt,
     };
   } else {
     const currentCanonicalState = (rawCanonical && rawCanonical.active_requirements)
@@ -893,7 +907,7 @@ export async function runHappyTravelerEngine(
 
   // If destination is missing: ask clarification!
   if (!parsedIntent.destination) {
-    let clarificationReply = classification.clarificationPrompt;
+    let clarificationReply = turnResult.clarificationPrompt || classification.clarificationPrompt;
     const preferredDestinations = familyContext?.userPreferences?.preferredDestinations || (familyContext as any)?.preferredDestinations;
     const prefDestStr = Array.isArray(preferredDestinations) && preferredDestinations.length > 0 ? preferredDestinations.join(', ') : null;
 

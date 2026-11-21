@@ -15,10 +15,17 @@ import {
 } from './types';
 import { getActiveRequirementForField, getRemovedRequirementForField } from './lifecycle-engine';
 
+function normalizeBengaliNumerals(value: string): string {
+  const digits = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
+  return digits.reduce((normalized, digit, index) =>
+    normalized.replace(new RegExp(digit, 'g'), String(index)), value);
+}
+
 export interface ClassifiedSignal {
   changeType: ContextChangeType;
   field: RequirementField;
   value: any;
+  budget_metadata?: TravelRequirement['budget_metadata'];
   priority: RequirementPriority;
   provenance: RequirementProvenance;
   confidence: number;
@@ -80,7 +87,7 @@ export function classifyContextChange(
   state: CanonicalConversationState
 ): ClassificationResult {
   const text = (message || '').trim();
-  const lower = text.toLowerCase();
+  const lower = normalizeBengaliNumerals(text).toLowerCase();
   const signals: ClassifiedSignal[] = [];
 
   // Guard against meaningless or vague inputs ("something nice", "anything good")
@@ -625,9 +632,10 @@ export function classifyContextChange(
   if (isoDateMatch) {
     detectedDates = `${isoDateMatch[1]} to ${isoDateMatch[2]}`;
   } else if (textDateMatch) {
-    const month1 = textDateMatch[1];
+    const month1 = textDateMatch[1].charAt(0).toUpperCase() + textDateMatch[1].slice(1).toLowerCase();
     const day1 = textDateMatch[2];
-    const month2 = textDateMatch[3] || month1;
+    const rawMonth2 = textDateMatch[3] || textDateMatch[1];
+    const month2 = rawMonth2.charAt(0).toUpperCase() + rawMonth2.slice(1).toLowerCase();
     const day2 = textDateMatch[4];
     const year = textDateMatch[5] ? `, ${textDateMatch[5]}` : '';
     detectedDates = `${month1} ${day1} to ${month2} ${day2}${year}`;
@@ -806,7 +814,7 @@ export function classifyContextChange(
   if (kitchenMentioned && !isKitchenRetracted) {
     const existingKitchen = getActiveRequirementForField(state, 'kitchen');
     const removedKitchen = getRemovedRequirementForField(state, 'kitchen');
-    const isKitchenTentative = /\b(?:might\s*(?:be|need|want)|thinking\s+about|maybe|could\s+use|not\s+sure|undecided|still\s+deciding)\b/i.test(lower);
+    const isKitchenTentative = /\b(?:might\s*(?:be|need|want)|thinking\s+about|maybe|could\s+(?:use|be\s+useful)|would\s+be\s+useful|not\s+sure|undecided|still\s+deciding)\b/i.test(lower);
     const kitchenPriority = isKitchenTentative ? 'UNDECIDED' : 'MUST_HAVE';
 
     if (existingKitchen) {
@@ -815,12 +823,12 @@ export function classifyContextChange(
         field: 'kitchen',
         value: true,
         priority: kitchenPriority,
-        provenance: 'EXPLICIT',
-        confidence: 1.0,
+        provenance: isKitchenTentative ? 'UNKNOWN' : 'EXPLICIT',
+        confidence: isKitchenTentative ? 0.55 : 1.0,
         reason: 'Kitchen already active',
         isCorrection: false,
         isRemoval: false,
-        isConfirmation: true,
+        isConfirmation: !isKitchenTentative,
         isReaddition: false,
       });
     } else {
@@ -829,8 +837,8 @@ export function classifyContextChange(
         field: 'kitchen',
         value: true,
         priority: kitchenPriority,
-        provenance: 'EXPLICIT',
-        confidence: 1.0,
+        provenance: isKitchenTentative ? 'UNKNOWN' : 'EXPLICIT',
+        confidence: isKitchenTentative ? 0.55 : 1.0,
         reason: removedKitchen ? 'Re-added kitchen requirement after prior retraction' : 'Customer requested kitchen',
         isCorrection: false,
         isRemoval: false,
@@ -1237,13 +1245,13 @@ export function classifyContextChange(
   }
 
   // ─── 4. INDEPENDENT TRAVEL-DATE EXTRACTION ──────────────────────────────────
-  const arrivalMatch = lower.match(/\b(?:arrive|arrival|check-?in)\s+(?:on\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})\b/i);
-  const departureMatch = lower.match(/\b(?:leave|leaving|depart|departure|check-?out)\s+(?:on\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})\b/i);
+  const arrivalMatch = text.match(/\b(?:arrive|arrival|check-?in)\s+(?:on\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})\b/i);
+  const departureMatch = text.match(/\b(?:leave|leaving|depart|departure|check-?out)\s+(?:on\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})\b/i);
   if (arrivalMatch && departureMatch) {
     const dateValue = {
-      checkIn: arrivalMatch[1] + ' ' + arrivalMatch[2],
-      checkOut: departureMatch[1] + ' ' + departureMatch[2],
-      formatted: arrivalMatch[1] + ' ' + arrivalMatch[2] + ' to ' + departureMatch[1] + ' ' + departureMatch[2],
+      checkIn: arrivalMatch[1].charAt(0).toUpperCase() + arrivalMatch[1].slice(1).toLowerCase() + ' ' + arrivalMatch[2],
+      checkOut: departureMatch[1].charAt(0).toUpperCase() + departureMatch[1].slice(1).toLowerCase() + ' ' + departureMatch[2],
+      formatted: arrivalMatch[1].charAt(0).toUpperCase() + arrivalMatch[1].slice(1).toLowerCase() + ' ' + arrivalMatch[2] + ' to ' + departureMatch[1].charAt(0).toUpperCase() + departureMatch[1].slice(1).toLowerCase() + ' ' + departureMatch[2],
     };
     const existingDates = getActiveRequirementForField(state, 'dates');
     const sameDates = existingDates?.value?.checkIn === dateValue.checkIn &&
@@ -1309,18 +1317,23 @@ export function classifyContextChange(
   const budgetCorrectionMatch =
     lower.match(/(?:from\s+\$?([0-9,]+)\s+to\s+\$?([0-9,]+))|(?:to\s+\$?([0-9,]+)\s+from\s+\$?([0-9,]+))/i);
   const updateBudgetMatch = lower.match(/(?:update|change|increase|decrease|raise|make)\s+(?:the\s+)?budget\s+to\s+\$?([0-9,]+)/i);
-  const budgetAmountMatch = lower.match(/\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\b(?:budget|cap|limit)\s*(?:is|of|at|to|:|=)?\s*\$?([0-9][0-9,]*(?:\.\d{1,2})?)/i);
+  const budgetAmountMatch = lower.match(/\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\b(?:budget|cap|limit)\s*(?:is|of|at|to|:|=)?\s*\$?([0-9][0-9,]*(?:\.\d{1,2})?)|([0-9][0-9,]*(?:\.\d{1,2})?)\s*(?:dollars?|usd|ডলার)/i);
   const rawBudgetAmount = budgetCorrectionMatch
     ? (budgetCorrectionMatch[2] || budgetCorrectionMatch[3])
-    : updateBudgetMatch?.[1] || budgetAmountMatch?.[1] || budgetAmountMatch?.[2];
+    : updateBudgetMatch?.[1] || budgetAmountMatch?.[1] || budgetAmountMatch?.[2] || budgetAmountMatch?.[3];
   if (rawBudgetAmount) budgetAmount = Number(rawBudgetAmount.replace(/,/g, ''));
 
   const isBudgetRetracted = signals.some((signal) => signal.field === 'budget' && signal.isRemoval);
   if (budgetAmount !== null && Number.isFinite(budgetAmount) && budgetAmount > 0 && !isBudgetRetracted) {
-    const explicitlyPerNight = /\b(?:per\s+night|\/night|nightly|a\s+night)\b/i.test(lower);
+    const explicitlyPerNight = /\b(?:per\s+night|\/night|nightly|a\s+night)\b|(?:প্রতি\s*রাত(?:ে|ের)?|রাতের\s+জন্য|রাত্রির\s+জন্য|রাতপ্রতি)/i.test(lower);
     const explicitlyTotalStay = /\b(?:total(?:\s+accommodation)?\s+budget|entire\s+stay|whole\s+stay|for\s+the\s+entire\s+stay|total\s+stay|all\s+nights)\b/i.test(lower);
-    const scope = explicitlyPerNight ? 'PER_NIGHT' : explicitlyTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
-    const value = { amount: budgetAmount, currency: 'USD', scope };
+    const scope: 'PER_NIGHT' | 'TOTAL_STAY' | 'UNSPECIFIED' =
+      explicitlyPerNight ? 'PER_NIGHT' : explicitlyTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
+    const value = budgetAmount;
+    const budget_metadata: TravelRequirement['budget_metadata'] =
+      scope === 'UNSPECIFIED'
+        ? undefined
+        : { amount: budgetAmount, currency: 'USD', scope };
     const existingBudget = getActiveRequirementForField(state, 'budget');
     const oldAmount = typeof existingBudget?.value === 'number' ? existingBudget.value : existingBudget?.value?.amount;
     const oldScope = existingBudget?.budget_metadata?.scope || existingBudget?.value?.scope || 'UNSPECIFIED';
@@ -1329,6 +1342,7 @@ export function classifyContextChange(
       changeType: sameBudget ? 'EXISTING_INFORMATION' : (existingBudget ? 'CORRECTION' : 'ADDITION'),
       field: 'budget',
       value,
+      budget_metadata,
       priority: 'MUST_HAVE',
       provenance: 'EXPLICIT',
       confidence: 1.0,
@@ -1508,9 +1522,63 @@ export function classifyContextChange(
     }
   }
 
+  // A different value is not automatically a correction. Only explicit correction
+  // language may replace an already accepted value; otherwise preserve both sides
+  // as a conflict so the lifecycle engine can ask the customer to resolve it.
+  const explicitCorrectionIntent =
+    /\b(?:actually|instead|rather\s+than|change|switch|update|correct(?:ion)?|i\s+meant|make\s+it|sorry)\b/i.test(lower) ||
+    /\bnot\s+.+\s+but\s+.+/i.test(lower);
+
+  const normalizedSignals = signals.map((signal) => {
+    if (signal.changeType !== 'CORRECTION' || signal.isRemoval) return signal;
+    const existing = getActiveRequirementForField(state, signal.field);
+    if (!existing || JSON.stringify(existing.value) === JSON.stringify(signal.value)) return signal;
+
+    // A total-stay budget and a per-night cap are compatible constraints.
+    if (signal.field === 'budget') {
+      const oldScope = existing.value?.scope || existing.budget_metadata?.scope || 'UNSPECIFIED';
+      const newScope = signal.budget_metadata?.scope || signal.value?.scope || 'UNSPECIFIED';
+      if (oldScope !== 'UNSPECIFIED' && newScope !== 'UNSPECIFIED' && oldScope !== newScope) {
+        return {
+          ...signal,
+          field: newScope === 'PER_NIGHT' ? 'budget_per_night' : 'budget_total_stay',
+          changeType: 'ADDITION' as const,
+          isCorrection: false,
+          isConfirmation: false,
+          reason: 'A second budget scope was supplied and is retained as a separate canonical constraint; downstream matching mapping is handled in a later integration work package.',
+        };
+      }
+    }
+
+    const durationNewCount = signal.value?.nights ?? signal.value?.days;
+    const durationOldCount = existing.value?.nights ?? existing.value?.days;
+    const isExplicitDurationCorrection =
+      signal.field === 'stay_duration' &&
+      Number.isFinite(durationNewCount) &&
+      Number.isFinite(durationOldCount) &&
+      (
+        new RegExp('\\b' + durationNewCount + '\\s*(?:nights?|days?)\\b.{0,24}\\b(?:not|instead\\s+of|rather\\s+than)\\s*' + durationOldCount + '\\b', 'i').test(lower) ||
+        new RegExp('\\b(?:not|instead\\s+of|rather\\s+than)\\s*' + durationOldCount + '\\b.{0,24}\\b(?:but|to)\\s*' + durationNewCount + '\\s*(?:nights?|days?)\\b', 'i').test(lower)
+      );
+    const fieldSpecificCorrection =
+      (['adults_count', 'children_count'].includes(String(signal.field)) &&
+        /\bfrom\s+\d+\s+(?:adults?|children?|kids?)\s+to\s+\d+\s+(?:adults?|children?|kids?)\b/i.test(lower)) ||
+      (signal.field === 'budget' &&
+        /\bfrom\s+\$?\d[\d,]*(?:\.\d{1,2})?\s+to\s+\$?\d[\d,]*(?:\.\d{1,2})?\b/i.test(lower)) ||
+      isExplicitDurationCorrection;
+    if (explicitCorrectionIntent || fieldSpecificCorrection) return signal;
+    return {
+      ...signal,
+      changeType: 'CONTRADICTION' as const,
+      isCorrection: false,
+      isConfirmation: false,
+      reason: `A different ${String(signal.field).replace(/_/g, ' ')} value was supplied without explicit correction language; previous value and incoming value require customer resolution.`,
+    };
+  });
+
   return {
-    signals,
-    isVagueOrUnspecified: signals.length === 0,
+    signals: normalizedSignals,
+    isVagueOrUnspecified: normalizedSignals.length === 0,
     rawIntentSummary: text,
     isGeographicallyAmbiguous,
     geographicAmbiguityReason,
