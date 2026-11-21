@@ -100,6 +100,18 @@ test('hotel discovery can proceed without optional dates or occupancy', () => {
   assert.deepEqual(result.missing_recommended_fields, ['adults_count']);
 });
 
+test('invalid occupancy values remain missing recommended inputs', () => {
+  for (const invalidAdults of [0, 1.5, -1, '2']) {
+    const state = makeState([
+      makeRequirement('destination', 'Orlando, FL'),
+      makeRequirement('adults_count', invalidAdults),
+    ]);
+    const result = evaluateOperationReadiness(state, 'HOTEL_DISCOVERY');
+    assert.equal(result.status, 'READY');
+    assert.deepEqual(result.missing_recommended_fields, ['adults_count']);
+  }
+});
+
 test('hotel discovery blocks on a destination conflict', () => {
   const state = makeState([makeRequirement('destination', 'Orlando, FL', 'CONFLICTED')]);
   const result = evaluateOperationReadiness(state, 'HOTEL_DISCOVERY');
