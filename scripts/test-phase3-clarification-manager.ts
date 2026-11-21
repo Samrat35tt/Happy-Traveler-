@@ -281,4 +281,40 @@ test('API-path clarification manager resolves a pending answer without replaying
   assert.equal(managed.updatedState.clarifications.destination.status, 'ANSWERED');
 });
 
+test('new clarification gets a unique ID and rejects a stale response from an abandoned issue', () => {
+  const initial = { ...createEmptyCanonicalState('stale-question-id'), turn_count: 7 };
+  const first = recordClarificationQuestion(initial, {
+    field: 'destination',
+    question: 'Which city should I use?',
+    reason: 'Initial destination request',
+    operation: 'HOTEL_DISCOVERY',
+  });
+  const firstId = first.updatedState.clarifications.destination.question_id;
+  const abandoned = recordClarificationResponse(first.updatedState, {
+    field: 'destination',
+    response: 'Skip for now',
+    isResolved: false,
+    questionId: firstId,
+    responseType: 'SKIPPED',
+  });
+  const second = recordClarificationQuestion(abandoned, {
+    field: 'destination',
+    question: 'Which destination should I search?',
+    reason: 'A different destination request',
+    operation: 'HOTEL_DISCOVERY',
+  });
+  const secondId = second.updatedState.clarifications.destination.question_id;
+  assert.notEqual(secondId, firstId);
+
+  const stale = recordClarificationResponse(second.updatedState, {
+    field: 'destination',
+    response: 'Old answer',
+    isResolved: true,
+    questionId: firstId,
+    responseType: 'ANSWER',
+  });
+  assert.equal(stale.clarifications.destination.status, 'PENDING');
+  assert.equal(stale.clarifications.destination.question_id, secondId);
+});
+
 console.log(`\nClarification Manager: ${passed} tests passed.`);
