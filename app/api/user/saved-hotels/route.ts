@@ -112,11 +112,12 @@ export async function GET(req: NextRequest) {
 
     let dbItems: any[] = [];
     try {
-      const { data, error } = await supabase
+      const adminClient = createAdminClient();
+      const { data, error } = adminClient ? await adminClient
         .from('saved_hotels')
         .select('*, hotels(*)')
         .eq('user_id', user.id)
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false }) : { data: null, error: null };
 
       if (!error && Array.isArray(data)) {
         dbItems = data;
@@ -216,7 +217,7 @@ export async function POST(req: NextRequest) {
       const adminClient = createAdminClient();
       await ensureHotelExistsInDb(hotelId, adminClient);
 
-      await supabase.from('saved_hotels').upsert(
+      if (adminClient) await adminClient.from('saved_hotels').upsert(
         {
           user_id: user.id,
           hotel_id: hotelId,
@@ -268,7 +269,8 @@ export async function DELETE(req: NextRequest) {
 
     // 2. Remove from Supabase
     try {
-      await supabase
+      const adminClient = createAdminClient();
+      if (adminClient) await adminClient
         .from('saved_hotels')
         .delete()
         .eq('user_id', user.id)
