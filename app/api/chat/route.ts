@@ -320,7 +320,8 @@ export async function POST(req: NextRequest) {
           leaseToken = leaseData.lease_token;
           isLeaseAcquired = true;
           currentStateVersion = typeof leaseData.state_version === 'number' ? leaseData.state_version : 0;
-          currentCanonicalState = leaseData.canonical_state || canonicalState || null;
+          // An explicit fresh-context instruction must not inherit stale canonical state from a reused session.
+          currentCanonicalState = ignoreSavedFamilyContext ? null : (leaseData.canonical_state || canonicalState || null);
         }
 
         if (leaseData.status === 'LEASE_ACQUISITION_FAILED' && !leaseErr) {
