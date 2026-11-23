@@ -425,7 +425,8 @@ function generateRequirementSummaryText(
     if (typeof amount === 'number') {
       if (scope === 'TOTAL_STAY') {
         const average = nightly?.is_derived && typeof nightly.amount === 'number'
-          ? ' (approx. 
+          ? ` (approx. ${Math.round(nightly.amount).toLocaleString()}/night)`
+          : '';
         budgetDisplay = '$' + amount.toLocaleString() + ' total stay' + average +
           ' (' + (isBudgetMandatory ? 'Mandatory' : 'Preferred') + ')';
       } else if (scope === 'PER_NIGHT') {
