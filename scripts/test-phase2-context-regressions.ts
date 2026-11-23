@@ -170,21 +170,26 @@ test('negative kitchen and laundry instructions do not create active requirement
 });
 
 test('explicit kitchen and laundry rejection creates removal tombstones in conversation context', () => {
-  const initial = resolveConversationTurn({
-    conversationId: 'negative-amenity-regression',
-    turnId: 'turn-1',
-    userMessage: 'We need a kitchen and laundry facilities.',
-  });
-  const corrected = resolveConversationTurn({
-    conversationId: 'negative-amenity-regression',
-    turnId: 'turn-2',
-    userMessage: 'Kitchen and laundry are not required.',
-    existingContext: initial,
-  });
-  assert.equal(corrected.requirements.some(item => item.field === 'kitchen' && item.status !== 'REMOVED'), false);
-  assert.equal(corrected.requirements.some(item => item.field === 'laundry' && item.status !== 'REMOVED'), false);
-  assert.equal(corrected.requirements.some(item => item.field === 'kitchen' && item.status === 'REMOVED'), true);
-  assert.equal(corrected.requirements.some(item => item.field === 'laundry' && item.status === 'REMOVED'), true);
+  for (const [turnId, message] of [
+    ['not-required', 'Kitchen and laundry are not required.'],
+    ['do-not-add', 'Do not add kitchen or laundry as requirements.'],
+  ]) {
+    const initial = resolveConversationTurn({
+      conversationId: 'negative-amenity-regression-' + turnId,
+      turnId: 'turn-1',
+      userMessage: 'We need a kitchen and laundry facilities.',
+    });
+    const corrected = resolveConversationTurn({
+      conversationId: 'negative-amenity-regression-' + turnId,
+      turnId: 'turn-2',
+      userMessage: message,
+      existingContext: initial,
+    });
+    assert.equal(corrected.requirements.some(item => item.field === 'kitchen' && item.status !== 'REMOVED'), false, message);
+    assert.equal(corrected.requirements.some(item => item.field === 'laundry' && item.status !== 'REMOVED'), false, message);
+    assert.equal(corrected.requirements.some(item => item.field === 'kitchen' && item.status === 'REMOVED'), true, message);
+    assert.equal(corrected.requirements.some(item => item.field === 'laundry' && item.status === 'REMOVED'), true, message);
+  }
 });
 
 // Bengali numerals and connectors must preserve both children and their ages.
