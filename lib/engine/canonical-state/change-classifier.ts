@@ -108,8 +108,7 @@ export function classifyContextChange(
   // Kitchen removal
   if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|do\s+not\s+add|don't\s+add|do\s+not\s+include|don't\s+include)\s+(?:the\s+|a\s+)?(?:proper\s+|full\s+)?(?:kitchen|cooking)\b/i.test(lower) ||
       /\b(?:without|no)\s+kitchen\b/i.test(lower) ||
-      /\bkitchen\s+and\s+laundry\s+(?:are\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower) ||
-      /\bkitchen\s+(?:is\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower)) {
+      /\bkitchen\s*(?:and\s+laundry)?\s*[:=-]?\s*(?:(?:is|are)\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower)) {
     signals.push({
       changeType: 'REMOVAL',
       field: 'kitchen',
@@ -146,8 +145,8 @@ export function classifyContextChange(
   // Laundry removal
   if (/\b(?:do\s+not|don't)\s+(?:add|include)\b[^.!?]{0,100}\blaundry\b/i.test(lower) ||
       /\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|without)\s+(?:the\s+|a\s+)?(?:laundry|washer|dryer)\b/i.test(lower) ||
-      /\bkitchen\s+and\s+laundry\s+(?:are\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower) ||
-      /\blaundry\s+(?:is\s+|are\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower)) {
+      /\bkitchen\s*(?:and\s+laundry)?\s*[:=-]?\s*(?:(?:is|are)\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower) ||
+      /\blaundry\s*[:=-]?\s*(?:(?:is|are)\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower)) {
     signals.push({
       changeType: 'REMOVAL',
       field: 'laundry',
@@ -1334,7 +1333,7 @@ export function classifyContextChange(
     const explicitlyPerNight = /\b(?:per\s+night|\/night|nightly|a\s+night)\b|(?:প্রতি\s*রাত(?:ে|ের)?|রাতের\s+জন্য|রাত্রির\s+জন্য|রাতপ্রতি)/i.test(lower);
     const explicitlyTotalStay = /\b(?:total(?:\s+accommodation)?\s+budget|entire\s+stay|whole\s+stay|for\s+the\s+entire\s+stay|total\s+stay|all\s+nights)\b/i.test(lower);
     const scope: 'PER_NIGHT' | 'TOTAL_STAY' | 'UNSPECIFIED' =
-      explicitlyPerNight ? 'PER_NIGHT' : explicitlyTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
+      explicitlyTotalStay ? 'TOTAL_STAY' : explicitlyPerNight ? 'PER_NIGHT' : 'UNSPECIFIED';
     const value = budgetAmount;
     const budgetCurrency = /₹|\binr\b|\brupees?\b|\brs\.?\b|রুপি|টাকা/i.test(lower) ? 'INR' : /€|\beur\b/i.test(lower) ? 'EUR' : /£|\bgbp\b/i.test(lower) ? 'GBP' : 'USD';
     const budget_metadata: TravelRequirement['budget_metadata'] =

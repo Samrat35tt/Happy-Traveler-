@@ -22,8 +22,9 @@ import { mergeRequirementsWithLifecycle, removeRequirementWithTombstone } from '
 
 export function shouldIgnoreSavedFamilyContext(message: string): boolean {
   const lower = (message || '').toLowerCase();
-  return /\b(?:do not|don't|dont)\s+use\s+(?:any\s+)?(?:previous|saved|existing)\s+family\s+preferences\b/i.test(lower) ||
-    /\bignore\s+(?:my\s+)?(?:previous|saved|existing)\s+family\s+preferences\b/i.test(lower);
+  return /\b(?:do not|don't|dont)\s+(?:use|import|reuse|carry over)\b[^.!?]{0,140}\b(?:previous|prior|saved|existing)\b[^.!?]{0,100}\b(?:conversation|chat|trip)?\s*(?:requirements|context|preferences|family preferences)\b/i.test(lower) ||
+    /\bignore\s+(?:my\s+)?(?:previous|prior|saved|existing)\s+(?:conversation\s+)?(?:requirements|context|family\s+preferences)\b/i.test(lower) ||
+    /\b(?:do not|don't|dont)\s+use\s+(?:any\s+)?(?:previous|saved|existing)\s+family\s+preferences\b/i.test(lower);
 }
 
 export function explicitlyExcludesChildren(message: string): boolean {
@@ -95,7 +96,7 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
   if (
     /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required|do\s+not\s+add|don't\s+add|do\s+not\s+include|don't\s+include)\s+(?:a\s+|an\s+|the\s+)?(?:full\s+|cooking\s+)?(?:kitchen|cooking(?: facilities)?|kitchenette)\b/i.test(lower) ||
     /\b(?:a\s+|an\s+|the\s+)?(?:full\s+)?kitchen\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
-    /\bkitchen\s+and\s+laundry\s+(?:are\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower) ||
+    /\bkitchen\s*(?:and\s+laundry)?\s*[:=-]?\s*(?:(?:are|is)\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower) ||
     /(?:কিচেন|রান্নাঘর)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw)
   ) {
     updatedRequirementsResult = removeRequirementWithTombstone(
@@ -160,7 +161,7 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
   if (
     /\b(?:do\s+not|don't)\s+(?:add|include)\b[^.!?]{0,100}\blaundry\b/i.test(lower) ||
     /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required)\s+(?:a\s+|an\s+|the\s+)?(?:in[- ]suite\s+|guest\s+)?(?:laundry|washer|dryer)\b/i.test(lower) ||
-    /\b(?:a\s+|an\s+|the\s+)?laundry\s+(?:is\s+|are\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required|not\s+necessary)\b/i.test(lower) ||
+    /\blaundry\s*[:=-]?\s*(?:(?:is|are)\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required|not\s+necessary)\b/i.test(lower) ||
     /\bkitchen\s+and\s+laundry\s+(?:are\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower) ||
     /(?:লন্ড্রি|লন্ড্রী)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw)
   ) {

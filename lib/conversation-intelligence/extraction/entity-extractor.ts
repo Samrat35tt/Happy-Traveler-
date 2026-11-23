@@ -400,7 +400,7 @@ export function extractTripEntities(
     // Determine scope
     const isPerNight = /\b(?:per\s*night|\/night|a\s*night|nightly)\b/i.test(normalized) || /(?:প্রতি\s*রাত|\/রাত)/.test(raw);
     const isTotal = /\b(?:total|entire\s*stay|total\s*budget|all\s*together|total\s+accommodation\s+budget)\b/i.test(normalized) || /(?:টোটাল|মোট|সম্পূর্ণ)/.test(raw);
-    const scope: 'total_stay' | 'per_night' | 'unspecified' = isPerNight ? 'per_night' : isTotal ? 'total_stay' : 'unspecified';
+    const scope: 'total_stay' | 'per_night' | 'unspecified' = isTotal ? 'total_stay' : isPerNight ? 'per_night' : 'unspecified';
 
     result.budget = {
       value: {
