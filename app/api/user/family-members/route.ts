@@ -183,20 +183,21 @@ export async function POST(req: NextRequest) {
     // 1. Try DB insert
     try {
       const adminClient = createAdminClient();
-      const clientToUse = adminClient || supabase;
-      const { data: inserted, error: insErr } = await clientToUse
-        .from('family_members')
-        .insert({
-          user_id: user.id,
-          name: newMember.name,
-          relationship: newMember.relationship,
-          age: newMember.age,
-        })
-        .select()
-        .single();
+      if (adminClient) {
+        const { data: inserted, error: insErr } = await adminClient
+          .from('family_members')
+          .insert({
+            user_id: user.id,
+            name: newMember.name,
+            relationship: newMember.relationship,
+            age: newMember.age,
+          })
+          .select()
+          .single();
 
-      if (!insErr && inserted?.id) {
-        newMember.id = inserted.id;
+        if (!insErr && inserted?.id) {
+          newMember.id = inserted.id;
+        }
       }
     } catch (dbErr) {
       console.warn('[API/USER/FAMILY-MEMBERS POST DB warning]:', dbErr);
