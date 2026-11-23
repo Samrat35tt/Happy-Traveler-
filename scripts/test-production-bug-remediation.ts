@@ -132,6 +132,7 @@ async function runRemediationTests() {
     children: 2,
     ages: [5, 8],
     maxBudgetPerNight: 250,
+    budgetCurrency: 'USD',
     hasMandatoryBudget: true,
     requiresConnectingRooms: true,
     requiresGuaranteedConnectingRooms: true,
