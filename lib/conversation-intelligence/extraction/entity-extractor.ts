@@ -396,7 +396,7 @@ export function extractTripEntities(
     }
   }
 
-  const parsedMoney = parseMoneyAmount(normalized);
+  const parsedMoney = parseMoneyAmount(raw);
   if (!rawVal && parsedMoney) rawVal = String(parsedMoney.amount);
 
   const amountFromRaw = rawVal ? Number.parseFloat(rawVal.replace(/,/g, '')) : Number.NaN;
@@ -411,7 +411,7 @@ export function extractTripEntities(
     result.budget = {
       value: {
         amount,
-        currency: resolveCurrencyCode(normalized) || 'UNKNOWN',
+        currency: resolveCurrencyCode(raw) || 'UNKNOWN',
         scope,
       },
       source_message_id: sourceMessageId,
