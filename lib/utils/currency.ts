@@ -48,9 +48,10 @@ function isValidCurrencyCode(code: string): boolean {
 export function resolveCurrencyCode(input: string): string | null {
   const text = String(input || '');
   // Explicit ISO codes are the least ambiguous form and cover all ISO-4217 currencies.
-  const codes = text.match(/\b[A-Z]{3}\b/gi) || [];
-  for (const rawCode of codes) {
-    const code = rawCode.toUpperCase();
+  const codeWithAmount = text.match(/\b([A-Z]{3})\s*(?=[0-9])|([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*([A-Z]{3})\b/i);
+  const explicitCode = codeWithAmount?.[1] || codeWithAmount?.[3];
+  if (explicitCode) {
+    const code = explicitCode.toUpperCase();
     if (isValidCurrencyCode(code)) return code;
   }
 
