@@ -202,6 +202,7 @@ export async function POST(req: NextRequest) {
     // 8. Traveler Understanding & Personalization Context
     // Explicit user opt-out takes precedence over saved family profile/preferences for this turn.
     const ignoreSavedFamilyContext = shouldIgnoreSavedFamilyContext(trimmedMessage);
+    if (ignoreSavedFamilyContext) currentCanonicalState = null;
     let resolvedFamilyMembers = ignoreSavedFamilyContext ? [] : (Array.isArray(familyMembers) ? familyMembers : []);
     let resolvedTravelStyle = travelStyle;
     let resolvedHomeLocation = homeLocation;
