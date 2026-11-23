@@ -33,12 +33,18 @@ export async function GET(req: NextRequest) {
     }
 
     const explicitPreferences = getExplicitUserPreferences(user.id);
+    const { data: persistedProfile, error: persistedProfileError } = await supabase
+      .from('profiles').select('explicit_preferences').eq('id', user.id).maybeSingle();
+    if (persistedProfileError) throw persistedProfileError;
+    const persistedPreferences = persistedProfile?.explicit_preferences;
+    const durablePreferences = persistedPreferences && typeof persistedPreferences === 'object'
+      ? { ...explicitPreferences, ...persistedPreferences } : explicitPreferences;
     const travelerUnderstanding = await buildTravelerUnderstanding(user.id, supabase);
 
     return NextResponse.json({
       success: true,
-      personalizationEnabled: explicitPreferences.personalizationEnabled !== false,
-      explicitPreferences,
+      personalizationEnabled: durablePreferences.personalizationEnabled !== false,
+      explicitPreferences: durablePreferences,
       travelerUnderstanding,
     });
   } catch (err: any) {
@@ -146,6 +152,16 @@ export async function PATCH(req: NextRequest) {
     }
 
     const saved = updateExplicitUserPreferences(user.id, updates);
+    const { data: existingProfile, error: profileReadError } = await supabase
+      .from('profiles').select('id').eq('id', user.id).maybeSingle();
+    if (profileReadError) throw profileReadError;
+    const { error: preferencesWriteError } = await supabase.from('profiles').upsert({
+      id: user.id,
+      email: user.email,
+      explicit_preferences: saved,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'id' });
+    if (preferencesWriteError) throw preferencesWriteError;
 
     // If travelStyle was updated, also update profiles table if supabase client is active
     if (updates.travelStyle && supabase) {
