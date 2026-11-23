@@ -71,7 +71,7 @@ export async function GET(req: NextRequest) {
         : (diskProfile?.travelStyle || explicitPrefs.travelStyle || user.user_metadata?.travelStyle || dbProfile?.travel_style || 'Family Focused');
 
     const preferredDestinations =
-      (Array.isArray(dbProfile?.preferred_destinations))
+      (Array.isArray(dbProfile?.preferred_destinations) && dbProfile.preferred_destinations.length > 0)
         ? dbProfile.preferred_destinations
         : (Array.isArray(explicitPrefs.preferredDestinations) && explicitPrefs.preferredDestinations.length > 0)
         ? explicitPrefs.preferredDestinations
