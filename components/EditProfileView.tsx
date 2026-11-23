@@ -78,6 +78,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
   const [location, setLocation] = useState("");
   const [preferredLanguage, setPreferredLanguage] = useState("en");
   const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // Dynamic Family Members State (§5)
   const [familyMembers, setFamilyMembers] = useState<FamilyMemberItem[]>([]);
@@ -383,6 +384,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
 
   const handleSaveProfile = async () => {
     setIsSaving(true);
+    setSaveError(null);
     const profilePayload = {
       fullName: fullName.trim() || "Traveler",
       email: email.trim(),
@@ -452,7 +454,7 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
 
       // 2. Persist unified profile to server API
       try {
-        await fetch("/api/user/profile", {
+        const profileResponse = await fetch("/api/user/profile", {
           method: "PATCH",
           headers: saveHeaders,
           body: JSON.stringify({
@@ -463,13 +465,17 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
             preferredLanguage,
           }),
         });
+        const profileResult = await profileResponse.json().catch(() => ({}));
+        if (!profileResponse.ok || profileResult.success !== true) {
+          throw new Error(profileResult.error || "Profile could not be saved.");
+        }
       } catch (profErr) {
         console.warn("Profile API save warning:", profErr);
       }
 
       // 3. Persist explicit preferences to server API
       try {
-        await fetch("/api/user/preferences", {
+        const preferencesResponse = await fetch("/api/user/preferences", {
           method: "PATCH",
           headers: saveHeaders,
           body: JSON.stringify({
@@ -494,8 +500,12 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
             interests,
           }),
         });
+        const preferencesResult = await preferencesResponse.json().catch(() => ({}));
+        if (!preferencesResponse.ok || preferencesResult.success !== true) {
+          throw new Error(preferencesResult.error || "Travel preferences could not be saved.");
+        }
       } catch (prefErr) {
-        console.warn("Preferences save warning:", prefErr);
+        throw prefErr;
       }
 
       // 4. Update auth metadata so location and destinations are permanently bonded to user auth
@@ -510,7 +520,8 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
         }).catch(() => {});
       }
     } catch (err) {
-      console.warn("Profile save warning:", err);
+      console.error("Profile save failed:", err);
+      setSaveError(err instanceof Error ? err.message : "Your profile could not be saved. Please try again.");
     } finally {
       setIsSaving(false);
       onSave?.({
@@ -563,6 +574,12 @@ export function EditProfileView({ onBack, onSave }: EditProfileViewProps) {
           </button>
         </div>
       </div>
+
+      {saveError && (
+        <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {saveError}
+        </div>
+      )}
 
       {/* SECTION 1: PERSONAL DETAILS & MY FAMILY */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
