@@ -76,8 +76,9 @@ export function parseMoneyAmount(input: string): { amount: number; currency: str
   if (!match) return null;
   const amountText = match[1];
   const amount = Number.parseFloat(amountText.replace(/,/g, ''));
-  if (!Number.isFinite(amount)) return null;
-  return { amount, currency: resolveCurrencyCode(text) };
+  const currency = resolveCurrencyCode(text);
+  if (!Number.isFinite(amount) || !currency) return null;
+  return { amount, currency };
 }
 
 export function formatMoney(amount: number, currency: string, locale = 'en'): string {
