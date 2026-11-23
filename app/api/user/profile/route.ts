@@ -71,7 +71,9 @@ export async function GET(req: NextRequest) {
         : (diskProfile?.travelStyle || explicitPrefs.travelStyle || user.user_metadata?.travelStyle || dbProfile?.travel_style || 'Family Focused');
 
     const preferredDestinations =
-      (Array.isArray(explicitPrefs.preferredDestinations) && explicitPrefs.preferredDestinations.length > 0)
+      (Array.isArray(dbProfile?.preferred_destinations))
+        ? dbProfile.preferred_destinations
+        : (Array.isArray(explicitPrefs.preferredDestinations) && explicitPrefs.preferredDestinations.length > 0)
         ? explicitPrefs.preferredDestinations
         : (Array.isArray(diskProfile?.preferredDestinations) && diskProfile.preferredDestinations.length > 0)
           ? diskProfile.preferredDestinations
@@ -153,7 +155,7 @@ export async function PATCH(req: NextRequest) {
       ? Array.from(new Set(preferredDestinations.map((d: any) => String(d).trim()).filter(Boolean)))
       : undefined;
 
-    // 1. Update database via admin client (ONLY valid existing columns: full_name, location, travel_style, updated_at)
+    // 1. Persist the canonical profile fields in Supabase; never report success on a failed write.
     try {
       const adminClient = createAdminClient();
       const updateData: Record<string, any> = {
@@ -164,9 +166,14 @@ export async function PATCH(req: NextRequest) {
       if (sanitizedFullName !== undefined) updateData.full_name = sanitizedFullName;
       if (sanitizedLocation !== undefined) updateData.location = sanitizedLocation;
       if (sanitizedStyle !== undefined) updateData.travel_style = sanitizedStyle;
+      if (cleanDestinations !== undefined) updateData.preferred_destinations = cleanDestinations;
+      if (sanitizedLang !== undefined) updateData.preferred_language = sanitizedLang;
 
-      // Upsert into profiles so new or existing rows are both handled cleanly
-      await adminClient.from('profiles').upsert(updateData, { onConflict: 'id' });
+      const { error: profileWriteError } = await adminClient.from('profiles').upsert(updateData, { onConflict: 'id' });
+      if (profileWriteError) {
+        console.error('[Profile PATCH DB Write Error]:', profileWriteError);
+        return NextResponse.json({ success: false, error: 'Profile could not be saved. Please try again.' }, { status: 500 });
+      }
 
       // Update Supabase Auth user metadata for direct auth persistence
       const metadataUpdates: Record<string, any> = {};
@@ -177,15 +184,14 @@ export async function PATCH(req: NextRequest) {
       if (sanitizedLang !== undefined) metadataUpdates.preferredLanguage = sanitizedLang;
 
       if (Object.keys(metadataUpdates).length > 0) {
-        await adminClient.auth.admin.updateUserById(user.id, {
-          user_metadata: {
-            ...(user.user_metadata || {}),
-            ...metadataUpdates,
-          },
-        }).catch(() => {});
+        const { error: metadataError } = await adminClient.auth.admin.updateUserById(user.id, {
+          user_metadata: { ...(user.user_metadata || {}), ...metadataUpdates },
+        });
+        if (metadataError) console.warn('[Profile metadata sync warning]:', metadataError);
       }
     } catch (dbErr) {
-      console.warn('[Profile PATCH DB Update Warning]:', dbErr);
+      console.error('[Profile PATCH DB Update Error]:', dbErr);
+      return NextResponse.json({ success: false, error: 'Profile could not be saved because durable storage is unavailable.' }, { status: 500 });
     }
 
     // 2. Persist to explicit preferences engine
