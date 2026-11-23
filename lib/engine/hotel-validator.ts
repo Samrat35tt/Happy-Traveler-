@@ -21,6 +21,7 @@
  */
 
 import { RecommendedHotel, ParsedTripIntent, HotelRecord } from "./types";
+import { formatMoney as formatCurrencyAmount } from "../utils/currency";
 
 export const NOT_AVAILABLE_TEXT = "Not available in our database.";
 
