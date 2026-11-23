@@ -10,6 +10,7 @@ import { classifyContextChange } from '../lib/engine/canonical-state/change-clas
 import { createEmptyCanonicalState, getActiveRequirementForField } from '../lib/engine/canonical-state/lifecycle-engine';
 import { processCanonicalConversationTurn, mapCanonicalStateToParsedIntent } from '../lib/engine/canonical-state/canonical-state-engine';
 import { ensureCanonicalContext, adaptContextToCanonicalState } from '../lib/conversation-intelligence';
+import { resolveConversationTurn } from '../lib/conversation-intelligence/context/context-resolver';
 
 const history = [{ sender: 'user' as const, text: 'We are planning a family trip to Miami.' }];
 
@@ -146,6 +147,44 @@ test('total accommodation budget preserves total-stay scope', () => {
 test('breakfast removal is not re-extracted as an active requirement', () => {
   const items = extractRequirementsFromMessage("We don't need breakfast anymore.");
   assert.equal(items.some(item => item.field === 'breakfast'), false);
+});
+
+
+test('Goa and INR total-stay budget are extracted without USD coercion', () => {
+  const extracted = extractTripEntities('Destination is Goa, India. My total accommodation budget is ₹30,000 INR for the entire stay.');
+  assert.equal(extracted.destination?.value, 'Goa');
+  assert.equal(extracted.budget?.value.amount, 30000);
+  assert.equal(extracted.budget?.value.currency, 'INR');
+  assert.equal(extracted.budget?.value.scope, 'total_stay');
+});
+
+test('negative kitchen and laundry instructions do not create active requirements', () => {
+  for (const message of [
+    'Do not add kitchen or laundry as requirements.',
+    'Kitchen and laundry are not required.',
+  ]) {
+    const extracted = extractRequirementsFromMessage(message);
+    assert.equal(extracted.some(item => item.field === 'kitchen'), false, message);
+    assert.equal(extracted.some(item => item.field === 'laundry'), false, message);
+  }
+});
+
+test('explicit kitchen and laundry rejection creates removal tombstones in conversation context', () => {
+  const initial = resolveConversationTurn({
+    conversationId: 'negative-amenity-regression',
+    turnId: 'turn-1',
+    userMessage: 'We need a kitchen and laundry facilities.',
+  });
+  const corrected = resolveConversationTurn({
+    conversationId: 'negative-amenity-regression',
+    turnId: 'turn-2',
+    userMessage: 'Kitchen and laundry are not required.',
+    existingContext: initial,
+  });
+  assert.equal(corrected.requirements.some(item => item.field === 'kitchen' && item.status !== 'REMOVED'), false);
+  assert.equal(corrected.requirements.some(item => item.field === 'laundry' && item.status !== 'REMOVED'), false);
+  assert.equal(corrected.requirements.some(item => item.field === 'kitchen' && item.status === 'REMOVED'), true);
+  assert.equal(corrected.requirements.some(item => item.field === 'laundry' && item.status === 'REMOVED'), true);
 });
 
 // Bengali numerals and connectors must preserve both children and their ages.
