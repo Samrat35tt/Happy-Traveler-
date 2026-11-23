@@ -388,7 +388,7 @@ export function extractTripEntities(
     if (updateMatch) {
       rawVal = updateMatch[1];
     } else {
-      const budgetRegex = /₹\s*([0-9,]+(?:\.\d{1,2})?)|\bINR\s*([0-9,]+(?:\.\d{1,2})?)|\$([0-9,]+(?:\.\d{1,2})?)(?:\s*(?:\/|per)\s*night|\s*(?:a\s*night|nightly))?|\b(?:budget\s*(?:is|of)?\s*(?:₹|INR\s*|\$)?([0-9,]+(?:\.\d{1,2})?))\b|(?:বাজেট|টাকা|ডলার)\s*(?:হলো|হবে|হচ্ছে|is)?\s*(?:₹|INR\s*|\$)?([0-9,]+(?:\.\d{1,2})?)|([0-9,]+(?:\.\d{1,2})?)\s*(?:ডলার|বাজেট|রুপি|টাকা)/i;
+      const budgetRegex = /₹\s*([0-9,]+(?:\.\d{1,2})?)|\bINR\s*([0-9,]+(?:\.\d{1,2})?)|\$([0-9,]+(?:\.\d{1,2})?)(?:\s*(?:\/|per)\s*night|\s*(?:a\s*night|nightly))?|\b(?:budget\s*(?:is|of)?\s*(?:₹|INR\s*|\$)?([0-9,]+(?:\.\d{1,2})?))\b|(?:বাজেট|টাকা|ডলার)\s*(?:হলো|হবে|হচ্ছে|is)?\s*(?:₹|INR\s*|\$)?([0-9,]+(?:\.\d{1,2})?)|([0-9,]+(?:\.\d{1,2})?)\s*(?:[A-Z]{3}|ডলার|বাজেট|রুপি|টাকা)/i;
       const budgetMatch = normalized.match(budgetRegex);
       if (budgetMatch) {
         rawVal = budgetMatch[1] || budgetMatch[2] || budgetMatch[3] || budgetMatch[4] || budgetMatch[5] || budgetMatch[6];
