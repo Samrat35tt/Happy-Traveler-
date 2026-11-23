@@ -307,24 +307,6 @@ export function extractRequirementsFromMessage(
     });
   }
 
-  // 9. Complimentary breakfast
-  if (!/\b(?:no\s+longer\s+need|don'?t\s+need|do\s+not\s+need|remove|forget|drop)\s+(?:(?:a|an|the)\s+)?(?:complimentary\s+|free\s+)?breakfast\b/i.test(lower) &&
-      /\b(?:breakfast|complimentary\s+breakfast|free\s+breakfast)\b|নাস্তা/i.test(lower)) {
-    const breakfastClause = lower.match(/([^.,;!?]*(?:breakfast|নাস্তা)[^.,;!?]*)/i);
-    const priority = determinePriority(breakfastClause ? breakfastClause[1] : lower);
-    requirements.push({
-      name: 'breakfast',
-      field: 'breakfast',
-      value: 'BREAKFAST',
-      classification: priority,
-      source_type: 'explicit',
-      status: priority === 'UNDECIDED' ? 'NEEDS_CLARIFICATION' : 'CONFIRMED',
-      confidence: 0.95,
-      source_message_id: sourceMessageId,
-      created_at: now,
-      updated_at: now,
-    });
-  }
 
   return requirements;
 }
