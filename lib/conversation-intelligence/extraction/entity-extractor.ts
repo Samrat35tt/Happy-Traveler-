@@ -6,6 +6,8 @@
  * Attaches explicit metadata (source, confidence, confirmation status, timestamp).
  */
 
+import { resolveCurrencyCode } from '../../utils/currency';
+
 import {
   EntityMetadata,
   StructuredDates,
@@ -405,7 +407,7 @@ export function extractTripEntities(
     result.budget = {
       value: {
         amount,
-        currency: /₹|\bINR\b|\brupees?\b|\bRs\.?\b|রুপি|টাকা/i.test(normalized) ? 'INR' : /€|\bEUR\b/i.test(normalized) ? 'EUR' : /£|\bGBP\b/i.test(normalized) ? 'GBP' : 'USD',
+        currency: resolveCurrencyCode(normalized) || 'UNKNOWN',
         scope,
       },
       source_message_id: sourceMessageId,
