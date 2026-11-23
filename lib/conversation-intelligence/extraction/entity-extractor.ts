@@ -304,7 +304,7 @@ export function extractTripEntities(
     const isAgesList = /(?:(?:the\s+)?(?:kids?|children)\s+(?:are|is)|ages?|aged?)\s*([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)/i.test(normalized);
 
   if (!isAgesList) {
-    const childrenMatch = lower.match(
+    const childrenMatch = normalized.match(
       /\b([0-9]+)\s*(?:kids?|children)\b|\b(?:two|three|four|five)\s*(?:kids?|children)\b|\b(?:kids?|children)\s+(?:are\s+)?(two|three|four|five|[0-9]+)\b/
     );
     if (childrenMatch) {
@@ -319,7 +319,7 @@ export function extractTripEntities(
   }
 
   // Ages e.g. "ages 4 and 9", "age 5, 8", "4 and 9 years old", "the kids are 4 and 9", "they are 4 and 9"
-  const indexedChildAgeMatch = lower.match(/\b(?:first|older|eldest|oldest|second|younger|youngest)\s+child\s+(?:is\s+(?:actually\s+)?|age(?:d)?\s*)([0-9]+)\b/i);
+  const indexedChildAgeMatch = normalized.match(/\b(?:first|older|eldest|oldest|second|younger|youngest)\s+child\s+(?:is\s+(?:actually\s+)?|age(?:d)?\s*)([0-9]+)\b/i);
   const agesMatch =
     indexedChildAgeMatch ||
     lower.match(/(?:(?:the\s+)?(?:kids?|children|they)\s+(?:are|is)|ages?|aged?)\s*([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)/i) ||
