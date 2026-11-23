@@ -116,7 +116,7 @@ export async function executeHotelComparison(
       label: 'Starting Rate',
       values: Object.fromEntries(matchedHotels.map(h => {
         const val = validateHotelCardData(h);
-        return [h.id, val.startingPrice ? `$${val.startingPrice} / night (indicative)` : 'Price not available in database'];
+        return [h.id, val.startingPrice ? `${formatCurrencyAmount(val.startingPrice, h.currency || 'UNKNOWN')} / night (indicative)` : 'Price not available in database'];
       })),
     },
     {
@@ -167,7 +167,7 @@ export async function executeHotelComparison(
   const summaryLines = matchedHotels.map(h => {
     const k = h.kitchen_type ? `Kitchen: ${h.kitchen_type}` : 'Kitchen: Not listed';
     const l = h.laundry_type ? `Laundry: ${h.laundry_type}` : 'Laundry: Not listed';
-    const p = h.starting_price ? `Indicative rate: ~$${h.starting_price}/night` : 'Price: Unlisted';
+    const p = h.starting_price ? `Indicative rate: ~${formatCurrencyAmount(h.starting_price, h.currency || 'UNKNOWN')}/night` : 'Price: Unlisted';
     return `• ${h.name}: ${p} | ${k} | ${l}`;
   });
 
@@ -1537,7 +1537,7 @@ async function synthesizePersonalizedReply(
           knownFacts.push(`• Room Setup & Capacity: ${h.room_setup || 'Not available in our database.'}`);
         }
         if (intent.hasMandatoryBudget || typeof intent.maxBudgetPerNight === 'number') {
-          knownFacts.push(`• Starting Price: ${h.starting_price ? `$${h.starting_price}/night` : 'Not available in our database.'}`);
+          knownFacts.push(`• Starting Price: ${h.starting_price ? `${formatCurrencyAmount(h.starting_price, h.currency || 'UNKNOWN')}/night` : 'Not available in our database.'}`);
         }
         if (intent.requiresKidsClub || intent.kidsAges.length > 0) {
           knownFacts.push(`• Kids Club / Activities: ${h.kids_club_age_range || 'Not available in our database.'}`);
@@ -1641,7 +1641,7 @@ async function synthesizePersonalizedReply(
           }
         }
         if (ev.budgetStatus === 'FAIL') {
-          failedReasons.push(`Budget limit exceeded: Starting price $${h.starting_price}/night exceeds specified limit of $${intent.maxBudgetPerNight}/night.`);
+          failedReasons.push(`Budget limit exceeded: Starting price ${formatCurrencyAmount(h.starting_price, h.currency || 'UNKNOWN')}/night exceeds specified limit of ${formatCurrencyAmount(intent.maxBudgetPerNight, intent.budgetCurrency || 'UNKNOWN')}/night.`);
         }
         if (ev.infantCareStatus === 'FAIL') {
           if ((intent.requiresSupervisedInfantCare || intent.requiresInfantCare) && hasBabysitting && !hasSupervisedInfantCare) {
@@ -1798,7 +1798,7 @@ Never output a different language than what the customer communicated in.
 
       const ratingText = topHotel.rating !== undefined && topHotel.rating !== null && Number(topHotel.review_count || 0) > 0 ? `${topHotel.rating} / 5.0` : 'Not available in our database.';
       const reviewsText = topHotel.review_count !== undefined && topHotel.review_count !== null && topHotel.review_count > 0 ? `${topHotel.review_count.toLocaleString()} verified reviews` : 'Not available in our database.';
-      const priceText = topHotel.starting_price !== undefined && topHotel.starting_price !== null && topHotel.starting_price > 0 ? `From ~$${topHotel.starting_price} / night (indicative base rate)` : 'Not available in our database.';
+      const priceText = topHotel.starting_price !== undefined && topHotel.starting_price !== null && topHotel.starting_price > 0 ? `From ~${formatCurrencyAmount(topHotel.starting_price, topHotel.currency || 'UNKNOWN')} / night (indicative base rate)` : 'Not available in our database.';
       const amenitiesText = Array.isArray(topHotel.amenities) && topHotel.amenities.length > 0 ? topHotel.amenities.join(', ') : 'Not available in our database.';
       const proximityText = topHotel.proximity || topHotel.distance || 'Not available in our database.';
 
