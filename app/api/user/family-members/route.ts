@@ -75,13 +75,15 @@ export async function GET(req: NextRequest) {
 
     const diskMembers = loadDiskFamilyMembers(user.id);
 
-    // Try Supabase first
+    // Use the service-role client only after authenticating the user above.
+    // These tables intentionally have no client-facing RLS policies.
     try {
-      const { data: dbMembers, error: dbErr } = await supabase
+      const adminClient = createAdminClient();
+      const { data: dbMembers, error: dbErr } = adminClient ? await adminClient
         .from('family_members')
         .select('*')
         .eq('user_id', user.id)
-        .order('created_at', { ascending: true });
+        .order('created_at', { ascending: true }) : { data: null, error: null };
 
       if (!dbErr && Array.isArray(dbMembers) && dbMembers.length > 0) {
         // Merge with disk metadata if present
@@ -255,8 +257,7 @@ export async function DELETE(req: NextRequest) {
     if (id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
       try {
         const adminClient = createAdminClient();
-        const clientToUse = adminClient || supabase;
-        await clientToUse
+        if (adminClient) await adminClient
           .from('family_members')
           .delete()
           .eq('id', id)
