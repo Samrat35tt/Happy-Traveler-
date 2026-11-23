@@ -41,6 +41,7 @@ import { classifyContextChange } from './canonical-state/change-classifier';
 import { manageClarificationForReadiness } from './canonical-state/clarification-manager';
 import { applyGenericTombstoneSuppression } from './canonical-state/tombstone-enforcer';
 import { explicitlyExcludesChildren } from '../conversation-intelligence/context/context-resolver';
+import { formatMoney as formatCurrencyAmount } from '../utils/currency';
 import type { CanonicalConversationState, OperationReadinessResult } from './canonical-state/types';
 
 function getSupabaseClient() {
@@ -417,13 +418,9 @@ function generateRequirementSummaryText(
     const isBudgetMandatory = budgetReq.priority === 'MUST_HAVE';
     const meta = (budgetReq as any)?.budget_metadata;
     const value = budgetReq.value;
-    const currency = (typeof value === 'object' && value !== null ? value.currency : null) || meta?.currency || 'USD';
-    const formatMoney = (amount: number, currencyCode: string) => {
-      const symbols: Record<string, string> = { INR: '₹', USD: String.fromCharCode(36), EUR: '€', GBP: '£', CAD: 'CA' + String.fromCharCode(36), AUD: 'A' + String.fromCharCode(36) };
-      const symbol = symbols[currencyCode] || `${currencyCode} `;
-      const locale = currencyCode === 'INR' ? 'en-IN' : 'en-US';
-      return symbol + amount.toLocaleString(locale);
-    };
+    const currency = (typeof value === 'object' && value !== null ? value.currency : null) || meta?.currency || 'UNKNOWN';
+    const formatMoney = (amount: number, currencyCode: string) =>
+      formatCurrencyAmount(amount, currencyCode, currencyCode === 'INR' ? 'en-IN' : 'en-US');
     const amount = typeof value === 'object' && value !== null && typeof value.amount === 'number'
       ? value.amount
       : (typeof value === 'number' ? value : meta?.amount);
