@@ -409,6 +409,7 @@ export function normalizeHotelRecord(hotel: any): HotelRecord {
     rating,
     review_count,
     starting_price,
+    currency: hotel.currency ? String(hotel.currency).toUpperCase() : undefined,
     price_type: hotel.price_type || hotel.priceType,
     verified_rate: hotel.verified_rate !== undefined ? Number(hotel.verified_rate) : undefined,
     is_verified_rate: Boolean(hotel.is_verified_rate || hotel.isVerifiedRate),
