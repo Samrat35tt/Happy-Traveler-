@@ -995,6 +995,11 @@ export async function runHappyTravelerEngine(
   // isSearchAuthorized=false and therefore cannot reach inventory retrieval.
   const isAuthorizedHotelSearch = classification.isSearchAuthorized;
 
+  const hasSearchVerbs =
+    /\b(?:find|search|show\s+me|recommend|suggest|look\s+for|browse|where\s+to\s+stay|places?\s+to\s+stay|hotels?\s+in|hotels?\s+for|hotels?\s+with|resorts?\s+in|resorts?\s+for|resorts?\s+with)\b/i.test(userMessage) ||
+    /^(?:find\s+hotels?|search\s+hotels?|recommend\s+hotels?|show\s+hotels?|find\s+matching\s+hotels|hotels?\b)/i.test(userMessage.trim()) ||
+    /(?:হোটেল\s*(?:খুঁজুন|দেখান|সার্চ|লিস্ট)|কোথায়\s*থাকব)/.test(userMessage);
+
   const isCorrection =
     /\b(?:actually|instead|rather|update|change|increase|decrease|switch|make\s+it|from\s+\$?[0-9,]+\s+to|from\s+[a-z\s'-]+\s+to)\b/i.test(userMessage);
 
