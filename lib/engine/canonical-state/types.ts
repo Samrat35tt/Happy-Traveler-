@@ -109,7 +109,7 @@ export interface TravelRequirement {
   conflicting_budget_metadata?: {
     amount: number;
     currency: string;
-    scope: 'TOTAL_STAY' | 'PER_NIGHT';
+    scope: 'TOTAL_STAY' | 'PER_NIGHT' | 'UNSPECIFIED';
   };
   notes?: string;
   budget_metadata?: {
