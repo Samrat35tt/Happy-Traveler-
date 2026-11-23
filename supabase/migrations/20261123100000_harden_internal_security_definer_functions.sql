@@ -7,8 +7,8 @@ BEGIN;
 DO $$
 BEGIN
   IF to_regprocedure('public.get_session_debug_state(uuid)') IS NOT NULL THEN
-    REVOKE EXECUTE ON FUNCTION public.get_session_debug_state(uuid) FROM PUBLIC, anon, authenticated;
-    GRANT EXECUTE ON FUNCTION public.get_session_debug_state(uuid) TO service_role;
+    EXECUTE 'REVOKE EXECUTE ON FUNCTION public.get_session_debug_state(uuid) FROM PUBLIC, anon, authenticated';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.get_session_debug_state(uuid) TO service_role';
   END IF;
 END;
 $$;
