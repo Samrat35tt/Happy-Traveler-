@@ -1525,8 +1525,8 @@ export function evaluateMandatoryRequirements(
       requirementsUnknown.push('Budget (Currency mismatch or hotel currency missing; comparison unavailable)');
     } else if (typeof maxBudget === 'number' && priceClassification.price > maxBudget) {
       budgetStatus = 'FAIL';
-      budgetNotes = `${priceClassification.isReliableApplicablePrice ? 'Verified applicable rate' : 'Catalog starting rate'} $${priceClassification.price}/night exceeds your maximum budget of $${maxBudget}.`;
-      requirementsNotMet.push(`Budget ($${priceClassification.price}/night > $${maxBudget})`);
+      budgetNotes = `${priceClassification.isReliableApplicablePrice ? 'Verified applicable rate' : 'Catalog starting rate'} ${formatCurrencyAmount(priceClassification.price, listedCurrency)}/night exceeds your maximum budget of ${formatCurrencyAmount(maxBudget, requestedCurrency)}.`;
+      requirementsNotMet.push(`Budget (${formatCurrencyAmount(priceClassification.price, listedCurrency)}/night > ${formatCurrencyAmount(maxBudget, requestedCurrency)})`);
     } else if (!priceClassification.isReliableApplicablePrice) {
       // Invariant: A static seed price or indicative estimate must not qualify a hotel against a mandatory budget.
       budgetStatus = 'UNKNOWN';
