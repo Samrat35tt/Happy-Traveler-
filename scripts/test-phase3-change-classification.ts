@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createEmptyCanonicalState, applyRequirementTransition } from '../lib/engine/canonical-state/lifecycle-engine';
-import { processCanonicalConversationTurn } from '../lib/engine/canonical-state/canonical-state-engine';
+import { processCanonicalConversationTurn, mapCanonicalStateToParsedIntent } from '../lib/engine/canonical-state/canonical-state-engine';
 import { CanonicalConversationState, TravelRequirement } from '../lib/engine/canonical-state/types';
 
 function test(name: string, fn: () => void) {
@@ -173,6 +173,31 @@ test('party-composition conflicts block hotel discovery', () => {
   });
   assert.equal(result.readiness.status, 'CONFLICTED');
   assert.equal(result.shouldProceedWithSearch, false);
+});
+
+
+test('total-stay budget derives average nightly budget from confirmed date range without changing total', () => {
+  const state = stateWith(
+    requirement('budget', { amount: 1500, currency: 'USD', scope: 'TOTAL_STAY' }),
+    requirement('dates', { checkIn: '2026-12-15', checkOut: '2026-12-22', formatted: '2026-12-15 to 2026-12-22' }),
+  );
+  const intent = mapCanonicalStateToParsedIntent(state);
+  assert.equal(intent.stayDurationNights, 7);
+  assert.equal(intent.totalStayBudget, 1500);
+  assert.equal(intent.maxBudgetPerNight, null);
+  assert.equal(intent.averageNightlyBudget, 214.29);
+});
+
+test('five-night INR total budget derives INR nightly average without overwriting total', () => {
+  const state = stateWith(
+    requirement('budget', { amount: 30000, currency: 'INR', scope: 'TOTAL_STAY' }),
+    requirement('stay_duration', { nights: 5, days: null, source: 'user_explicit', status: 'CONFIRMED' }),
+  );
+  const intent = mapCanonicalStateToParsedIntent(state);
+  assert.equal(intent.stayDurationNights, 5);
+  assert.equal(intent.totalStayBudget, 30000);
+  assert.equal(intent.maxBudgetPerNight, null);
+  assert.equal(intent.averageNightlyBudget, 6000);
 });
 
 test('total-stay and per-night budget scopes are retained as separate compatible constraints', () => {
