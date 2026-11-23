@@ -440,7 +440,7 @@ async function runAllTests() {
     const found = registry.find(h => h.id === 'HT-SYNC-999');
     assert.ok(found, 'Uploaded hotel must be in active registry');
 
-    const engineResult = await runHappyTravelerEngine('Looking for a luxury resort in Orlando with water park under $350 for my 5 year old', {
+    const engineResult = await runHappyTravelerEngine('Looking for a luxury resort in Orlando with water park under $350 per night for my 5 year old', {
       destination: 'Orlando, FL',
     });
 
