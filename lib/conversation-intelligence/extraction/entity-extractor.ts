@@ -6,6 +6,8 @@
  * Attaches explicit metadata (source, confidence, confirmation status, timestamp).
  */
 
+import { parseMoneyAmount, resolveCurrencyCode } from '../../utils/currency';
+
 import {
   EntityMetadata,
   StructuredDates,
@@ -386,7 +388,7 @@ export function extractTripEntities(
     if (updateMatch) {
       rawVal = updateMatch[1];
     } else {
-      const budgetRegex = /₹\s*([0-9,]+(?:\.\d{1,2})?)|\bINR\s*([0-9,]+(?:\.\d{1,2})?)|\$([0-9,]+(?:\.\d{1,2})?)(?:\s*(?:\/|per)\s*night|\s*(?:a\s*night|nightly))?|\b(?:budget\s*(?:is|of)?\s*(?:₹|INR\s*|\$)?([0-9,]+(?:\.\d{1,2})?))\b|(?:বাজেট|টাকা|ডলার)\s*(?:হলো|হবে|হচ্ছে|is)?\s*(?:₹|INR\s*|\$)?([0-9,]+(?:\.\d{1,2})?)|([0-9,]+(?:\.\d{1,2})?)\s*(?:ডলার|বাজেট|রুপি|টাকা)/i;
+      const budgetRegex = /₹\s*([0-9,]+(?:\.\d{1,2})?)|\bINR\s*([0-9,]+(?:\.\d{1,2})?)|\$([0-9,]+(?:\.\d{1,2})?)(?:\s*(?:\/|per)\s*night|\s*(?:a\s*night|nightly))?|\b(?:budget\s*(?:is|of)?\s*(?:₹|INR\s*|\$)?([0-9,]+(?:\.\d{1,2})?))\b|(?:বাজেট|টাকা|ডলার)\s*(?:হলো|হবে|হচ্ছে|is)?\s*(?:₹|INR\s*|\$)?([0-9,]+(?:\.\d{1,2})?)|([0-9,]+(?:\.\d{1,2})?)\s*(?:(?:USD|INR|AUD|CAD|NZD|SGD|HKD|EUR|GBP|AED|JPY|CNY|RMB|CHF|MXN|BRL|ZAR|THB|KRW|TRY|IDR|MYR|PHP|VND|SAR|QAR|KWD|BHD|OMR|BDT|PKR|LKR|NPR|AFN|ALL|AMD|ANG|AOA|ARS|AWG|AZN|BAM|BBD|BIF|BMD|BND|BOB|BSD|BTN|BWP|BYN|BZD|CDF|CLP|COP|CRC|CUP|CVE|CZK|DJF|DKK|DOP|DZD|EGP|ERN|ETB|FJD|FKP|GEL|GHS|GIP|GMD|GNF|GTQ|GYD|HNL|HTG|HUF|ILS|IQD|IRR|ISK|JMD|JOD|KES|KGS|KHR|KMF|KPW|KYD|KZT|LAK|LBP|LRD|LSL|LYD|MAD|MDL|MGA|MKD|MMK|MNT|MOP|MRU|MUR|MVR|MWK|MZN|NAD|NGN|NIO|NOK|PAB|PEN|PGK|PLN|PYG|RON|RSD|RUB|RWF|SBD|SCR|SDG|SEK|SHP|SLE|SOS|SRD|SSP|STN|SVC|SYP|SZL|TJS|TMT|TND|TOP|TTD|TWD|TZS|UAH|UGX|UYU|UZS|VES|WST|XAF|XCD|XOF|XPF|YER|ZMW|ZWL)|ডলার|বাজেট|রুপি|টাকা)/i;
       const budgetMatch = normalized.match(budgetRegex);
       if (budgetMatch) {
         rawVal = budgetMatch[1] || budgetMatch[2] || budgetMatch[3] || budgetMatch[4] || budgetMatch[5] || budgetMatch[6];
@@ -394,9 +396,13 @@ export function extractTripEntities(
     }
   }
 
-  if (rawVal) {
-    const amount = Number.parseFloat(rawVal.replace(/,/g, ''));
+  const parsedMoney = parseMoneyAmount(raw);
+  if (!rawVal && parsedMoney) rawVal = String(parsedMoney.amount);
 
+  const amountFromRaw = rawVal ? Number.parseFloat(rawVal.replace(/,/g, '')) : Number.NaN;
+  const amount = Number.isFinite(amountFromRaw) ? amountFromRaw : parsedMoney?.amount;
+
+  if (typeof amount === 'number' && Number.isFinite(amount)) {
     // Determine scope
     const isPerNight = /\b(?:per\s*night|\/night|a\s*night|nightly)\b/i.test(normalized) || /(?:প্রতি\s*রাত|\/রাত)/.test(raw);
     const isTotal = /\b(?:total|entire\s*stay|total\s*budget|all\s*together|total\s+accommodation\s+budget)\b/i.test(normalized) || /(?:টোটাল|মোট|সম্পূর্ণ)/.test(raw);
@@ -405,7 +411,7 @@ export function extractTripEntities(
     result.budget = {
       value: {
         amount,
-        currency: /₹|\bINR\b|\brupees?\b|\bRs\.?\b|রুপি|টাকা/i.test(normalized) ? 'INR' : /€|\bEUR\b/i.test(normalized) ? 'EUR' : /£|\bGBP\b/i.test(normalized) ? 'GBP' : 'USD',
+        currency: resolveCurrencyCode(raw) || 'UNKNOWN',
         scope,
       },
       source_message_id: sourceMessageId,

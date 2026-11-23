@@ -1,3 +1,4 @@
+import { parseMoneyAmount, resolveCurrencyCode } from '../../utils/currency';
 /**
  * HappyTraveler — Canonical Conversation State & Requirement Lifecycle Engine
  * Module: Context Change Classifier
@@ -1322,11 +1323,15 @@ export function classifyContextChange(
   const budgetCorrectionMatch =
     lower.match(/(?:from\s+(?:(?:₹|inr|\$)\s*)?([0-9,]+)\s+to\s+(?:(?:₹|inr|\$)\s*)?([0-9,]+))|(?:to\s+(?:(?:₹|inr|\$)\s*)?([0-9,]+)\s+from\s+(?:(?:₹|inr|\$)\s*)?([0-9,]+))/i);
   const updateBudgetMatch = lower.match(/(?:update|change|increase|decrease|raise|make)\s+(?:the\s+)?budget\s+to\s+(?:(?:₹|inr|\$)\s*)?([0-9,]+)/i);
-  const budgetAmountMatch = lower.match(/₹\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\binr\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\b(?:budget|cap|limit)\s*(?:is|of|at|to|:|=)?\s*(?:₹|inr\s*|\$)?([0-9][0-9,]*(?:\.\d{1,2})?)|([0-9][0-9,]*(?:\.\d{1,2})?)\s*(?:dollars?|usd|inr|rupees?|ডলার|রুপি|টাকা)/i);
+  const budgetAmountMatch = lower.match(/₹\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\binr\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\b(?:budget|cap|limit)\s*(?:is|of|at|to|:|=)?\s*(?:₹|inr\s*|\$)?([0-9][0-9,]*(?:\.\d{1,2})?)|([0-9][0-9,]*(?:\.\d{1,2})?)\s*(?:(?:USD|INR|AUD|CAD|NZD|SGD|HKD|EUR|GBP|AED|JPY|CNY|RMB|CHF|MXN|BRL|ZAR|THB|KRW|TRY|IDR|MYR|PHP|VND|SAR|QAR|KWD|BHD|OMR|BDT|PKR|LKR|NPR|AFN|ALL|AMD|ANG|AOA|ARS|AWG|AZN|BAM|BBD|BIF|BMD|BND|BOB|BSD|BTN|BWP|BYN|BZD|CDF|CLP|COP|CRC|CUP|CVE|CZK|DJF|DKK|DOP|DZD|EGP|ERN|ETB|FJD|FKP|GEL|GHS|GIP|GMD|GNF|GTQ|GYD|HNL|HTG|HUF|ILS|IQD|IRR|ISK|JMD|JOD|KES|KGS|KHR|KMF|KPW|KYD|KZT|LAK|LBP|LRD|LSL|LYD|MAD|MDL|MGA|MKD|MMK|MNT|MOP|MRU|MUR|MVR|MWK|MZN|NAD|NGN|NIO|NOK|PAB|PEN|PGK|PLN|PYG|RON|RSD|RUB|RWF|SBD|SCR|SDG|SEK|SHP|SLE|SOS|SRD|SSP|STN|SVC|SYP|SZL|TJS|TMT|TND|TOP|TTD|TWD|TZS|UAH|UGX|UYU|UZS|VES|WST|XAF|XCD|XOF|XPF|YER|ZMW|ZWL)|dollars?|rupees?|euros?|pounds?|yen|yuan|dirhams?|ডলার|রুপি|টাকা)/i);
   const rawBudgetAmount = budgetCorrectionMatch
     ? (budgetCorrectionMatch[2] || budgetCorrectionMatch[3])
     : updateBudgetMatch?.[1] || budgetAmountMatch?.[1] || budgetAmountMatch?.[2] || budgetAmountMatch?.[3] || budgetAmountMatch?.[4] || budgetAmountMatch?.[5];
   if (rawBudgetAmount) budgetAmount = Number(rawBudgetAmount.replace(/,/g, ''));
+  if (budgetAmount === null) {
+    const parsedMoney = parseMoneyAmount(message);
+    if (parsedMoney) budgetAmount = parsedMoney.amount;
+  }
 
   const isBudgetRetracted = signals.some((signal) => signal.field === 'budget' && signal.isRemoval);
   if (budgetAmount !== null && Number.isFinite(budgetAmount) && budgetAmount > 0 && !isBudgetRetracted) {
@@ -1335,12 +1340,17 @@ export function classifyContextChange(
     const scope: 'PER_NIGHT' | 'TOTAL_STAY' | 'UNSPECIFIED' =
       explicitlyTotalStay ? 'TOTAL_STAY' : explicitlyPerNight ? 'PER_NIGHT' : 'UNSPECIFIED';
     const value = budgetAmount;
-    const budgetCurrency = /₹|\binr\b|\brupees?\b|\brs\.?\b|রুপি|টাকা/i.test(lower) ? 'INR' : /€|\beur\b/i.test(lower) ? 'EUR' : /£|\bgbp\b/i.test(lower) ? 'GBP' : 'USD';
-    const budget_metadata: TravelRequirement['budget_metadata'] =
-      scope === 'UNSPECIFIED'
-        ? undefined
-        : { amount: budgetAmount, currency: budgetCurrency, scope };
     const existingBudget = getActiveRequirementForField(state, 'budget');
+    const budgetCurrency =
+      resolveCurrencyCode(message) ||
+      existingBudget?.budget_metadata?.currency ||
+      (typeof existingBudget?.value?.currency === 'string' ? existingBudget.value.currency : null) ||
+      'UNKNOWN';
+    const budget_metadata: TravelRequirement['budget_metadata'] = {
+      amount: budgetAmount,
+      currency: budgetCurrency,
+      scope,
+    };
     const oldAmount = typeof existingBudget?.value === 'number' ? existingBudget.value : existingBudget?.value?.amount;
     const oldScope = existingBudget?.budget_metadata?.scope || existingBudget?.value?.scope || 'UNSPECIFIED';
     const sameBudget = Boolean(existingBudget && oldAmount === budgetAmount && oldScope === scope);

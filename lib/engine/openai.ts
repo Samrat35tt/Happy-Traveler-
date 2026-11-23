@@ -1,3 +1,4 @@
+import { parseMoneyAmount, resolveCurrencyCode } from '../utils/currency';
 import OpenAI from 'openai';
 import { ParsedTripIntent, UserFamilyContext } from './types';
 
@@ -122,6 +123,7 @@ JSON schema required:
   "destination": string | null,
   "maxBudgetPerNight": number | null,
   "budgetAmount": number | null,
+  "budgetCurrency": string | null,
   "budgetScope": "TOTAL_STAY" | "PER_NIGHT" | "UNSPECIFIED",
   "totalStayBudget": number | null,
   "stayDurationNights": number | null,
@@ -192,12 +194,14 @@ Extraction Rules:
     // Deterministic scope guard: model output cannot promote an unscoped/total amount to nightly.
     const explicitPerNight = /\b(?:per\s+night|\/night|nightly|a\s+night)\b|(?:প্রতি\s*রাত(?:ে|ের)?|রাতের\s+জন্য|রাত্রির\s+জন্য|রাতপ্রতি)/i.test(userMessage);
     const explicitTotalStay = /\b(?:total(?:\s+accommodation)?\s+budget|entire\s+stay|whole\s+stay|total\s+stay|all\s+nights)\b/i.test(userMessage);
+    const parsedMoney = parseMoneyAmount(userMessage);
     const rawBudgetMatch = userMessage.match(/\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i) ||
       userMessage.match(/\b(?:budget|cap|limit)\s*(?:is|of|to|:|=)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i);
-    if (rawBudgetMatch) {
-      const amount = Number(rawBudgetMatch[1].replace(/,/g, ''));
+    if (parsedMoney || rawBudgetMatch) {
+      const amount = parsedMoney?.amount ?? Number(rawBudgetMatch?.[1]?.replace(/,/g, ''));
       if (Number.isFinite(amount) && amount > 0) {
         parsed.budgetAmount = amount;
+        parsed.budgetCurrency = parsedMoney?.currency || resolveCurrencyCode(userMessage) || 'UNKNOWN';
         parsed.budgetScope = explicitPerNight ? 'PER_NIGHT' : explicitTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
         parsed.totalStayBudget = parsed.budgetScope === 'TOTAL_STAY' ? amount : null;
         parsed.maxBudgetPerNight = explicitPerNight ? amount : null;
@@ -214,6 +218,12 @@ Extraction Rules:
       parsed.budgetScope = explicitTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
       parsed.totalStayBudget = explicitTotalStay && typeof amount === 'number' ? amount : null;
       parsed.maxBudgetPerNight = null;
+      parsed.budgetCurrency = typeof amount === 'number'
+        ? (resolveCurrencyCode(userMessage) || 'UNKNOWN')
+        : null;
+    }
+    if (typeof parsed.budgetAmount === 'number' && !parsed.budgetCurrency) {
+      parsed.budgetCurrency = resolveCurrencyCode(userMessage) || 'UNKNOWN';
     }
     const numberWords: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
     const durationMatch = userMessage.toLowerCase().match(/\b(?:stay(?:ing)?|spend(?:ing)?|trip|visit(?:ing)?)\s+(?:for\s+)?(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(nights?|days?|weeks?)\b/i) ||
@@ -679,6 +689,12 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     maxBudget = isNeg || val <= 0 ? 0 : val;
   }
 
+  // International currency formats (₹, €, £, AED, ISO codes, and suffix codes).
+  if (maxBudget === null) {
+    const parsedMoney = parseMoneyAmount(message);
+    if (parsedMoney) maxBudget = parsedMoney.amount;
+  }
+
   // Budget scope is explicit; an amount alone is never a nightly limit.
   const explicitPerNight = /\b(?:per\s+night|\/night|nightly|a\s+night)\b|(?:প্রতি\s*রাত(?:ে|ের)?|রাতের\s+জন্য|রাত্রির\s+জন্য|রাতপ্রতি)/i.test(lower);
   const explicitTotalStay = /\b(?:total(?:\s+accommodation)?\s+budget|entire\s+stay|whole\s+stay|total\s+stay|all\s+nights)\b/i.test(lower);
@@ -873,6 +889,7 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     destination,
     maxBudgetPerNight: typeof maxBudget === 'number' ? maxBudget : null,
     budgetAmount: typeof budgetAmount === 'number' ? budgetAmount : null,
+    budgetCurrency: typeof budgetAmount === 'number' ? (resolveCurrencyCode(message) || 'UNKNOWN') : null,
     budgetScope,
     totalStayBudget,
     stayDurationNights,
