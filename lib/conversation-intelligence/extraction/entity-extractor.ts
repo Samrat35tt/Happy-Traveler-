@@ -399,9 +399,10 @@ export function extractTripEntities(
   const parsedMoney = parseMoneyAmount(normalized);
   if (!rawVal && parsedMoney) rawVal = String(parsedMoney.amount);
 
-  if (rawVal) {
-    const amount = Number.parseFloat(rawVal.replace(/,/g, ''));
+  const amountFromRaw = rawVal ? Number.parseFloat(rawVal.replace(/,/g, '')) : Number.NaN;
+  const amount = Number.isFinite(amountFromRaw) ? amountFromRaw : parsedMoney?.amount;
 
+  if (typeof amount === 'number' && Number.isFinite(amount)) {
     // Determine scope
     const isPerNight = /\b(?:per\s*night|\/night|a\s*night|nightly)\b/i.test(normalized) || /(?:প্রতি\s*রাত|\/রাত)/.test(raw);
     const isTotal = /\b(?:total|entire\s*stay|total\s*budget|all\s*together|total\s+accommodation\s+budget)\b/i.test(normalized) || /(?:টোটাল|মোট|সম্পূর্ণ)/.test(raw);
