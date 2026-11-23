@@ -418,7 +418,8 @@ export function ensureCanonicalContext(
           value: req.value,
           classification: req.priority as RequirementClassification,
           source_type: 'explicit',
-          status: req.status === 'PENDING_CONFIRMATION' ? 'NEEDS_CLARIFICATION'
+          status: req.status === 'REMOVED' ? 'REMOVED'
+            : (req.priority === 'UNDECIDED' || req.status === 'PENDING_CONFIRMATION') ? 'NEEDS_CLARIFICATION'
             : req.status === 'DETECTED' ? 'DETECTED'
             : req.status === 'CONFLICTED' ? 'CONTRADICTED'
             : 'CONFIRMED',

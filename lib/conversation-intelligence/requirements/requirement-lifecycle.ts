@@ -139,8 +139,10 @@ export function removeRequirementWithTombstone(
   const active: ExtractedRequirementItem[] = [];
   const removed = [...removedRequirements];
 
+  let found = false;
   for (const r of activeRequirements) {
     if (r.field === fieldToRemove) {
+      found = true;
       removed.push({
         ...r,
         status: 'REMOVED',
@@ -158,6 +160,31 @@ export function removeRequirementWithTombstone(
     } else {
       active.push(r);
     }
+  }
+
+  // If requirement wasn't active, still record a tombstone in removed to prevent resurrection
+  if (!found && !removed.some((r) => r.field === fieldToRemove)) {
+    removed.push({
+      id: `req_${fieldToRemove}_tombstone_${Date.now()}`,
+      field: fieldToRemove,
+      name: fieldToRemove,
+      value: null,
+      classification: 'INFORMATIONAL',
+      status: 'REMOVED',
+      confidence: 1.0,
+      source_type: 'explicit',
+      created_at: now,
+      updated_at: now,
+    });
+    historyEntries.push({
+      event_id: `rm_evt_${Date.now()}`,
+      field: fieldToRemove,
+      event: 'REMOVED',
+      previous_value: null,
+      previous_priority: 'INFORMATIONAL',
+      occurred_at: now,
+      source_message_id: sourceMessageId,
+    });
   }
 
   return {

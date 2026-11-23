@@ -389,7 +389,8 @@ function formatLaundryRequirementText(laundryReq: any): string {
 function generateRequirementSummaryText(
   activeCanonicalState: CanonicalConversationState,
   isBengali: boolean,
-  introMessage?: string
+  introMessage?: string,
+  userMessage?: string
 ): string {
   const destReq = getActiveRequirementForField(activeCanonicalState, 'destination');
   const adultsReq = getActiveRequirementForField(activeCanonicalState, 'adults_count');
@@ -403,6 +404,7 @@ function generateRequirementSummaryText(
   const laundryReq = getActiveRequirementForField(activeCanonicalState, 'laundry');
   const poolReq = getActiveRequirementForField(activeCanonicalState, 'pool');
   const parkingReq = getActiveRequirementForField(activeCanonicalState, 'parking');
+  const breakfastReq = getActiveRequirementForField(activeCanonicalState, 'breakfast');
 
   const dest = destReq?.value || 'Not specified';
   const adults = typeof adultsReq?.value === 'number' ? adultsReq.value : 2;
@@ -437,12 +439,20 @@ function generateRequirementSummaryText(
     }
   }
 
-  const connecting = connectingReq ? Boolean(connectingReq.value) : false;
+  const isTombstoned = (field: string) => {
+    const rem = activeCanonicalState?.removed_requirements
+      ? (Array.isArray(activeCanonicalState.removed_requirements) ? activeCanonicalState.removed_requirements : Object.values(activeCanonicalState.removed_requirements))
+      : [];
+    return rem.some((r: any) => r.field === field);
+  };
+
+  const connecting = !isTombstoned('connecting_rooms') && connectingReq ? Boolean(connectingReq.value) : false;
   const isConnectingGuaranteed = connectingReq ? connectingReq.priority === 'MUST_HAVE' : false;
-  const kitchen = kitchenReq ? Boolean(kitchenReq.value) : false;
-  const laundry = laundryReq ? Boolean(laundryReq.value) : false;
-  const pool = poolReq ? Boolean(poolReq.value) : false;
-  const parking = parkingReq ? Boolean(parkingReq.value) : false;
+  const kitchen = !isTombstoned('kitchen') && kitchenReq ? Boolean(kitchenReq.value && kitchenReq.value !== 'NONE') : false;
+  const laundry = !isTombstoned('laundry') && laundryReq ? Boolean(laundryReq.value && laundryReq.value !== 'NONE') : false;
+  const pool = !isTombstoned('pool') && poolReq ? Boolean(poolReq.value) : false;
+  const parking = !isTombstoned('parking') && parkingReq ? Boolean(parkingReq.value) : false;
+  const breakfast = !isTombstoned('breakfast') && breakfastReq ? Boolean(breakfastReq.value) : false;
 
   const datesVal = datesReq?.value
     ? (typeof datesReq.value === 'string'
@@ -457,7 +467,23 @@ function generateRequirementSummaryText(
       ? stayDurationReq.value.days + (stayDurationReq.value.days === 1 ? ' day' : ' days')
       : null;
 
-  let text = introMessage || `Here is a summary of your recorded trip requirements so far:\n\n`;
+  let text = introMessage;
+  if (!text) {
+    if (userMessage && (/\bbudget\b/i.test(userMessage) || /বাজেট/.test(userMessage))) {
+      text = isBengali
+        ? `আপনার বর্তমান রেকর্ডকৃত বাজেট হলো: ${budgetDisplay}।\n\nএখানে আপনার ভ্রমণের বর্তমান সারসংক্ষেপ:\n\n`
+        : `Your recorded accommodation budget is ${budgetDisplay}.\n\nHere is a summary of your recorded trip requirements so far:\n\n`;
+    } else if (userMessage && (/\b(?:children|kids|travelers|guests)\b/i.test(userMessage) || /বাচ্চা|সন্তান|কয়জন|কয়জন/.test(userMessage))) {
+      text = isBengali
+        ? `আপনার ভ্রমণের জন্য রেকর্ডকৃত সদস্য সংখ্যা: ${adults} জন প্রাপ্তবয়স্ক, ${children} জন শিশু${kidsAges.length > 0 ? ` (বয়স: ${kidsAges.join(', ')})` : ''}।\n\nএখানে সম্পূর্ণ সারসংক্ষেপ:\n\n`
+        : `You currently have ${adults} adults and ${children} children${kidsAges.length > 0 ? ` (ages: ${kidsAges.join(', ')})` : ''} recorded.\n\nHere is a summary of your recorded trip requirements so far:\n\n`;
+    } else {
+      text = isBengali
+        ? `এখানে আপনার রেকর্ডকৃত ভ্রমণের শর্তাবলীর সারসংক্ষেপ:\n\n`
+        : `Here is a summary of your recorded trip requirements so far:\n\n`;
+    }
+  }
+
   text += `• Destination: ${dest}\n`;
   text += `• Party Size: ${adults} ${adults === 1 ? 'adult' : 'adults'}` +
     (children > 0 ? `, ${children} ${children === 1 ? 'child' : 'children'}` : '') +
@@ -470,6 +496,10 @@ function generateRequirementSummaryText(
   if (parking) text += `• Parking: Free parking required (${parkingReq?.priority === 'MUST_HAVE' ? 'Mandatory' : 'Preferred'})\n`;
   if (laundry) text += formatLaundryRequirementText(laundryReq);
   if (pool) text += `• Pool: Swimming pool (${poolReq?.priority === 'PREFERRED' ? 'Preferred / Optional' : 'Required'})\n`;
+  if (breakfast) {
+    const isFree = breakfastReq?.value === 'FREE_BREAKFAST';
+    text += `• Breakfast: ${isFree ? 'Free breakfast' : 'Breakfast'} required (${breakfastReq?.priority === 'MUST_HAVE' ? 'Mandatory' : 'Preferred'})\n`;
+  }
 
   text += isBengali
     ? `\nআপনি প্রস্তুত হলে 'Find matching hotels' বলুন আমাদের যাচাইকৃত হোটেলের তালিকা দেখতে, অথবা কোনো তথ্য পরিবর্তন করতে চাইলে আমাকে জানান!`
@@ -586,8 +616,8 @@ export async function runHappyTravelerEngine(
     preClassification.category === 'REQUIREMENT_RECALL' ||
     (preClassification.category === 'TRAVEL_INFORMATION' && !preClassification.isSearchAuthorized)
   ) {
-    if (preClassification.category === 'REQUIREMENT_RECALL') {
-      const summaryText = generateRequirementSummaryText(activeCanonicalState, isBengali);
+    if (preClassification.category === 'REQUIREMENT_RECALL' || isRequirementRecallRequest(userMessage)) {
+      const summaryText = generateRequirementSummaryText(activeCanonicalState, isBengali, undefined, userMessage);
 
       return {
         responseType: 'REQUIREMENT_SUMMARY',
@@ -815,6 +845,9 @@ export async function runHappyTravelerEngine(
     }
   }
 
+  // Authoritative re-suppression of tombstoned requirements after merging canonical intent
+  applyGenericTombstoneSuppression(parsedIntent, activeCanonicalState);
+
   // Re-classify with merged intent (now that destination and full context are resolved)
   const classification = classifyUserMessage(userMessage, {
     history,
@@ -822,8 +855,8 @@ export async function runHappyTravelerEngine(
   });
 
   // Handle Requirement Recall / Summary if detected during re-classification
-  if (classification.category === 'REQUIREMENT_RECALL') {
-    const summaryText = generateRequirementSummaryText(activeCanonicalState, isBengali);
+  if (classification.category === 'REQUIREMENT_RECALL' || isRequirementRecallRequest(userMessage)) {
+    const summaryText = generateRequirementSummaryText(activeCanonicalState, isBengali, undefined, userMessage);
 
     return {
       responseType: 'REQUIREMENT_SUMMARY',
@@ -962,13 +995,24 @@ export async function runHappyTravelerEngine(
   // isSearchAuthorized=false and therefore cannot reach inventory retrieval.
   const isAuthorizedHotelSearch = classification.isSearchAuthorized;
 
-  if (!isAuthorizedHotelSearch) {
+  const isCorrection =
+    /\b(?:actually|instead|rather|update|change|increase|decrease|switch|make\s+it|from\s+\$?[0-9,]+\s+to|from\s+[a-z\s'-]+\s+to)\b/i.test(userMessage);
+
+  const hasSpecificConstraintsOrContext =
+    isCorrection ||
+    isRequirementRecallRequest(userMessage) ||
+    /\b(?:kitchen|cooking|laundry|washer|dryer|parking|garage|valet|total\s+(?:accommodation\s+)?budget|planning\s+a\s+(?:family\s+)?(?:vacation|trip)|might\s+need|would\s+be\s+nice|optional)\b/i.test(userMessage);
+
+  const isPureContextUpdate = hasSpecificConstraintsOrContext && !hasSearchVerbs;
+
+  if (!classification.isSearchAuthorized || isPureContextUpdate) {
     const summaryText = generateRequirementSummaryText(
       activeCanonicalState,
       isBengali,
       isBengali
         ? `আমি আপনার পরিবারের ভ্রমণের বিবরণ ও শর্তাবলী সংরক্ষণ করেছি:\n\n`
-        : `Got it! I've recorded your travel details and requirements:\n\n`
+        : `Got it! I've recorded your travel details and requirements:\n\n`,
+      userMessage
     );
     const followUpSuggestions = parsedIntent.isClarificationNeeded
       ? generateFollowUpSuggestions(parsedIntent, [], isBengali, familyContext)

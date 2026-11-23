@@ -77,7 +77,7 @@ const STOP_WORDS = new Set([
  */
 export function detectRetraction(message: string): {
   isRetraction: boolean;
-  retractedField?: 'kitchen' | 'laundry' | 'babysitting' | 'infant_care' | 'connecting_rooms' | 'budget' | 'pool' | 'destination';
+  retractedField?: 'kitchen' | 'laundry' | 'babysitting' | 'infant_care' | 'connecting_rooms' | 'budget' | 'pool' | 'destination' | 'breakfast' | 'kids_club';
   reason?: string;
 } {
   const lower = message.toLowerCase();
@@ -91,18 +91,40 @@ export function detectRetraction(message: string): {
 
   // Kitchen retraction: "We no longer need a kitchen", "Ignore kitchen", "No kitchen needed", "Cancel the kitchen", "Forget the kitchen"
   if (/\b(?:forget|no\s+longer\s+need|don'?t\s+need|ignore|cancel|remove|skip|drop)\s+(?:the\s+|a\s+|my\s+)?(?:proper\s+|full\s+)?(?:kitchen|cooking)\b/i.test(lower) ||
-      /\b(?:without|no)\s+kitchen\b/i.test(lower)) {
+      /\b(?:without|no)\s+kitchen\b/i.test(lower) ||
+      /(?:রান্নাঘর|কিচেন)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই)/.test(lower)) {
     return { isRetraction: true, retractedField: 'kitchen', reason: 'User retracted kitchen requirement.' };
   }
 
   // Laundry retraction
-  if (/\b(?:no\s+longer\s+need|don'?t\s+need|ignore|cancel|remove|skip|drop)\s+(?:the\s+|a\s+|my\s+)?(?:laundry|washer|dryer)(?:\s+requirement)?\b/i.test(lower)) {
+  if (/\b(?:no\s+longer\s+need|don'?t\s+need|ignore|cancel|remove|skip|drop)\s+(?:the\s+|a\s+|my\s+)?(?:laundry|washer|dryer)(?:\s+requirement)?\b/i.test(lower) ||
+      /(?:লন্ড্রি|লন্ড্রী)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই)/.test(lower)) {
     return { isRetraction: true, retractedField: 'laundry', reason: 'User retracted laundry requirement.' };
   }
 
+  // Pool retraction
+  if (/\b(?:forget|no\s+longer\s+need|don'?t\s+need|ignore|cancel|remove|skip|drop)\s+(?:the\s+|a\s+|my\s+)?(?:swimming\s+)?pool\b/i.test(lower) ||
+      /\b(?:without|no)\s+pool\b/i.test(lower) ||
+      /(?:সুইমিং\s*পুল|পুল)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই)/.test(lower)) {
+    return { isRetraction: true, retractedField: 'pool', reason: 'User retracted pool requirement.' };
+  }
+
+  // Breakfast retraction
+  if (/\b(?:forget|no\s+longer\s+need|don'?t\s+need|ignore|cancel|remove|skip|drop)\s+(?:the\s+|a\s+|my\s+)?(?:free\s+|complimentary\s+)?breakfast\b/i.test(lower) ||
+      /(?:ব্রেকফাস্ট|নাস্তা)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই)/.test(lower)) {
+    return { isRetraction: true, retractedField: 'breakfast', reason: 'User retracted breakfast requirement.' };
+  }
+
+  // Kids club retraction
+  if (/\b(?:forget|no\s+longer\s+need|don'?t\s+need|ignore|cancel|remove|skip|drop|do\s+not\s+add|don'?t\s+add)\s+(?:the\s+|a\s+)?kids?\s*club\b/i.test(lower) ||
+      /(?:কিডস\s*ক্লাব)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই)/.test(lower)) {
+    return { isRetraction: true, retractedField: 'kids_club', reason: 'User retracted kids club requirement.' };
+  }
+
   // Babysitting / Infant care retraction
-  if (/\b(?:no\s+longer\s+need|don'?t\s+need|ignore|cancel|remove|skip)\s+(?:the\s+|a\s+|my\s+)?(?:babysitt(?:ing|er)|infant\s*care|nursery|daycare)\b/i.test(lower)) {
-    return { isRetraction: true, retractedField: 'babysitting', reason: 'User retracted babysitting requirement.' };
+  if (/\b(?:no\s+longer\s+need|don'?t\s+need|ignore|cancel|remove|skip|do\s+not\s+add|don'?t\s+add)\s+(?:the\s+|a\s+|my\s+)?(?:babysitt(?:ing|er)|infant\s*care|nursery|daycare|crib|baby\s*gear)\b/i.test(lower) ||
+      /(?:শিশু\s*যত্ন|বেবিসিটিং)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই)/.test(lower)) {
+    return { isRetraction: true, retractedField: 'infant_care', reason: 'User retracted infant care requirement.' };
   }
 
   // Connecting rooms retraction
@@ -182,6 +204,18 @@ export function mergeConversationalContext(
     return isFieldTombstoned(field, canonicalState);
   };
 
+  const isTextNegated = (targetRegex: RegExp, messageText: string): boolean => {
+    const lower = (messageText || '').toLowerCase();
+    const match = lower.match(targetRegex);
+    if (!match || match.index === undefined) return false;
+    const start = Math.max(0, match.index - 60);
+    const end = Math.min(lower.length, match.index + match[0].length + 60);
+    const windowText = lower.slice(start, end);
+    const negationPatterns = /\b(?:no\s+longer\s+need|don'?t\s+need|do\s+not\s+need|forget|remove|drop|without|no\s+need\s+for|not\s+needed|not\s+required|do\s+not\s+add|don'?t\s+add|do\s+not\s+include|don'?t\s+include|do\s+not\s+want|don'?t\s+want|cancel|stop)\b/i;
+    const bengaliNegationPatterns = /(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না|বাদ\s*(?:দিন|দাও)|মুছে\s*ফেলুন|যোগ\s*করবেন\s*না)/;
+    return negationPatterns.test(windowText) || bengaliNegationPatterns.test(messageText);
+  };
+
   const baseIntent: ParsedTripIntent = {
     destination: null,
     maxBudgetPerNight: null,
@@ -250,6 +284,7 @@ export function mergeConversationalContext(
       merged.requiresFullKitchen = false;
       merged.requiresFullKitchenOnly = false;
       merged.requiresKitchenetteOrFull = false;
+      merged.keyAmenities = merged.keyAmenities.filter(a => a !== 'Kitchen');
       merged.mandatoryRequirements = mergedMandatory.filter(r => !['kitchen', 'full_kitchen', 'kitchenette'].includes(r));
       merged.preferenceRequirements = mergedPreference.filter(r => !['kitchen', 'full_kitchen', 'kitchenette'].includes(r));
     } else if (retraction.retractedField === 'laundry') {
@@ -258,20 +293,47 @@ export function mergeConversationalContext(
       merged.requiresInSuiteWasherDryer = false;
       merged.requiresSharedGuestLaundry = false;
       merged.requiresLaundryService = false;
-      merged.mandatoryRequirements = mergedMandatory.filter(r => !['laundry', 'in_suite_laundry', 'shared_laundry'].includes(r));
-      merged.preferenceRequirements = mergedPreference.filter(r => !['laundry', 'in_suite_laundry', 'shared_laundry'].includes(r));
+      merged.keyAmenities = merged.keyAmenities.filter(a => a !== 'Laundry');
+      merged.mandatoryRequirements = mergedMandatory.filter(r => !['laundry', 'in_suite_laundry', 'shared_laundry', 'laundry_service'].includes(r));
+      merged.preferenceRequirements = mergedPreference.filter(r => !['laundry', 'in_suite_laundry', 'shared_laundry', 'laundry_service'].includes(r));
+    } else if (retraction.retractedField === 'pool') {
+      merged.requiresPool = false;
+      merged.keyAmenities = merged.keyAmenities.filter(a => a !== 'Pool');
+      merged.mandatoryRequirements = mergedMandatory.filter(r => r !== 'pool');
+      merged.preferenceRequirements = mergedPreference.filter(r => r !== 'pool');
+    } else if (retraction.retractedField === 'breakfast') {
+      merged.keyAmenities = merged.keyAmenities.filter(a => a !== 'Breakfast');
+      merged.mandatoryRequirements = mergedMandatory.filter(r => r !== 'breakfast' && r !== 'free_breakfast');
+      merged.preferenceRequirements = mergedPreference.filter(r => r !== 'breakfast' && r !== 'free_breakfast');
+    } else if (retraction.retractedField === 'kids_club') {
+      merged.requiresKidsClub = false;
+      merged.mandatoryRequirements = mergedMandatory.filter(r => r !== 'kids_club');
+      merged.preferenceRequirements = mergedPreference.filter(r => r !== 'kids_club');
     } else if (retraction.retractedField === 'babysitting') {
       merged.requiresBabysitting = false;
       merged.requiresInfantCareOrBabysitting = false;
       merged.mandatoryRequirements = mergedMandatory.filter(r => !['babysitting', 'infant_care_or_babysitting'].includes(r));
+      merged.preferenceRequirements = mergedPreference.filter(r => !['babysitting', 'infant_care_or_babysitting'].includes(r));
+    } else if (retraction.retractedField === 'infant_care') {
+      merged.requiresInfantCare = false;
+      merged.requiresSupervisedInfantCare = false;
+      merged.requiresCrib = false;
+      merged.requiresPackAndPlay = false;
+      merged.requiresBabysitting = false;
+      merged.requiresInfantCareOrBabysitting = false;
+      merged.keyAmenities = merged.keyAmenities.filter(a => a !== 'Baby Gear');
+      merged.mandatoryRequirements = mergedMandatory.filter(r => !['infant_care', 'supervised_infant_care', 'crib', 'pack_and_play', 'babysitting', 'infant_care_or_babysitting'].includes(r));
+      merged.preferenceRequirements = mergedPreference.filter(r => !['infant_care', 'supervised_infant_care', 'crib', 'pack_and_play', 'babysitting', 'infant_care_or_babysitting'].includes(r));
     } else if (retraction.retractedField === 'connecting_rooms') {
       merged.requiresConnectingRooms = false;
       merged.requiresGuaranteedConnectingRooms = false;
       merged.mandatoryRequirements = mergedMandatory.filter(r => !['connecting_rooms', 'guaranteed_connecting_rooms'].includes(r));
+      merged.preferenceRequirements = mergedPreference.filter(r => !['connecting_rooms', 'guaranteed_connecting_rooms'].includes(r));
     } else if (retraction.retractedField === 'budget') {
       merged.maxBudgetPerNight = null;
       merged.hasMandatoryBudget = false;
       merged.mandatoryRequirements = mergedMandatory.filter(r => r !== 'budget');
+      merged.preferenceRequirements = mergedPreference.filter(r => r !== 'budget');
     }
   }
 
@@ -425,17 +487,21 @@ export function mergeConversationalContext(
       merged.hasMandatoryCapacity = true;
     }
 
-    // Preserve Infant Care if not retracted
-    if (!merged.requiresInfantCare && retraction.retractedField !== 'infant_care') {
+    // Preserve Infant Care if not retracted or tombstoned
+    if (!merged.requiresInfantCare && retraction.retractedField !== 'infant_care' && !isTombstoned('infant_care') && !isTextNegated(/infant|baby|nanny|babysit|nursery|daycare|crib|stroller/i, text)) {
       if (/infant|baby|nanny|babysit|nursery|daycare|crib|stroller/i.test(text)) {
         merged.requiresInfantCare = true;
       }
     }
-    if (!merged.requiresCrib && /crib|pack\s*['’n\s-]*play|pack-and-play/i.test(text)) {
-      merged.requiresCrib = true;
+    if (!merged.requiresCrib && !isTombstoned('crib') && !isTextNegated(/crib|pack\s*['’n\s-]*play|pack-and-play/i, text)) {
+      if (/crib|pack\s*['’n\s-]*play|pack-and-play/i.test(text)) {
+        merged.requiresCrib = true;
+      }
     }
-    if (!merged.requiresBabysitting && retraction.retractedField !== 'babysitting' && /babysitt|babysit/i.test(text)) {
-      merged.requiresBabysitting = true;
+    if (!merged.requiresBabysitting && retraction.retractedField !== 'babysitting' && !isTombstoned('babysitting') && !isTextNegated(/babysitt|babysit/i, text)) {
+      if (/babysitt|babysit/i.test(text)) {
+        merged.requiresBabysitting = true;
+      }
     }
 
     // Preserve Accessibility
@@ -450,32 +516,32 @@ export function mergeConversationalContext(
     }
 
     // Preserve Connecting Rooms if not retracted or tombstoned
-    if (!merged.requiresConnectingRooms && retraction.retractedField !== 'connecting_rooms' && !isTombstoned('connecting_rooms')) {
+    if (!merged.requiresConnectingRooms && retraction.retractedField !== 'connecting_rooms' && !isTombstoned('connecting_rooms') && !isTextNegated(/connecting|adjoining|2\s*bedroom|two\s*bedroom|interconnected|family\s*suite/i, text)) {
       if (/connecting|adjoining|2\s*bedroom|two\s*bedroom|interconnected|family\s*suite/i.test(text)) {
         merged.requiresConnectingRooms = true;
       }
     }
 
     // Preserve Kitchen if not retracted or tombstoned
-    if (!merged.requiresKitchen && retraction.retractedField !== 'kitchen' && !isTombstoned('kitchen')) {
+    if (!merged.requiresKitchen && retraction.retractedField !== 'kitchen' && !isTombstoned('kitchen') && !isTextNegated(/kitchen|kitchenette|in-room\s*cooking/i, text)) {
       if (/kitchen|kitchenette|in-room\s*cooking/i.test(text)) {
         merged.requiresKitchen = true;
         merged.requiresKitchenetteOrFull = true;
       }
     }
-    if (!merged.requiresFullKitchenOnly && retraction.retractedField !== 'kitchen' && !isTombstoned('kitchen')) {
+    if (!merged.requiresFullKitchenOnly && retraction.retractedField !== 'kitchen' && !isTombstoned('kitchen') && !isTextNegated(/full\s*kitchen/i, text)) {
       if (/full\s*kitchen\s*only|strictly\s*full\s*kitchen/i.test(text)) {
         merged.requiresFullKitchenOnly = true;
       }
     }
 
     // Preserve Laundry if not retracted or tombstoned
-    if (!merged.requiresLaundry && retraction.retractedField !== 'laundry' && !isTombstoned('laundry')) {
+    if (!merged.requiresLaundry && retraction.retractedField !== 'laundry' && !isTombstoned('laundry') && !isTextNegated(/laundry|washer|dryer|washing\s*machine/i, text)) {
       if (/laundry|washer|dryer|washing\s*machine/i.test(text)) {
         merged.requiresLaundry = true;
       }
     }
-    if (!merged.requiresInSuiteLaundry && retraction.retractedField !== 'laundry' && !isTombstoned('laundry')) {
+    if (!merged.requiresInSuiteLaundry && retraction.retractedField !== 'laundry' && !isTombstoned('laundry') && !isTextNegated(/in-suite\s*(?:washer|laundry)|in-unit\s*washer/i, text)) {
       if (/in-suite\s*(?:washer|laundry)|in-unit\s*washer/i.test(text)) {
         merged.requiresInSuiteLaundry = true;
       }
@@ -524,34 +590,29 @@ export function mergeConversationalContext(
     ];
 
     for (const [re, name] of amenityCheckers) {
-      if (re.test(text) && !merged.keyAmenities.includes(name)) {
+      if (re.test(text) && !isTextNegated(re, text) && !isTombstoned(name.toLowerCase()) && !merged.keyAmenities.includes(name)) {
         merged.keyAmenities.push(name);
       }
     }
   }
 
-  // Enforce infant care if any infant age or infant count
-  if (((merged.infantsCount && merged.infantsCount > 0) || merged.kidsAges.some(age => age <= 2)) && retraction.retractedField !== 'infant_care') {
-    merged.requiresInfantCare = true;
-  }
-
   // Re-sync mandatory requirements list
   const mandatories = new Set(merged.mandatoryRequirements || []);
   if (merged.minRoomCapacity && merged.minRoomCapacity > 0) mandatories.add('occupancy');
-  if (merged.requiresCrib && retraction.retractedField !== 'infant_care') mandatories.add('crib');
-  if (merged.requiresInfantCareOrBabysitting && retraction.retractedField !== 'babysitting') mandatories.add('infant_care_or_babysitting');
+  if (merged.requiresCrib && retraction.retractedField !== 'infant_care' && !isTombstoned('crib')) mandatories.add('crib');
+  if (merged.requiresInfantCareOrBabysitting && retraction.retractedField !== 'babysitting' && !isTombstoned('babysitting')) mandatories.add('infant_care_or_babysitting');
   else {
-    if (merged.requiresInfantCare && retraction.retractedField !== 'infant_care') mandatories.add('infant_care');
-    if (merged.requiresBabysitting && retraction.retractedField !== 'babysitting') mandatories.add('babysitting');
+    if (merged.requiresInfantCare && retraction.retractedField !== 'infant_care' && !isTombstoned('infant_care')) mandatories.add('infant_care');
+    if (merged.requiresBabysitting && retraction.retractedField !== 'babysitting' && !isTombstoned('babysitting')) mandatories.add('babysitting');
   }
-  if (merged.requiresElevator) mandatories.add('elevator');
-  if (merged.requiresStepFreeAccess) mandatories.add('step_free');
-  if (merged.requiresAccessibleRoom) mandatories.add('accessible_room');
-  if (retraction.retractedField !== 'kitchen') {
+  if (merged.requiresElevator && !isTombstoned('elevator')) mandatories.add('elevator');
+  if (merged.requiresStepFreeAccess && !isTombstoned('step_free')) mandatories.add('step_free');
+  if (merged.requiresAccessibleRoom && !isTombstoned('accessible_room')) mandatories.add('accessible_room');
+  if (retraction.retractedField !== 'kitchen' && !isTombstoned('kitchen')) {
     if (merged.requiresFullKitchenOnly) mandatories.add('full_kitchen');
     else if (merged.requiresKitchen && (merged.mandatoryRequirements || []).includes('kitchen')) mandatories.add('kitchen');
   }
-  if (retraction.retractedField !== 'laundry') {
+  if (retraction.retractedField !== 'laundry' && !isTombstoned('laundry')) {
     if (merged.requiresInSuiteLaundry) mandatories.add('in_suite_laundry');
     else if (merged.requiresLaundry && (merged.mandatoryRequirements || []).includes('laundry')) mandatories.add('laundry');
   }

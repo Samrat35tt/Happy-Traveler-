@@ -121,13 +121,19 @@ export function mergeContextEntities(
   let travelers = existing.travelers;
   if (fresh.travelers) {
     if (!existing.travelers) {
-      travelers = fresh.travelers;
+      travelers = {
+        ...fresh.travelers,
+        value: {
+          ...fresh.travelers.value,
+          adults: fresh.travelers.value.adults > 0 ? fresh.travelers.value.adults : 2,
+        },
+      };
       changes.push('TRAVELERS_ADDED');
       historyEntries.push({
         event_id: genId(),
         field: 'travelers',
         event: 'DETECTED',
-        new_value: fresh.travelers.value,
+        new_value: travelers.value,
         occurred_at: now,
         source_message_id: turnMessageId,
       });
@@ -143,8 +149,25 @@ export function mergeContextEntities(
         let mergedChildren = fT.children.length > 0 ? fT.children : eT.children;
         let mergedCount = fT.children_count > 0 ? fT.children_count : (fT.children.length > 0 ? fT.children.length : eT.children_count);
 
-        // A correction to one identified child must not replace the whole children array.
-        if (indexedAgeCorrection && fT.children.length === 1 && eT.children.length > 1) {
+        // Prefer structured relational references, then explicit natural-language child index corrections.
+        const relationalChild = fT.children.find(c => c.target_ref);
+        if (relationalChild && eT.children.length > 0) {
+          const targetAge = relationalChild.age;
+          mergedChildren = [...eT.children];
+          let targetIndex = -1;
+          if (relationalChild.target_ref === 'younger') {
+            targetIndex = mergedChildren.reduce((best, child, index, arr) =>
+              (child?.age ?? 999) < (arr[best]?.age ?? 999) ? index : best, 0);
+          } else if (relationalChild.target_ref === 'older') {
+            targetIndex = mergedChildren.reduce((best, child, index, arr) =>
+              (child?.age ?? -1) > (arr[best]?.age ?? -1) ? index : best, 0);
+          } else if (relationalChild.target_ref === 'first') targetIndex = 0;
+          else if (relationalChild.target_ref === 'second') targetIndex = 1;
+          if (targetIndex >= 0 && targetIndex < mergedChildren.length) {
+            mergedChildren[targetIndex] = { age: targetAge, age_band: relationalChild.age_band };
+          }
+          mergedCount = eT.children_count;
+        } else if (indexedAgeCorrection && fT.children.length === 1 && eT.children.length > 1) {
           const relation = indexedAgeCorrection[1].toLowerCase();
           const knownAges = eT.children
             .map((child, index) => ({ age: child.age, index }))

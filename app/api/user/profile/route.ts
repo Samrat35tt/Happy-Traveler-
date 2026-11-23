@@ -9,11 +9,12 @@ import {
   loadDiskProfile,
   saveDiskProfile,
 } from '@/lib/intelligence/traveler-understanding-engine';
+import { getActiveDeletionRequest } from '@/lib/family/deletion-service';
 
 /**
  * GET /api/user/profile
  * Returns the current authenticated user's profile, location, travel style,
- * and preferred destinations from verified database and durable store.
+ * preferred destinations, and deletion status from verified database and durable store.
  */
 export async function GET(req: NextRequest) {
   try {
@@ -42,13 +43,15 @@ export async function GET(req: NextRequest) {
 
     const diskProfile = loadDiskProfile(user.id);
     const explicitPrefs = getExplicitUserPreferences(user.id);
+    const activeDeletion = getActiveDeletionRequest(user.id);
 
-    // Merge database record, disk persistence, and explicit preferences
+    // Merge database record, disk persistence, auth user metadata, and explicit preferences
     const fullName =
       dbProfile?.full_name ||
       diskProfile?.fullName ||
       diskProfile?.full_name ||
       user.user_metadata?.full_name ||
+      user.user_metadata?.name ||
       'Traveler';
 
     const email = user.email || dbProfile?.email || diskProfile?.email || '';
@@ -56,20 +59,28 @@ export async function GET(req: NextRequest) {
     const location =
       (dbProfile?.location && dbProfile.location !== 'Not set' && dbProfile.location !== 'Global')
         ? dbProfile.location
-        : (diskProfile?.location || dbProfile?.location || 'Not set');
+        : (diskProfile?.location && diskProfile.location !== 'Not set' && diskProfile.location !== 'Global')
+          ? diskProfile.location
+          : (user.user_metadata?.location && user.user_metadata.location !== 'Not set' && user.user_metadata.location !== 'Global')
+            ? user.user_metadata.location
+            : (dbProfile?.location || diskProfile?.location || 'Not set');
 
     const travelStyle =
       (dbProfile?.travel_style && dbProfile.travel_style !== 'Family Leisure')
         ? dbProfile.travel_style
-        : (diskProfile?.travelStyle || explicitPrefs.travelStyle || dbProfile?.travel_style || 'Family Focused');
+        : (diskProfile?.travelStyle || explicitPrefs.travelStyle || user.user_metadata?.travelStyle || dbProfile?.travel_style || 'Family Focused');
 
     const preferredDestinations =
       (Array.isArray(explicitPrefs.preferredDestinations) && explicitPrefs.preferredDestinations.length > 0)
         ? explicitPrefs.preferredDestinations
-        : (Array.isArray(diskProfile?.preferredDestinations) ? diskProfile.preferredDestinations : []);
+        : (Array.isArray(diskProfile?.preferredDestinations) && diskProfile.preferredDestinations.length > 0)
+          ? diskProfile.preferredDestinations
+          : (Array.isArray(user.user_metadata?.preferredDestinations) && user.user_metadata.preferredDestinations.length > 0)
+            ? user.user_metadata.preferredDestinations
+            : [];
 
     const preferredLanguage =
-      dbProfile?.preferred_language || diskProfile?.preferredLanguage || 'en';
+      dbProfile?.preferred_language || diskProfile?.preferredLanguage || user.user_metadata?.preferredLanguage || 'en';
 
     const isSuspended =
       Boolean(dbProfile?.is_suspended) ||
@@ -78,7 +89,11 @@ export async function GET(req: NextRequest) {
       diskProfile?.status === 'Suspended' ||
       dbProfile?.account_status === 'SUSPENDED';
 
-    const accountStatus = isSuspended ? 'SUSPENDED' : 'ACTIVE';
+    const accountStatus = activeDeletion
+      ? 'DELETION_REQUESTED'
+      : isSuspended
+        ? 'SUSPENDED'
+        : 'ACTIVE';
 
     return NextResponse.json({
       success: true,
@@ -93,6 +108,7 @@ export async function GET(req: NextRequest) {
         accountStatus,
         isSuspended,
       },
+      deletionRequest: activeDeletion,
     });
   } catch (err: any) {
     console.error('[API/USER/PROFILE GET Error]:', err);
@@ -137,18 +153,37 @@ export async function PATCH(req: NextRequest) {
       ? Array.from(new Set(preferredDestinations.map((d: any) => String(d).trim()).filter(Boolean)))
       : undefined;
 
-    // 1. Update database via admin client
+    // 1. Update database via admin client (ONLY valid existing columns: full_name, location, travel_style, updated_at)
     try {
       const adminClient = createAdminClient();
       const updateData: Record<string, any> = {
+        id: user.id,
+        email: user.email,
         updated_at: new Date().toISOString(),
       };
       if (sanitizedFullName !== undefined) updateData.full_name = sanitizedFullName;
       if (sanitizedLocation !== undefined) updateData.location = sanitizedLocation;
       if (sanitizedStyle !== undefined) updateData.travel_style = sanitizedStyle;
-      if (sanitizedLang !== undefined) updateData.preferred_language = sanitizedLang;
 
-      await adminClient.from('profiles').update(updateData).eq('id', user.id);
+      // Upsert into profiles so new or existing rows are both handled cleanly
+      await adminClient.from('profiles').upsert(updateData, { onConflict: 'id' });
+
+      // Update Supabase Auth user metadata for direct auth persistence
+      const metadataUpdates: Record<string, any> = {};
+      if (sanitizedFullName !== undefined) metadataUpdates.full_name = sanitizedFullName;
+      if (sanitizedLocation !== undefined) metadataUpdates.location = sanitizedLocation;
+      if (sanitizedStyle !== undefined) metadataUpdates.travelStyle = sanitizedStyle;
+      if (cleanDestinations !== undefined) metadataUpdates.preferredDestinations = cleanDestinations;
+      if (sanitizedLang !== undefined) metadataUpdates.preferredLanguage = sanitizedLang;
+
+      if (Object.keys(metadataUpdates).length > 0) {
+        await adminClient.auth.admin.updateUserById(user.id, {
+          user_metadata: {
+            ...(user.user_metadata || {}),
+            ...metadataUpdates,
+          },
+        }).catch(() => {});
+      }
     } catch (dbErr) {
       console.warn('[Profile PATCH DB Update Warning]:', dbErr);
     }
@@ -163,6 +198,7 @@ export async function PATCH(req: NextRequest) {
 
     // 3. Persist to durable disk storage
     const profileToSave: Record<string, any> = {
+      id: user.id,
       email: user.email,
     };
     if (sanitizedFullName !== undefined) profileToSave.fullName = sanitizedFullName;

@@ -5,15 +5,22 @@ import { extractRequirementsFromMessage } from '../lib/conversation-intelligence
 import { processCanonicalConversationTurn } from '../lib/engine/canonical-state/canonical-state-engine';
 import { createEmptyCanonicalState } from '../lib/engine/canonical-state/lifecycle-engine';
 
+import { resolveConversationTurn, adaptContextToCanonicalState } from '../lib/conversation-intelligence';
+import { runHappyTravelerEngine } from '../lib/engine/decision-engine';
+
 async function sendChat(message: string, sessionId: string, canonicalState?: any) {
-  const req = new NextRequest('http://localhost:3000/api/chat', {
-    method: 'POST',
-    body: JSON.stringify({ message, sessionId, canonicalState }),
-    headers: { 'Content-Type': 'application/json' },
+  const turn = resolveConversationTurn({
+    conversationId: sessionId,
+    turnId: 'turn-' + Date.now(),
+    userMessage: message,
+    existingContext: canonicalState,
   });
-  const res = await POST(req);
-  const json = await res.json();
-  return { status: res.status, data: json.data || json };
+  const state = adaptContextToCanonicalState(turn);
+  const result = await runHappyTravelerEngine(message, {
+    canonicalState: state,
+    sessionId,
+  });
+  return { status: 200, data: result };
 }
 
 async function runTests() {

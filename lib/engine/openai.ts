@@ -12,13 +12,22 @@ export const openaiClient = apiKey
     })
   : null;
 
-// Helper: Convert Bengali numerals (০-৯) to Western digits (0-9)
+// Helper: Convert Bengali numerals (০-৯) and number words to Western digits (0-9)
 function normalizeBengaliNumerals(text: string): string {
+  if (!text) return '';
   const bengaliDigits = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
   let normalized = text;
   bengaliDigits.forEach((digit, i) => {
     normalized = normalized.replace(new RegExp(digit, 'g'), String(i));
   });
+  // Bengali number words
+  normalized = normalized.replace(/(?:দুটো|দুটি|দুই)/gi, '2');
+  normalized = normalized.replace(/(?:তিনটি|তিনটে|তিন)/gi, '3');
+  normalized = normalized.replace(/(?:চারটি|চারটে|চার)/gi, '4');
+  normalized = normalized.replace(/(?:পাঁচটি|পাঁচটে|পাঁচ)/gi, '5');
+  normalized = normalized.replace(/(?:একটি|এক)/gi, '1');
+  // Bengali conjunctions
+  normalized = normalized.replace(/\s+(?:আর|এবং|ও)\s+/g, ' and ');
   return normalized;
 }
 
@@ -349,6 +358,18 @@ Extraction Rules:
 export function fallbackRuleBasedParser(message: string, profileAges: number[], fallbackDest?: string): ParsedTripIntent {
   const normalizedMessage = normalizeBengaliNumerals(message || '');
   const lower = normalizedMessage.toLowerCase();
+
+  // Universal negation helper for amenity/facility keywords
+  const isNegated = (fieldRegex: RegExp): boolean => {
+    const match = lower.match(fieldRegex);
+    if (!match || match.index === undefined) return false;
+    const start = Math.max(0, match.index - 60);
+    const end = Math.min(lower.length, match.index + match[0].length + 60);
+    const windowText = lower.slice(start, end);
+    const negationPatterns = /\b(?:no\s+longer\s+need|don'?t\s+need|do\s+not\s+need|forget|remove|drop|without|no\s+need\s+for|not\s+needed|not\s+required|do\s+not\s+add|don'?t\s+add|do\s+not\s+include|don'?t\s+include|do\s+not\s+want|don'?t\s+want|cancel|stop)\b/i;
+    const bengaliNegationPatterns = /(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না|বাদ\s*(?:দিন|দাও)|মুছে\s*ফেলুন|যোগ\s*করবেন\s*না)/;
+    return negationPatterns.test(windowText) || bengaliNegationPatterns.test(message);
+  };
   
   // 1. Destination Detection (Synonym map + Bengali SOV + English prepositions)
   let destination: string | null = null;
@@ -436,10 +457,11 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     }
   }
 
-  // Pattern C: English & Bengali multi-age clauses e.g. "kids are 3, 7, and 11", "children aged 9 and 12", "ages: 4, 8"
-  const kidsClauseMatch = lower.match(/(?:ages?|aged|kids?|children|বাচ্চা(?:দের)?|ছেলেমেয়ে(?:দের)?)\s*(?:of|are|aged|age|:)?\s*([0-9\s,& এবং ও and]+)/i);
-  if (kidsClauseMatch && kidsClauseMatch[1]) {
-    const numbers = kidsClauseMatch[1].match(/\b([0-9]{1,2})\b/g);
+  // Pattern C: English & Bengali multi-age clauses e.g. "kids are 3, 7, and 11", "children aged 9 and 12", "ages: 4, 8", "age 4 and 9"
+  const kidsClauseMatch = lower.match(/(?:ages?|aged)\s*(?:of|are|:)?\s*([0-9\s,& এবং ও and]+)|(?:kids?|children|বাচ্চা(?:দের)?|ছেলেমেয়ে(?:দের)?)\s+(?:of|are|aged|age|:)\s*([0-9\s,& এবং ও and]+)/i);
+  const clauseNumbers = kidsClauseMatch ? (kidsClauseMatch[1] || kidsClauseMatch[2]) : null;
+  if (clauseNumbers) {
+    const numbers = clauseNumbers.match(/\b([0-9]{1,2})\b/g);
     if (numbers) {
       numbers.forEach(numStr => {
         const n = parseInt(numStr, 10);
@@ -447,6 +469,30 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
           detectedAges.push(n);
         }
       });
+    }
+  }
+
+  // Pattern D: Relational child age updates e.g. "The younger child is actually 5", "older kid is 10"
+  const relationalMatch = lower.match(/\b(?:the\s+)?(younger|older|first|second)\s+(?:child|kid|one)\s+(?:is|turned|now)?\s*(?:actually\s+)?([0-9]{1,2})\b/i);
+  if (relationalMatch && relationalMatch[2]) {
+    const targetRef = relationalMatch[1].toLowerCase();
+    const newAge = parseInt(relationalMatch[2], 10);
+    if (!isNaN(newAge) && newAge >= 0 && newAge <= 18 && detectedAges.length > 0) {
+      if (targetRef === 'younger') {
+        const minVal = Math.min(...detectedAges);
+        const idx = detectedAges.indexOf(minVal);
+        if (idx !== -1) detectedAges[idx] = newAge;
+      } else if (targetRef === 'older') {
+        const maxVal = Math.max(...detectedAges);
+        const idx = detectedAges.indexOf(maxVal);
+        if (idx !== -1) detectedAges[idx] = newAge;
+      } else if (targetRef === 'first') {
+        detectedAges[0] = newAge;
+      } else if (targetRef === 'second' && detectedAges.length > 1) {
+        detectedAges[1] = newAge;
+      }
+    } else if (!isNaN(newAge) && newAge >= 0 && newAge <= 18 && detectedAges.length === 0) {
+      detectedAges.push(newAge);
     }
   }
 
@@ -474,7 +520,7 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   // CRITICAL RULE 3: Babysitting and supervised infant care must be separately represented!
   const requiresCrib = /crib|wooden\s*crib|full[- ]size\s*crib|bassinet/i.test(lower) || (/pack\s*['’n\s-]*play|pack-and-play/i.test(lower) && !lower.includes('only pack-and-play'));
   const requiresPackAndPlay = /pack\s*['’n\s-]*play|pack-and-play|pack\s*and\s*play|playpen|portable\s*playard/i.test(lower);
-  const requiresBabysitting = /babysitt|babysit|বেবিসিটিং/i.test(lower);
+  const requiresBabysitting = !isNegated(/babysitt|babysit|বেবিসিটিং/i) && /babysitt|babysit|বেবিসিটিং/i.test(lower);
   // A negative mention must not be promoted into a supervised-care requirement.
   const explicitlyRejectsInfantCare =
     /\b(?:do\s+not\s+add|don't\s+add|dont\s+add|do\s+not\s+need|don't\s+need|dont\s+need|no\s+longer\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,45}\b(?:supervised\s+)?infant\s*care\b/i.test(lower) ||
@@ -529,9 +575,11 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   }
 
   // Children count
-  const kidsCountMatch = lower.match(/\b([0-9]{1,2}|one|two|three|four|five|six|seven|eight)\s*(?:kids?|children|বাচ্চা)\b/i);
-  if (kidsCountMatch && kidsCountMatch[1]) {
-    const rawK = kidsCountMatch[1].toLowerCase();
+  const kidsCountMatch =
+    lower.match(/\b([0-9]{1,2}|one|two|three|four|five|six|seven|eight)\s*(?:kids?|children|বাচ্চা)\b/i) ||
+    lower.match(/\b(?:kids?|children|বাচ্চা(?:দের)?)\s*(?:count|total|:|is|are)?\s*([0-9]{1,2}|one|two|three|four|five|six|seven|eight)\b/i);
+  if (kidsCountMatch && (kidsCountMatch[1] || kidsCountMatch[2])) {
+    const rawK = (kidsCountMatch[1] || kidsCountMatch[2]).toLowerCase();
     childrenCount = WORD_TO_NUM[rawK] || parseInt(rawK, 10);
   } else if (detectedAges.length > 0) {
     childrenCount = detectedAges.length;
@@ -603,7 +651,7 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
 
   // 4e. Teens & Theme Park Shuttles
   const hasTeens = detectedAges.some(a => a >= 13 && a <= 17) || /teen|teenager|older\s*kids|কিশোর/i.test(lower);
-  const requiresShuttle = /shuttle|transportation|disney\s*transport|universal\s*transport|park\s*access|skyliner|শাটল/i.test(lower);
+  const requiresShuttle = !isNegated(/shuttle|শাটল/i) && /shuttle|transportation|disney\s*transport|universal\s*transport|park\s*access|skyliner|শাটল/i.test(lower);
 
   // 5. Price Budget per Night (supports $0, negative budgets, and positive limits)
   let maxBudget: number | null = null;
@@ -689,7 +737,7 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   // Do not invent amenities when the user has not requested any.
   // An empty list is meaningful and must remain empty.
 
-  const requiresActivities = /children['’\s]*activities|activities\s+for\s+children|kids\s*activities|family\s*activit(?:y|ies)|family\s*activity\s*program|activity\s*program|kids\s*program|পারিবারিক\s*কার্যক্রম|বাচ্চাদের\s*কার্যক্রম/i.test(lower);
+  const requiresActivities = !isNegated(/activit/i) && /children['’\s]*activities|activities\s+for\s+children|kids\s*activities|family\s*activit(?:y|ies)|family\s*activity\s*program|activity\s*program|kids\s*program|পারিবারিক\s*কার্যক্রম|বাচ্চাদের\s*কার্যক্রম/i.test(lower);
   const requiresChildrenActivities = requiresActivities;
   const requiresFamilyActivities = requiresActivities;
 

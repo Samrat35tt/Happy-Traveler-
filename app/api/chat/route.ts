@@ -360,6 +360,22 @@ export async function POST(req: NextRequest) {
       result.reply = result.reply.replace(/\*\*/g, '');
     }
 
+    // Safe environment-gated conversation diagnostics (PART 15)
+    if (process.env.DEBUG_CONVERSATION_INTELLIGENCE === 'true') {
+      const activeCount = Object.keys(authoritativeCanonicalState?.active_requirements || {}).length;
+      const removedCount = Object.keys(authoritativeCanonicalState?.removed_requirements || {}).length;
+      console.log(JSON.stringify({
+        tag: '[TurnDiagnostics]',
+        session_id: sessionId,
+        turn_id: idempotencyKey,
+        input_classification: result.classification,
+        is_search_authorized: Boolean(result.recommendedHotels && result.recommendedHotels.length > 0),
+        hotel_retrieval_triggered: Boolean(result.recommendedHotels && result.recommendedHotels.length > 0),
+        active_requirements_count: activeCount,
+        removed_requirements_count: removedCount,
+      }));
+    }
+
     // 12. Atomic Server-Side Persistence: Commit Turn
     if (isLeaseAcquired && supabaseAdmin) {
       const commitTitle = typeof body.sessionTitle === 'string' && body.sessionTitle.trim()

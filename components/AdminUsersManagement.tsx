@@ -33,8 +33,12 @@ export interface AdminUserRecord {
   joinedOn: string;
   lastActivity: string;
   trips: number;
-  status: "Active" | "Suspended" | "Removed";
+  status: "Active" | "Suspended" | "Removed" | "Deletion Pending";
   colorClass: string;
+  isDeletionPending?: boolean;
+  daysRemaining?: number;
+  scheduledPurgeDate?: string;
+  deletionReason?: string | null;
 }
 
 export function AdminUsersManagement() {
@@ -76,6 +80,15 @@ export function AdminUsersManagement() {
                 .join("")
                 .slice(0, 2)
                 .toUpperCase() || "HT";
+              const isDeletionPending = Boolean(u.is_deletion_pending || u.account_status === "DELETION_REQUESTED");
+              const daysRemaining = u.days_remaining ?? u.deletion_request?.daysRemaining ?? 30;
+              const scheduledPurgeDate = u.deletion_request?.scheduledFor
+                ? new Date(u.deletion_request.scheduledFor).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+                : undefined;
+              const status: "Active" | "Suspended" | "Removed" | "Deletion Pending" = isDeletionPending
+                ? "Deletion Pending"
+                : (u.is_suspended ? "Suspended" : "Active");
+
               return {
                 id: u.id || String(idx + 1),
                 initials,
@@ -87,8 +100,12 @@ export function AdminUsersManagement() {
                   : "Today",
                 lastActivity: "Recent",
                 trips: 0,
-                status: (u.is_suspended ? "Suspended" : "Active") as "Active" | "Suspended" | "Removed",
-                colorClass: "bg-blue-50 text-blue-700",
+                status,
+                colorClass: isDeletionPending ? "bg-amber-100 text-amber-900 border border-amber-300" : "bg-blue-50 text-blue-700",
+                isDeletionPending,
+                daysRemaining,
+                scheduledPurgeDate,
+                deletionReason: u.deletion_request?.reason || null,
               };
             });
             setUsersList(mapped);
@@ -110,6 +127,30 @@ export function AdminUsersManagement() {
   const activeUsersCount = usersList.filter((u) => u.status === "Active").length;
   const suspendedUsersCount = usersList.filter((u) => u.status === "Suspended").length;
   const removedUsersCount = usersList.filter((u) => u.status === "Removed").length;
+  const deletionPendingCount = usersList.filter((u) => u.status === "Deletion Pending").length;
+
+  const handleCancelDeletion = async (id: string) => {
+    const target = usersList.find((u) => u.id === id);
+    if (!target) return;
+    try {
+      const res = await fetch("/api/admin/data", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "cancel_user_deletion", id }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setUsersList((prev) =>
+          prev.map((u) => (u.id === id ? { ...u, status: "Active", isDeletionPending: false } : u))
+        );
+        showToast(`Deletion request stopped for ${target.name}. Account is now Active.`);
+      } else {
+        showToast(`Failed to stop deletion: ${data.error || "Server error"}`);
+      }
+    } catch (err: any) {
+      showToast("Network error stopping deletion");
+    }
+  };
 
   const toggleSelectRow = (id: string) => {
     setSelectedRows((prev) =>
@@ -289,16 +330,16 @@ export function AdminUsersManagement() {
           </div>
         </div>
 
-        {/* Removed */}
+        {/* Deletion Pending (30d Grace Period) */}
         <div className="bg-white rounded-2xl border border-[#d4deec] p-4.5 shadow-2xs flex items-center gap-3.5 min-w-0">
-          <div className="w-11 h-11 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
-            <Trash2 className="w-5 h-5" />
+          <div className="w-11 h-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+            <AlertTriangle className="w-5 h-5" />
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-xl sm:text-2xl font-bold text-gray-900 tracking-tight leading-none truncate">
-              {isLoading ? "..." : removedUsersCount.toLocaleString()}
+              {isLoading ? "..." : deletionPendingCount.toLocaleString()}
             </div>
-            <div className="text-[11.5px] text-gray-500 font-medium truncate mt-1">Removed</div>
+            <div className="text-[11.5px] text-gray-500 font-medium truncate mt-1">Deletion Pending</div>
           </div>
         </div>
 
@@ -356,6 +397,7 @@ export function AdminUsersManagement() {
             >
               <option>All Status</option>
               <option>Active</option>
+              <option>Deletion Pending</option>
               <option>Suspended</option>
               <option>Removed</option>
             </select>
@@ -495,8 +537,17 @@ export function AdminUsersManagement() {
                     </td>
 
                     {/* Status Pill */}
+                    {/* Status Pill */}
                     <td className="py-3 px-3 whitespace-nowrap">
-                      {user.status === "Active" ? (
+                      {user.status === "Deletion Pending" ? (
+                        <span
+                          className="inline-flex items-center gap-1.5 bg-[#fef3c7] text-amber-900 border border-amber-300 font-bold text-[11px] px-2.5 py-0.5 rounded-full shadow-2xs"
+                          title={`Scheduled purge: ${user.scheduledPurgeDate || 'in ' + (user.daysRemaining ?? 30) + ' days'}${user.deletionReason ? ' | Reason: ' + user.deletionReason : ''}`}
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                          <span>Deletion Pending ({user.daysRemaining ?? 30}d left)</span>
+                        </span>
+                      ) : user.status === "Active" ? (
                         <span className="inline-flex items-center gap-1.5 bg-blue-50 text-blue-700 font-semibold text-[11px] px-2.5 py-0.5 rounded-full">
                           <span className="w-1.5 h-1.5 rounded-full bg-[#4B5F9B]" />
                           <span>Active</span>
@@ -517,6 +568,18 @@ export function AdminUsersManagement() {
                     {/* Action Buttons */}
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1">
+                        {/* Stop Deletion Button for Deletion Pending users */}
+                        {user.status === "Deletion Pending" && (
+                          <button
+                            onClick={() => handleCancelDeletion(user.id)}
+                            title="Stop Deletion & Reactivate User"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-900 text-xs font-bold transition-colors cursor-pointer shrink-0 shadow-2xs mr-1"
+                          >
+                            <RotateCcw className="w-3 h-3 text-amber-700" />
+                            <span>Stop Deletion</span>
+                          </button>
+                        )}
+
                         {/* Send Message */}
                         <button
                           onClick={() => showToast(`Sending message to ${user.name}`)}

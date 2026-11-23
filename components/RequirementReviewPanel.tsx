@@ -168,6 +168,9 @@ export function RequirementReviewPanel({
       : parsedIntent?.averageNightlyBudget ?? null)
     : null;
 
+  const effCalculatedNightly = canonBudgetMeta?.calculated_per_night ?? (typeof canonBudget?.value === 'object' ? canonBudget?.value?.calculated_per_night : undefined);
+  const effDurationNights = (travelIntent?.dates as any)?.durationNights ?? (canonicalState?.dates as any)?.duration_nights;
+
   const effIsBudgetMandatory = canonBudget
     ? canonBudget.priority === 'MUST_HAVE'
     : (travelIntent?.budget?.maxBudget
@@ -231,7 +234,7 @@ export function RequirementReviewPanel({
     parsedIntent?.requiresBabysitting ||
     parsedIntent?.keyAmenities?.includes('Baby Gear')
   );
-  const effInfantCareLabel = travelIntent?.infantCare?.cribOrCot?.requested || parsedIntent?.requiresCrib
+  const effInfantCareLabel = travelIntent?.infantCare?.cribOrCot?.requested || parsedIntent?.requiresCrib || getReq('crib')?.value
     ? "Baby Crib & Nursery Gear"
     : travelIntent?.infantCare?.babysitting?.requested || parsedIntent?.requiresBabysitting
     ? "Babysitting Services"

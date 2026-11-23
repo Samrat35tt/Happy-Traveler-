@@ -77,7 +77,14 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
   );
 
   const lower = userMessage.toLowerCase();
-  if (/\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|do\s+not\s+need|drop)\s+(?:(?:a|an|the)\s+)?(?:full\s+|small\s+)?kitchen\b/i.test(lower)) {
+  const raw = userMessage;
+
+  // Kitchen removal
+  if (
+    /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required)\s+(?:a\s+|an\s+|the\s+)?(?:full\s+|cooking\s+)?(?:kitchen|cooking(?: facilities)?|kitchenette)\b/i.test(lower) ||
+    /\b(?:a\s+|an\s+|the\s+)?(?:full\s+)?kitchen\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
+    /(?:কিচেন|রান্নাঘর)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw)
+  ) {
     updatedRequirementsResult = removeRequirementWithTombstone(
       updatedRequirementsResult.activeRequirements,
       updatedRequirementsResult.removedRequirements,
@@ -85,7 +92,13 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
       sourceMessageId
     );
   }
-  if (/\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|do\s+not\s+need|drop)\s+(?:(?:a|an|the)\s+)?(?:swimming\s+)?pool\b/i.test(lower)) {
+
+  // Pool removal
+  if (
+    /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required)\s+(?:a\s+|an\s+|the\s+)?(?:swimming\s+)?pool\b/i.test(lower) ||
+    /\b(?:a\s+|an\s+|the\s+)?(?:swimming\s+)?pool\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
+    /(?:সুইমিং\s*পুল|পুল)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw)
+  ) {
     updatedRequirementsResult = removeRequirementWithTombstone(
       updatedRequirementsResult.activeRequirements,
       updatedRequirementsResult.removedRequirements,
@@ -93,7 +106,13 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
       sourceMessageId
     );
   }
-  if (/\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|do\s+not\s+need|drop)\s+(?:(?:a|an|the)\s+)?parking\b/i.test(lower)) {
+
+  // Parking removal
+  if (
+    /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required)\s+(?:a\s+|an\s+|the\s+)?(?:free\s+)?parking\b/i.test(lower) ||
+    /\b(?:a\s+|an\s+|the\s+)?parking\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
+    /(?:পার্কিং)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw)
+  ) {
     updatedRequirementsResult = removeRequirementWithTombstone(
       updatedRequirementsResult.activeRequirements,
       updatedRequirementsResult.removedRequirements,
@@ -110,7 +129,52 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
     );
   }
 
-  if (/\b(?:do\s+not\s+add|don't\s+add|dont\s+add|forget|remove|don't\s+need|do\s+not\s+need|no\s+longer\s+need|not\s+needed|not\s+required|drop|avoid|without)\b.{0,45}\b(?:kids?\s*club|children'?s\s*club)\b/i.test(lower)) {
+  // Breakfast removal
+  if (
+    /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required)\s+(?:a\s+|an\s+|the\s+)?(?:free\s+|complimentary\s+)?breakfast\b/i.test(lower) ||
+    /\b(?:a\s+|an\s+|the\s+)?breakfast\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
+    /(?:ব্রেকফাস্ট|নাস্তা)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw)
+  ) {
+    updatedRequirementsResult = removeRequirementWithTombstone(
+      updatedRequirementsResult.activeRequirements,
+      updatedRequirementsResult.removedRequirements,
+      'breakfast',
+      sourceMessageId
+    );
+  }
+
+  // Laundry removal
+  if (
+    /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required)\s+(?:a\s+|an\s+|the\s+)?(?:in[- ]suite\s+|guest\s+)?(?:laundry|washer|dryer)\b/i.test(lower) ||
+    /\b(?:a\s+|an\s+|the\s+)?laundry\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
+    /(?:লন্ড্রি|লন্ড্রী)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw)
+  ) {
+    updatedRequirementsResult = removeRequirementWithTombstone(
+      updatedRequirementsResult.activeRequirements,
+      updatedRequirementsResult.removedRequirements,
+      'laundry',
+      sourceMessageId
+    );
+  }
+
+  // Connecting rooms removal
+  if (
+    /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without)\s+(?:a\s+|an\s+|the\s+)?connecting\s*rooms?\b/i.test(lower)
+  ) {
+    updatedRequirementsResult = removeRequirementWithTombstone(
+      updatedRequirementsResult.activeRequirements,
+      updatedRequirementsResult.removedRequirements,
+      'connecting_rooms',
+      sourceMessageId
+    );
+  }
+
+  // Kids club removal
+  if (
+    /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required|do\s+not\s+add|don'?t\s+add)\s+(?:a\s+|an\s+|the\s+)?kids?\s*club\b/i.test(lower) ||
+    /\bkids?\s*club\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
+    /(?:কিডস\s*ক্লাব)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw)
+  ) {
     updatedRequirementsResult = removeRequirementWithTombstone(
       updatedRequirementsResult.activeRequirements,
       updatedRequirementsResult.removedRequirements,
@@ -118,11 +182,23 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
       sourceMessageId
     );
   }
-  if (/\b(?:do\s+not\s+add|don't\s+add|dont\s+add|forget|remove|don't\s+need|do\s+not\s+need|no\s+longer\s+need|not\s+needed|not\s+required|drop|avoid|without)\b.{0,45}\b(?:supervised\s+)?infant\s*care\b/i.test(lower)) {
+
+  // Infant care / crib removal
+  if (
+    /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required|do\s+not\s+add|don'?t\s+add)\s+(?:a\s+|an\s+|the\s+)?(?:infant\s*care|crib|baby\s*gear|babysitt(?:ing|er)|nursery|daycare)\b/i.test(lower) ||
+    /\b(?:infant\s*care|crib|baby\s*gear)\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
+    /(?:শিশু\s*যত্ন|দোলনা)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw)
+  ) {
     updatedRequirementsResult = removeRequirementWithTombstone(
       updatedRequirementsResult.activeRequirements,
       updatedRequirementsResult.removedRequirements,
       'infant_care',
+      sourceMessageId
+    );
+    updatedRequirementsResult = removeRequirementWithTombstone(
+      updatedRequirementsResult.activeRequirements,
+      updatedRequirementsResult.removedRequirements,
+      'crib',
       sourceMessageId
     );
   }

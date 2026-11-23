@@ -14,6 +14,7 @@ export interface AuthorizerInput {
   clarificationPrompt?: string;
   isDestinationCleared?: boolean;
   unresolvedConflict?: boolean;
+  isExplicitSearchAuthorized?: boolean;
 }
 
 /**
@@ -105,7 +106,18 @@ export function evaluateSearchAuthorization(input: AuthorizerInput): SearchAutho
     };
   }
 
-  // 6. Valid Hotel Search Intent
+  // 6. Explicit Search Gate (Phase 2 Invariant: Context updates, corrections, and recalls never authorize hotel retrieval)
+  if (!input.isExplicitSearchAuthorized) {
+    return {
+      isSearchAuthorized: false,
+      searchBlockReason: 'Trip criteria recorded. Awaiting explicit user search instruction before querying inventory.',
+      requiredDataAvailable: true,
+      retrievalScope: 'NONE',
+      clarificationRequired: false,
+    };
+  }
+
+  // 7. Valid Hotel Search Intent
   // Phase 2 rule: context changes are not search permission. The orchestrator may
   // label a requirement update as FAMILY_COMPOSITION_CHANGE, BUDGET_CHANGE,
   // RETRACTION, CORRECTION, or even FOLLOW_UP_SEARCH for conversational routing.
