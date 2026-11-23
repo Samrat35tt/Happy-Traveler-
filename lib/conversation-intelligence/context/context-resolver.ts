@@ -20,6 +20,18 @@ import { extractRequirementsFromMessage } from '../extraction/requirement-extrac
 import { mergeContextEntities } from './context-merger';
 import { mergeRequirementsWithLifecycle, removeRequirementWithTombstone } from '../requirements/requirement-lifecycle';
 
+export function shouldIgnoreSavedFamilyContext(message: string): boolean {
+  const lower = (message || '').toLowerCase();
+  return /\b(?:do not|don't|dont)\s+use\s+(?:any\s+)?(?:previous|saved|existing)\s+family\s+preferences\b/i.test(lower) ||
+    /\bignore\s+(?:my\s+)?(?:previous|saved|existing)\s+family\s+preferences\b/i.test(lower);
+}
+
+export function explicitlyExcludesChildren(message: string): boolean {
+  const lower = (message || '').toLowerCase();
+  return shouldIgnoreSavedFamilyContext(message) ||
+    /\b(?:no\s+(?:kids?|children)|zero\s+(?:kids?|children)|0\s*(?:kids?|children)|(?:kids?|children)\s*[:=]\s*0|just\s+(?:the\s+)?adults?|without\s+(?:kids?|children)|only\s+adults?|just\s+(?:my\s+)?partner\s+and\s+(?:me|i)|just\s+(?:the\s+)?two\s+of\s+us)\b/i.test(lower);
+}
+
 export interface ResolveTurnInput {
   conversationId: string;
   turnId: string;
