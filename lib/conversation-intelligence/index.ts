@@ -156,8 +156,15 @@ export function ensureCanonicalContext(
         const checkIn = typeof value === 'object' ? (value.checkIn || value.check_in) : parts[0]?.trim();
         const checkOut = typeof value === 'object' ? (value.checkOut || value.check_out) : parts[1]?.trim();
         if (checkIn || checkOut) {
+          const storedDurationNights = typeof value === 'object' && value !== null && typeof value.duration_nights === 'number'
+            ? value.duration_nights
+            : reconstructedContext.travel_dates?.value?.duration_nights;
           reconstructedContext.travel_dates = {
-            value: { check_in: checkIn || '', check_out: checkOut || '' },
+            value: {
+              check_in: checkIn || '',
+              check_out: checkOut || '',
+              ...(typeof storedDurationNights === 'number' ? { duration_nights: storedDurationNights } : {}),
+            },
             source_message_id: activeDates.source_message_id,
             source_type: 'explicit',
             confidence: activeDates.confidence ?? 0.95,
@@ -693,6 +700,7 @@ export function adaptContextToCanonicalState(
       value: {
         checkIn: d.check_in,
         checkOut: d.check_out,
+        ...(typeof d.duration_nights === 'number' ? { duration_nights: d.duration_nights } : {}),
         formatted: d.check_in && d.check_out ? `${d.check_in} to ${d.check_out}` : undefined,
       },
       priority: 'MUST_HAVE',
