@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createEmptyCanonicalState, applyRequirementTransition } from '../lib/engine/canonical-state/lifecycle-engine';
 import { processCanonicalConversationTurn, mapCanonicalStateToParsedIntent } from '../lib/engine/canonical-state/canonical-state-engine';
 import { CanonicalConversationState, TravelRequirement } from '../lib/engine/canonical-state/types';
+import { extractRequirementsFromMessage } from '../lib/conversation-intelligence/extraction/requirement-extractor';
 
 function test(name: string, fn: () => void) {
   fn();
@@ -128,6 +129,12 @@ test('Goa destination and INR total-stay budget are classified correctly', () =>
   assert.equal(budget?.value, 30000);
   assert.equal(budget?.budget_metadata?.currency, 'INR');
   assert.equal(budget?.budget_metadata?.scope, 'TOTAL_STAY');
+});
+
+test('labelled Kitchen/Laundry not-required values are not extracted as mandatory amenities', () => {
+  const extracted = extractRequirementsFromMessage('Kitchen: Not required. Laundry: Not required.');
+  assert.equal(extracted.some(item => item.field === 'kitchen'), false);
+  assert.equal(extracted.some(item => item.field === 'laundry'), false);
 });
 
 test('combined negative kitchen and laundry wording removes both active requirements', () => {
