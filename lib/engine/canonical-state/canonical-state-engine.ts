@@ -106,18 +106,21 @@ export function mapCanonicalStateToParsedIntent(
   let maxBudgetPerNight: number | null = null;
   let totalStayBudget: number | null = null;
   let budgetAmount: number | null = null;
+  let budgetCurrency: string | null = null;
   let budgetScope: 'TOTAL_STAY' | 'PER_NIGHT' | 'UNSPECIFIED' | null = null;
   if (budgetReq) {
     const budgetValue = budgetReq.value;
     // Prefer the current canonical value; budget_metadata may be stale legacy metadata.
     if (typeof budgetValue === 'object' && budgetValue !== null && typeof budgetValue.amount === 'number') {
       budgetAmount = budgetValue.amount;
+      budgetCurrency = budgetValue.currency || budgetReq.budget_metadata?.currency || null;
       const scope = String(budgetValue.scope || 'UNSPECIFIED').toUpperCase();
       budgetScope = scope === 'TOTAL_STAY' || scope === 'PER_NIGHT' ? scope : 'UNSPECIFIED';
       if (budgetScope === 'TOTAL_STAY') totalStayBudget = budgetAmount;
       if (budgetScope === 'PER_NIGHT') maxBudgetPerNight = budgetAmount;
     } else if (budgetReq.budget_metadata) {
       budgetAmount = budgetReq.budget_metadata.amount;
+      budgetCurrency = budgetReq.budget_metadata.currency || null;
       budgetScope = budgetReq.budget_metadata.scope;
       if (budgetScope === 'TOTAL_STAY') totalStayBudget = budgetAmount;
       if (budgetScope === 'PER_NIGHT') maxBudgetPerNight = budgetAmount;
@@ -152,6 +155,7 @@ export function mapCanonicalStateToParsedIntent(
     checkOutDate,
     maxBudgetPerNight: maxBudgetPerNight ?? null,
     budgetAmount,
+    budgetCurrency,
     budgetScope,
     totalStayBudget,
     stayDurationNights,
@@ -202,7 +206,7 @@ function deriveCanonicalNightlyBudget(state: CanonicalConversationState) {
   const amount = typeof value === 'number' ? value : value?.amount ?? budgetReq.budget_metadata?.amount;
   const rawScope = value?.scope ?? budgetReq.budget_metadata?.scope ?? 'UNSPECIFIED';
   const scope = String(rawScope).toUpperCase();
-  const currency = value?.currency ?? 'USD';
+  const currency = value?.currency ?? budgetReq.budget_metadata?.currency ?? 'UNKNOWN';
   if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return null;
 
   if (scope === 'PER_NIGHT') {
