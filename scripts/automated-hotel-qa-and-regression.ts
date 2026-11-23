@@ -64,6 +64,7 @@ async function runTestSuite() {
     rating: 4.8,
     review_count: 50,
     starting_price: 250,
+    currency: 'USD',
     kids_club_age_range: '4-12',
     infant_care_status: 'Available',
     connecting_rooms_status: 'Available',
