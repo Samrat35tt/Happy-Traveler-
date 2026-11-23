@@ -327,7 +327,7 @@ async function runComprehensiveVerification() {
     });
     const canonBf = bfTurn.requirements.find((r) => r.field === 'breakfast');
     assert(Boolean(canonBf), 'Breakfast retained in CanonicalConversationContext');
-    assert(canonBf?.status === 'CONFIRMED', 'Breakfast status is CONFIRMED');
+    assert(canonBf?.status === 'CONFIRMED', `Breakfast status is CONFIRMED (actual: ${canonBf?.status ?? 'missing'})`);
 
     // Adapts cleanly to CanonicalConversationState
     const state = adaptContextToCanonicalState(bfTurn);
@@ -442,7 +442,7 @@ async function runComprehensiveVerification() {
     const activeReqs = Object.values(state.active_requirements);
     const bReq = activeReqs.find((r) => r.field === 'budget');
     assert(bReq?.budget_metadata?.scope === 'TOTAL_STAY', 'Canonical state stores scope as TOTAL_STAY');
-    assert(bReq?.value === 1800, 'Original budget amount 1800 not altered');
+    assert(typeof bReq?.value === 'object' && bReq.value !== null && bReq.value.amount === 1800, 'Original budget amount 1800 is preserved in structured budget value');
   }
 
   // ────────────────────────────────────────────────────────────────────────────
