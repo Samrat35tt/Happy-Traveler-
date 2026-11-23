@@ -438,10 +438,10 @@ function generateRequirementSummaryText(
         budgetDisplay = formatMoney(amount, currency) + ' total stay' + average +
           ' (' + (isBudgetMandatory ? 'Mandatory' : 'Preferred') + ')';
       } else if (scope === 'PER_NIGHT') {
-        budgetDisplay = '$' + amount.toLocaleString() + '/night (' +
+        budgetDisplay = formatMoney(amount, currency) + '/night (' +
           (isBudgetMandatory ? 'Mandatory' : 'Preferred') + ')';
       } else {
-        budgetDisplay = formatMoney(amount, currency) + ' (scope not specified; '
+        budgetDisplay = formatMoney(amount, currency) + ' (scope not specified; ' +
           (isBudgetMandatory ? 'Mandatory' : 'Preferred') + ')';
       }
     }
