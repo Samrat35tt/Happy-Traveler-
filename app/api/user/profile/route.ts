@@ -167,7 +167,6 @@ export async function PATCH(req: NextRequest) {
       if (sanitizedLocation !== undefined) updateData.location = sanitizedLocation;
       if (sanitizedStyle !== undefined) updateData.travel_style = sanitizedStyle;
       if (cleanDestinations !== undefined) updateData.preferred_destinations = cleanDestinations;
-      if (sanitizedLang !== undefined) updateData.preferred_language = sanitizedLang;
 
       const { error: profileWriteError } = await adminClient.from('profiles').upsert(updateData, { onConflict: 'id' });
       if (profileWriteError) {
