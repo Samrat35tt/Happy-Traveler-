@@ -1346,10 +1346,11 @@ export function classifyContextChange(
       existingBudget?.budget_metadata?.currency ||
       (typeof existingBudget?.value?.currency === 'string' ? existingBudget.value.currency : null) ||
       'UNKNOWN';
-    const budget_metadata: TravelRequirement['budget_metadata'] =
-      scope === 'UNSPECIFIED'
-        ? undefined
-        : { amount: budgetAmount, currency: budgetCurrency, scope };
+    const budget_metadata: TravelRequirement['budget_metadata'] = {
+      amount: budgetAmount,
+      currency: budgetCurrency,
+      scope,
+    };
     const oldAmount = typeof existingBudget?.value === 'number' ? existingBudget.value : existingBudget?.value?.amount;
     const oldScope = existingBudget?.budget_metadata?.scope || existingBudget?.value?.scope || 'UNSPECIFIED';
     const sameBudget = Boolean(existingBudget && oldAmount === budgetAmount && oldScope === scope);
