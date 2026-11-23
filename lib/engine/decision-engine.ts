@@ -40,6 +40,7 @@ import { createEmptyCanonicalState, getActiveRequirementForField } from './canon
 import { classifyContextChange } from './canonical-state/change-classifier';
 import { manageClarificationForReadiness } from './canonical-state/clarification-manager';
 import { applyGenericTombstoneSuppression } from './canonical-state/tombstone-enforcer';
+import { explicitlyExcludesChildren } from '../conversation-intelligence/context/context-resolver';
 import type { CanonicalConversationState, OperationReadinessResult } from './canonical-state/types';
 
 function getSupabaseClient() {
@@ -708,7 +709,7 @@ export async function runHappyTravelerEngine(
 
   // Reconcile family profile members when query didn't explicitly override
   const lowerMsgForFamily = userMessage.toLowerCase();
-  const hasNoKidsOverride = /\b(?:no\s+(?:kids?|children)|just\s+(?:the\s+)?adults?|without\s+(?:kids?|children)|only\s+adults?|just\s+(?:my\s+)?partner\s+and\s+(?:me|i)|just\s+(?:the\s+)?two\s+of\s+us)\b/i.test(lowerMsgForFamily);
+  const hasNoKidsOverride = explicitlyExcludesChildren(userMessage);
 
   if (!hasNoKidsOverride && Array.isArray(familyContext?.familyMembers) && familyContext.familyMembers.length > 0) {
     if (parsedIntent.kidsAges.length === 0) {
@@ -791,7 +792,12 @@ export async function runHappyTravelerEngine(
   if (canonicalIntent.childrenCount !== null && canonicalIntent.childrenCount !== undefined) {
     parsedIntent.childrenCount = canonicalIntent.childrenCount;
   }
-  if (canonicalIntent.kidsAges && canonicalIntent.kidsAges.length > 0) {
+  const canonicalChildrenRequirement = getActiveRequirementForField(activeCanonicalState, 'children_count');
+  if (canonicalChildrenRequirement?.provenance === 'EXPLICIT' && canonicalChildrenRequirement.value === 0) {
+    parsedIntent.childrenCount = 0;
+    parsedIntent.kidsAges = [];
+    parsedIntent.totalGuests = canonicalIntent.adultsCount ?? parsedIntent.adultsCount ?? 2;
+  } else if (canonicalIntent.kidsAges && canonicalIntent.kidsAges.length > 0) {
     parsedIntent.kidsAges = canonicalIntent.kidsAges;
   }
   // Canonical budget scope is authoritative, including an explicit null nightly limit.
