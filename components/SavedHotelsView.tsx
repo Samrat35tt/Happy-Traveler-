@@ -122,17 +122,23 @@ export function SavedHotelsView({
   };
 
   const toggleHeart = async (id: string) => {
-    const updated = savedList.filter((h) => h.id !== id);
-    setSavedList(updated);
-    setComparedHotels((prev) => prev.filter((item) => item !== id));
     try {
       const { data: { user } } = await supabase.auth.getUser();
-      if (user?.id && isValidUserUuid(user.id)) {
-        writeUserScopedCache(CACHE_KEYS.SAVED_HOTELS, user.id, updated);
-        await fetch(`/api/user/saved-hotels?hotelId=${encodeURIComponent(id)}`, {
-          method: "DELETE",
-        });
+      if (!user?.id || !isValidUserUuid(user.id)) return;
+
+      const response = await fetch(`/api/user/saved-hotels?hotelId=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.success) {
+        console.warn("Unsave hotel was not persisted:", result?.error || response.status);
+        return;
       }
+
+      const updated = savedList.filter((h) => h.id !== id);
+      setSavedList(updated);
+      setComparedHotels((prev) => prev.filter((item) => item !== id));
+      writeUserScopedCache(CACHE_KEYS.SAVED_HOTELS, user.id, updated);
     } catch (e) {
       console.warn("Unsave hotel error:", e);
     }
