@@ -144,7 +144,8 @@ export function classifyContextChange(
   }
 
   // Laundry removal
-  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|without|do\s+not\s+add|don't\s+add|do\s+not\s+include|don't\s+include)\s+(?:the\s+|a\s+)?(?:laundry|washer|dryer)\b/i.test(lower) ||
+  if (/\b(?:do\s+not|don't)\s+(?:add|include)\b[^.!?]{0,100}\blaundry\b/i.test(lower) ||
+      /\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|without)\s+(?:the\s+|a\s+)?(?:laundry|washer|dryer)\b/i.test(lower) ||
       /\bkitchen\s+and\s+laundry\s+(?:are\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower) ||
       /\blaundry\s+(?:is\s+|are\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower)) {
     signals.push({
