@@ -3,62 +3,44 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedUser, isUserSuspended } from '@/lib/auth/server-auth';
 import { createAdminClient } from '@/lib/supabase/admin';
-import fs from 'fs';
-import path from 'path';
 
-interface DiskFamilyMember {
-  id: string;
-  user_id: string;
-  name: string;
-  relationship: string;
-  age: number;
-  category?: string;
-  ageBand?: string;
-  accommodationRequirements?: string[];
-  accessibilityRequirements?: string[];
-  created_at: string;
+function unavailableStorage() {
+  return NextResponse.json(
+    { success: false, error: 'Durable storage is unavailable. Please try again shortly.' },
+    { status: 503 }
+  );
 }
 
-function getDiskStorePath(): string {
-  const dataDir = path.join(process.cwd(), 'data');
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
-  }
-  return path.join(dataDir, 'user-family-members.json');
+function normalizeMember(row: any) {
+  return {
+    id: row.id,
+    user_id: row.user_id,
+    name: row.name,
+    relationship: row.relationship,
+    age: row.age,
+    category: row.category || (row.age < 2 ? 'INFANT' : row.age < 18 ? 'CHILD' : 'ADULT'),
+    ageBand: row.age_band || (row.age < 2 ? 'infant_0_2' : row.age < 13 ? 'child_4_12' : row.age < 18 ? 'teen_13_17' : 'adult_18_plus'),
+    accommodationRequirements: Array.isArray(row.accommodation_requirements) ? row.accommodation_requirements : [],
+    accessibilityRequirements: Array.isArray(row.accessibility_requirements) ? row.accessibility_requirements : [],
+    created_at: row.created_at,
+  };
 }
 
-function loadDiskFamilyMembers(userId: string): DiskFamilyMember[] {
-  try {
-    const filePath = getDiskStorePath();
-    if (fs.existsSync(filePath)) {
-      const all: Record<string, DiskFamilyMember[]> = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-      return Array.isArray(all[userId]) ? all[userId] : [];
-    }
-  } catch (e) {}
-  return [];
+async function fetchFamilyMembers(admin: any, userId: string) {
+  const { data, error } = await admin
+    .from('family_members')
+    .select('*')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: true });
+
+  if (error) throw error;
+  return (data || []).map(normalizeMember);
 }
 
-function saveDiskFamilyMembers(userId: string, members: DiskFamilyMember[]): void {
-  try {
-    const filePath = getDiskStorePath();
-    let all: Record<string, DiskFamilyMember[]> = {};
-    if (fs.existsSync(filePath)) {
-      try {
-        all = JSON.parse(fs.readFileSync(filePath, 'utf8')) || {};
-      } catch (e) {}
-    }
-    all[userId] = members;
-    fs.writeFileSync(filePath, JSON.stringify(all, null, 2), 'utf8');
-  } catch (e) {}
-}
-
-/**
- * GET /api/user/family-members
- * Retrieves all family members for the authenticated user.
- */
+/** GET /api/user/family-members */
 export async function GET(req: NextRequest) {
   try {
-    const { user, supabase } = await getAuthenticatedUser(req);
+    const { user } = await getAuthenticatedUser(req);
     if (!user) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized: User is not authenticated.' },
@@ -73,60 +55,23 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const diskMembers = loadDiskFamilyMembers(user.id);
-
-    // Use the service-role client only after authenticating the user above.
-    // These tables intentionally have no client-facing RLS policies.
-    try {
-      const adminClient = createAdminClient();
-      const { data: dbMembers, error: dbErr } = adminClient ? await adminClient
-        .from('family_members')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: true }) : { data: null, error: null };
-
-      if (!dbErr && Array.isArray(dbMembers) && dbMembers.length > 0) {
-        // Merge with disk metadata if present
-        const merged = dbMembers.map((dbM: any) => {
-          const match = diskMembers.find((d) => d.id === dbM.id || d.name === dbM.name);
-          return {
-            id: dbM.id,
-            user_id: user.id,
-            name: dbM.name,
-            relationship: dbM.relationship,
-            age: dbM.age,
-            category: match?.category || (dbM.age < 2 ? 'INFANT' : dbM.age < 18 ? 'CHILD' : 'ADULT'),
-            ageBand: match?.ageBand || (dbM.age < 2 ? 'infant_0_2' : dbM.age < 13 ? 'child_4_12' : 'teen_13_17'),
-            accommodationRequirements: match?.accommodationRequirements || [],
-            accessibilityRequirements: match?.accessibilityRequirements || [],
-            created_at: dbM.created_at,
-          };
-        });
-        saveDiskFamilyMembers(user.id, merged);
-        return NextResponse.json({ success: true, familyMembers: merged });
-      }
-    } catch (e) {
-      console.warn('[API/USER/FAMILY-MEMBERS GET DB query warning]:', e);
-    }
-
-    // Return disk members if DB had 0 rows or errored
-    return NextResponse.json({ success: true, familyMembers: diskMembers });
+    if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return unavailableStorage();
+    const admin = createAdminClient();
+    const familyMembers = await fetchFamilyMembers(admin, user.id);
+    return NextResponse.json({ success: true, familyMembers });
   } catch (err: any) {
     console.error('[API/USER/FAMILY-MEMBERS GET Error]:', err);
     return NextResponse.json(
-      { success: false, error: 'Failed to retrieve family members.' },
+      { success: false, error: 'Failed to retrieve family members from durable storage.' },
       { status: 500 }
     );
   }
 }
 
-/**
- * POST /api/user/family-members
- * Adds a new family member for the authenticated user.
- */
+/** POST /api/user/family-members */
 export async function POST(req: NextRequest) {
   try {
-    const { user, supabase } = await getAuthenticatedUser(req);
+    const { user } = await getAuthenticatedUser(req);
     if (!user) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized: User is not authenticated.' },
@@ -152,67 +97,62 @@ export async function POST(req: NextRequest) {
     }
 
     const { name, relationship, age, category, ageBand, accommodationRequirements, accessibilityRequirements } = body || {};
-    if (!name || typeof name !== 'string' || !name.trim()) {
+    if (typeof name !== 'string' || !name.trim()) {
       return NextResponse.json(
         { success: false, error: 'Member name is required.' },
         { status: 400 }
       );
     }
 
-    const parsedAge = typeof age === 'number' ? age : parseInt(age, 10);
-    const validAge = !isNaN(parsedAge) && parsedAge >= 0 && parsedAge <= 120 ? parsedAge : 5;
-    const cleanRel = typeof relationship === 'string' && relationship.trim() ? relationship.trim() : 'child';
+    const parsedAge = typeof age === 'number' ? age : Number.parseInt(age, 10);
+    if (!Number.isInteger(parsedAge) || parsedAge < 0 || parsedAge > 120) {
+      return NextResponse.json(
+        { success: false, error: 'A valid age between 0 and 120 is required.' },
+        { status: 400 }
+      );
+    }
+    if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return unavailableStorage();
 
-    const newMemberId = body.id && typeof body.id === 'string' && !body.id.startsWith('member-')
-      ? body.id
-      : `mem-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    const safeCategory = typeof category === 'string' && category.trim()
+      ? category.trim()
+      : parsedAge < 2 ? 'INFANT' : parsedAge < 18 ? 'CHILD' : 'ADULT';
+    const safeAgeBand = typeof ageBand === 'string' && ageBand.trim()
+      ? ageBand.trim()
+      : parsedAge < 2 ? 'infant_0_2' : parsedAge < 13 ? 'child_4_12' : parsedAge < 18 ? 'teen_13_17' : 'adult_18_plus';
+    const safeAccommodation = Array.isArray(accommodationRequirements)
+      ? accommodationRequirements.filter((item: unknown) => typeof item === 'string')
+      : [];
+    const safeAccessibility = Array.isArray(accessibilityRequirements)
+      ? accessibilityRequirements.filter((item: unknown) => typeof item === 'string')
+      : [];
 
-    const newMember: DiskFamilyMember = {
-      id: newMemberId,
-      user_id: user.id,
-      name: name.trim(),
-      relationship: cleanRel,
-      age: validAge,
-      category: category || (validAge < 2 ? 'INFANT' : validAge < 18 ? 'CHILD' : 'ADULT'),
-      ageBand: ageBand || (validAge < 2 ? 'infant_0_2' : validAge < 13 ? 'child_4_12' : 'teen_13_17'),
-      accommodationRequirements: Array.isArray(accommodationRequirements) ? accommodationRequirements : [],
-      accessibilityRequirements: Array.isArray(accessibilityRequirements) ? accessibilityRequirements : [],
-      created_at: new Date().toISOString(),
-    };
+    const admin = createAdminClient();
+    const { data, error } = await admin
+      .from('family_members')
+      .insert({
+        user_id: user.id,
+        name: name.trim(),
+        relationship: typeof relationship === 'string' && relationship.trim() ? relationship.trim() : 'child',
+        age: parsedAge,
+        category: safeCategory,
+        age_band: safeAgeBand,
+        accommodation_requirements: safeAccommodation,
+        accessibility_requirements: safeAccessibility,
+      })
+      .select('*')
+      .single();
 
-    // 1. Try DB insert
-    try {
-      const adminClient = createAdminClient();
-      if (adminClient) {
-        const { data: inserted, error: insErr } = await adminClient
-          .from('family_members')
-          .insert({
-            user_id: user.id,
-            name: newMember.name,
-            relationship: newMember.relationship,
-            age: newMember.age,
-          })
-          .select()
-          .single();
-
-        if (!insErr && inserted?.id) {
-          newMember.id = inserted.id;
-        }
-      }
-    } catch (dbErr) {
-      console.warn('[API/USER/FAMILY-MEMBERS POST DB warning]:', dbErr);
+    if (error || !data) {
+      console.error('[API/USER/FAMILY-MEMBERS POST DB error]:', error);
+      return NextResponse.json(
+        { success: false, error: 'Unable to save family member to durable storage.' },
+        { status: 500 }
+      );
     }
 
-    // 2. Persist to disk store
-    const existing = loadDiskFamilyMembers(user.id);
-    const updated = [...existing.filter((m) => m.id !== newMember.id && m.name !== newMember.name), newMember];
-    saveDiskFamilyMembers(user.id, updated);
-
-    return NextResponse.json({
-      success: true,
-      familyMember: newMember,
-      familyMembers: updated,
-    });
+    const familyMember = normalizeMember(data);
+    const familyMembers = await fetchFamilyMembers(admin, user.id);
+    return NextResponse.json({ success: true, familyMember, familyMembers }, { status: 201 });
   } catch (err: any) {
     console.error('[API/USER/FAMILY-MEMBERS POST Error]:', err);
     return NextResponse.json(
@@ -222,13 +162,10 @@ export async function POST(req: NextRequest) {
   }
 }
 
-/**
- * DELETE /api/user/family-members
- * Deletes a family member for the authenticated user.
- */
+/** DELETE /api/user/family-members */
 export async function DELETE(req: NextRequest) {
   try {
-    const { user, supabase } = await getAuthenticatedUser(req);
+    const { user } = await getAuthenticatedUser(req);
     if (!user) {
       return NextResponse.json(
         { success: false, error: 'Unauthorized: User is not authenticated.' },
@@ -243,44 +180,41 @@ export async function DELETE(req: NextRequest) {
       );
     }
 
-    const url = new URL(req.url);
-    const id = url.searchParams.get('id');
-    const name = url.searchParams.get('name');
-
+    const id = req.nextUrl.searchParams.get('id');
+    const name = req.nextUrl.searchParams.get('name');
     if (!id && !name) {
       return NextResponse.json(
         { success: false, error: 'Member id or name is required.' },
         { status: 400 }
       );
     }
+    if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return unavailableStorage();
 
-    // 1. Delete from DB if UUID
-    if (id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
-      try {
-        const adminClient = createAdminClient();
-        if (adminClient) await adminClient
-          .from('family_members')
-          .delete()
-          .eq('id', id)
-          .eq('user_id', user.id);
-      } catch (dbErr) {
-        console.warn('[API/USER/FAMILY-MEMBERS DELETE DB warning]:', dbErr);
+    const admin = createAdminClient();
+    let query = admin.from('family_members').delete().eq('user_id', user.id);
+    if (id) {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+        return NextResponse.json({ success: false, error: 'Member id must be a valid database ID.' }, { status: 400 });
       }
+      query = query.eq('id', id);
+    } else {
+      query = query.eq('name', name);
     }
 
-    // 2. Update disk store
-    const existing = loadDiskFamilyMembers(user.id);
-    const updated = existing.filter((m) => {
-      if (id && m.id === id) return false;
-      if (name && m.name === name) return false;
-      return true;
-    });
-    saveDiskFamilyMembers(user.id, updated);
+    const { error } = await query;
+    if (error) {
+      console.error('[API/USER/FAMILY-MEMBERS DELETE DB error]:', error);
+      return NextResponse.json(
+        { success: false, error: 'Unable to remove family member from durable storage.' },
+        { status: 500 }
+      );
+    }
 
+    const familyMembers = await fetchFamilyMembers(admin, user.id);
     return NextResponse.json({
       success: true,
       message: 'Family member removed successfully.',
-      familyMembers: updated,
+      familyMembers,
     });
   } catch (err: any) {
     console.error('[API/USER/FAMILY-MEMBERS DELETE Error]:', err);
