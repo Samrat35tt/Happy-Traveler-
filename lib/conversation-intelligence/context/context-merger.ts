@@ -292,7 +292,8 @@ export function mergeContextEntities(
   if (budget) {
     const scope = budget.value.scope;
     if (scope === 'total_stay') {
-      const nights = stay_duration?.value.nights;
+      // Prefer an explicit stay duration; otherwise use the nights derived from check-in/check-out dates.
+      const nights = stay_duration?.value.nights ?? travel_dates?.value.duration_nights;
       nightly_budget = nights && nights > 0 ? {
         value: {
           amount: Math.round((budget.value.amount / nights) * 100) / 100,
