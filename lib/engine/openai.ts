@@ -1,3 +1,4 @@
+import { resolveCurrencyCode } from '../utils/currency';
 import OpenAI from 'openai';
 import { ParsedTripIntent, UserFamilyContext } from './types';
 
@@ -873,6 +874,7 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     destination,
     maxBudgetPerNight: typeof maxBudget === 'number' ? maxBudget : null,
     budgetAmount: typeof budgetAmount === 'number' ? budgetAmount : null,
+    budgetCurrency: typeof budgetAmount === 'number' ? (resolveCurrencyCode(message) || 'UNKNOWN') : null,
     budgetScope,
     totalStayBudget,
     stayDurationNights,
