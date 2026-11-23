@@ -3,6 +3,8 @@
  * Core Type Definitions & Standardized Contracts
  */
 
+import type { FieldClarificationRecord } from '../engine/canonical-state/types';
+
 export type PrimaryIntent =
   | 'HOTEL_SEARCH'
   | 'HOTEL_INFORMATION'
@@ -37,7 +39,7 @@ export type RequirementLifecycleState =
   | 'CONTRADICTED';
 
 export type SourceType = 'explicit' | 'inferred' | 'unknown';
-export type ConfirmationStatus = 'detected' | 'confirmed' | 'disputed';
+export type ConfirmationStatus = 'detected' | 'confirmed' | 'disputed' | 'pending_confirmation';
 
 export interface EntityMetadata<T> {
   value: T;
@@ -77,11 +79,25 @@ export interface StructuredDates {
   is_contradictory?: boolean;
 }
 
+export interface StructuredStayDuration {
+  nights: number | null;
+  days: number | null;
+  source: 'user_explicit';
+  status: 'CONFIRMED';
+}
+
+export interface StructuredNightlyBudget {
+  amount: number;
+  currency: string;
+  scope: 'per_night';
+  is_derived: boolean;
+  source: 'calculated_average' | 'user_explicit';
+}
+
 export interface StructuredBudget {
   amount: number;
   currency: string;
-  scope: 'total_stay' | 'per_night';
-  calculated_per_night?: number;
+  scope: 'total_stay' | 'per_night' | 'unspecified';
 }
 
 export interface DecomposedInformation {
@@ -170,8 +186,10 @@ export interface CanonicalConversationContext {
   context: {
     destination?: EntityMetadata<string>;
     travel_dates?: EntityMetadata<StructuredDates>;
+    stay_duration?: EntityMetadata<StructuredStayDuration>;
     travelers?: EntityMetadata<StructuredTravelers>;
     budget?: EntityMetadata<StructuredBudget>;
+    nightly_budget?: EntityMetadata<StructuredNightlyBudget>;
     trip_type?: EntityMetadata<string>;
   };
   requirements: ExtractedRequirementItem[];
@@ -179,4 +197,6 @@ export interface CanonicalConversationContext {
   context_changes: ContextChangeType[];
   readiness: ReadinessEvaluation;
   lifecycle_history: RequirementHistoryEntry[];
+  /** Canonical Phase 3 clarification state persisted across API turns. */
+  clarifications?: Record<string, FieldClarificationRecord>;
 }

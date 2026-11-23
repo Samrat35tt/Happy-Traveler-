@@ -37,8 +37,10 @@ import {
 import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { processCanonicalConversationTurn, mapCanonicalStateToParsedIntent } from './canonical-state/canonical-state-engine';
 import { createEmptyCanonicalState, getActiveRequirementForField } from './canonical-state/lifecycle-engine';
+import { classifyContextChange } from './canonical-state/change-classifier';
+import { manageClarificationForReadiness } from './canonical-state/clarification-manager';
 import { applyGenericTombstoneSuppression } from './canonical-state/tombstone-enforcer';
-import type { CanonicalConversationState } from './canonical-state/types';
+import type { CanonicalConversationState, OperationReadinessResult } from './canonical-state/types';
 
 function getSupabaseClient() {
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://placeholder-project.supabase.co";
@@ -396,6 +398,7 @@ function generateRequirementSummaryText(
   const kidsAgesReq = getActiveRequirementForField(activeCanonicalState, 'kids_ages');
   const budgetReq = getActiveRequirementForField(activeCanonicalState, 'budget');
   const datesReq = getActiveRequirementForField(activeCanonicalState, 'dates');
+  const stayDurationReq = getActiveRequirementForField(activeCanonicalState, 'stay_duration');
   const connectingReq = getActiveRequirementForField(activeCanonicalState, 'connecting_rooms');
   const kitchenReq = getActiveRequirementForField(activeCanonicalState, 'kitchen');
   const laundryReq = getActiveRequirementForField(activeCanonicalState, 'laundry');
@@ -412,18 +415,26 @@ function generateRequirementSummaryText(
   if (budgetReq) {
     const isBudgetMandatory = budgetReq.priority === 'MUST_HAVE';
     const meta = (budgetReq as any)?.budget_metadata;
-    if (meta && meta.scope === 'TOTAL_STAY') {
-      const nightly = meta.calculated_per_night ? ` (approx. $${meta.calculated_per_night}/night)` : '';
-      budgetDisplay = `$${meta.amount.toLocaleString()} total stay${nightly} (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
-    } else if (typeof budgetReq.value === 'object' && budgetReq.value !== null && (budgetReq.value.scope === 'TOTAL_STAY' || budgetReq.value.scope === 'total_stay')) {
-      const nightly = budgetReq.value.calculated_per_night ? ` (approx. $${budgetReq.value.calculated_per_night}/night)` : '';
-      budgetDisplay = `$${budgetReq.value.amount.toLocaleString()} total stay${nightly} (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
-    } else if (typeof budgetReq.value === 'number' && budgetReq.value > 600) {
-      budgetDisplay = `$${budgetReq.value.toLocaleString()} total stay (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
-    } else {
-      const amt = meta?.amount ?? (typeof budgetReq.value === 'number' ? budgetReq.value : budgetReq.value?.amount);
-      if (amt) {
-        budgetDisplay = `$${amt}/night (${isBudgetMandatory ? 'Mandatory' : 'Preferred'})`;
+    const value = budgetReq.value;
+    const amount = typeof value === 'object' && value !== null && typeof value.amount === 'number'
+      ? value.amount
+      : (typeof value === 'number' ? value : meta?.amount);
+    const rawScope = typeof value === 'object' && value !== null ? value.scope : meta?.scope;
+    const scope = String(rawScope || 'UNSPECIFIED').toUpperCase();
+    const nightly = activeCanonicalState.nightly_budget;
+    if (typeof amount === 'number') {
+      if (scope === 'TOTAL_STAY') {
+        const average = nightly?.is_derived && typeof nightly.amount === 'number'
+          ? ' (approx. ' + String.fromCharCode(36) + Math.round(nightly.amount).toLocaleString() + '/night)'
+          : '';
+        budgetDisplay = '$' + amount.toLocaleString() + ' total stay' + average +
+          ' (' + (isBudgetMandatory ? 'Mandatory' : 'Preferred') + ')';
+      } else if (scope === 'PER_NIGHT') {
+        budgetDisplay = '$' + amount.toLocaleString() + '/night (' +
+          (isBudgetMandatory ? 'Mandatory' : 'Preferred') + ')';
+      } else {
+        budgetDisplay = '$' + amount.toLocaleString() + ' (scope not specified; ' +
+          (isBudgetMandatory ? 'Mandatory' : 'Preferred') + ')';
       }
     }
   }
@@ -445,9 +456,16 @@ function generateRequirementSummaryText(
 
   const datesVal = datesReq?.value
     ? (typeof datesReq.value === 'string'
-        ? datesReq.value
-        : (datesReq.value.formatted || `${datesReq.value.checkIn} to ${datesReq.value.checkOut}`))
+        ? (/unspecified/i.test(datesReq.value) ? null : datesReq.value)
+        : (datesReq.value.formatted || (datesReq.value.checkIn && datesReq.value.checkOut
+          ? String(datesReq.value.checkIn) + ' to ' + String(datesReq.value.checkOut)
+          : null)))
     : null;
+  const stayDurationVal = typeof stayDurationReq?.value?.nights === 'number'
+    ? stayDurationReq.value.nights + (stayDurationReq.value.nights === 1 ? ' night' : ' nights')
+    : typeof stayDurationReq?.value?.days === 'number'
+      ? stayDurationReq.value.days + (stayDurationReq.value.days === 1 ? ' day' : ' days')
+      : null;
 
   let text = introMessage;
   if (!text) {
@@ -471,6 +489,7 @@ function generateRequirementSummaryText(
     (children > 0 ? `, ${children} ${children === 1 ? 'child' : 'children'}` : '') +
     (kidsAges.length > 0 ? ` (ages: ${kidsAges.join(', ')})` : '') + `\n`;
   if (datesVal) text += `• Travel Dates: ${datesVal}\n`;
+  if (stayDurationVal) text += '• Stay Duration: ' + stayDurationVal + '\n';
   text += `• Accommodation Budget: ${budgetDisplay}\n`;
   if (connecting) text += `• Room Accommodation: ${isConnectingGuaranteed ? 'Two separate connecting rooms (Guaranteed connecting doors)' : 'Two separate connecting rooms'}\n`;
   if (kitchen) text += `• Kitchen: Full kitchen / cooking facilities required (${kitchenReq?.priority === 'MUST_HAVE' ? 'Mandatory' : 'Preferred'})\n`;
@@ -511,20 +530,32 @@ export async function runHappyTravelerEngine(
   let turnResult: { updatedState: CanonicalConversationState; readiness: any; parsedIntent: any; clarificationPrompt?: string };
 
   if (rawCanonical && rawCanonical.active_requirements && rawCanonical.schema_version) {
-    // Authoritative Phase 2 pipeline already resolved in chat route
-    activeCanonicalState = rawCanonical;
+    // Phase 2 has already applied requirement transitions. Run only the Phase 3
+    // clarification lifecycle here so API turns retain question/answer tracking.
+    const readiness: OperationReadinessResult = rawCanonical.readiness || {
+      operation: 'HOTEL_DISCOVERY',
+      status: 'INSUFFICIENT_INPUT',
+      missing_mandatory_fields: [],
+      missing_recommended_fields: [],
+      conflicted_fields: [],
+      can_proceed: false,
+    };
+    const clarificationClassification = classifyContextChange(userMessage, rawCanonical);
+    const managedClarification = manageClarificationForReadiness(rawCanonical, {
+      userMessage,
+      readiness,
+      operation: readiness.operation || 'HOTEL_DISCOVERY',
+      signals: clarificationClassification.signals,
+    });
+    activeCanonicalState = {
+      ...managedClarification.updatedState,
+      readiness,
+    };
     turnResult = {
       updatedState: activeCanonicalState,
-      readiness: activeCanonicalState.readiness || {
-        operation: 'HOTEL_DISCOVERY',
-        status: 'INSUFFICIENT_INPUT',
-        missing_mandatory_fields: [],
-        missing_recommended_fields: [],
-        conflicted_fields: [],
-        can_proceed: false,
-      },
+      readiness,
       parsedIntent: mapCanonicalStateToParsedIntent(activeCanonicalState),
-      clarificationPrompt: activeCanonicalState.readiness?.clarification_needed?.suggested_question,
+      clarificationPrompt: managedClarification.clarificationPrompt,
     };
   } else {
     const currentCanonicalState = (rawCanonical && rawCanonical.active_requirements)
@@ -756,9 +787,22 @@ export async function runHappyTravelerEngine(
   if (canonicalIntent.kidsAges && canonicalIntent.kidsAges.length > 0) {
     parsedIntent.kidsAges = canonicalIntent.kidsAges;
   }
-  if (canonicalIntent.maxBudgetPerNight) {
-    parsedIntent.maxBudgetPerNight = canonicalIntent.maxBudgetPerNight;
+  // Canonical budget scope is authoritative, including an explicit null nightly limit.
+  // A total-stay amount must never survive here as a model-generated per-night value.
+  if (canonicalIntent.budgetAmount !== null && canonicalIntent.budgetAmount !== undefined) {
+    parsedIntent.budgetAmount = canonicalIntent.budgetAmount;
+    parsedIntent.budgetScope = canonicalIntent.budgetScope || 'UNSPECIFIED';
+    parsedIntent.totalStayBudget = canonicalIntent.totalStayBudget ?? null;
+    parsedIntent.maxBudgetPerNight = canonicalIntent.maxBudgetPerNight ?? null;
+    parsedIntent.averageNightlyBudget = canonicalIntent.averageNightlyBudget ?? null;
     parsedIntent.hasMandatoryBudget = canonicalIntent.hasMandatoryBudget ?? true;
+  }
+
+  // Duration is an independent canonical field; it does not populate check-in/check-out.
+  if (canonicalIntent.stayDurationNights !== null || canonicalIntent.stayDurationDays !== null) {
+    parsedIntent.stayDurationNights = canonicalIntent.stayDurationNights ?? null;
+    parsedIntent.stayDurationDays = canonicalIntent.stayDurationDays ?? null;
+    parsedIntent.averageNightlyBudget = canonicalIntent.averageNightlyBudget ?? null;
   }
   for (const amenity of canonicalIntent.keyAmenities) {
     if (!parsedIntent.keyAmenities.includes(amenity)) {
@@ -896,7 +940,7 @@ export async function runHappyTravelerEngine(
 
   // If destination is missing: ask clarification!
   if (!parsedIntent.destination) {
-    let clarificationReply = classification.clarificationPrompt;
+    let clarificationReply = turnResult.clarificationPrompt || classification.clarificationPrompt;
     const preferredDestinations = familyContext?.userPreferences?.preferredDestinations || (familyContext as any)?.preferredDestinations;
     const prefDestStr = Array.isArray(preferredDestinations) && preferredDestinations.length > 0 ? preferredDestinations.join(', ') : null;
 
@@ -940,9 +984,17 @@ export async function runHappyTravelerEngine(
     };
   }
 
-  // ─── Phase 2 Gating: Disallow premature hotel retrieval on pure context updates ───
-  // Context updates, corrections, acknowledgments, and requirement-recall requests must NOT trigger hotel inventory retrieval.
-  // Explicit hotel-search requests remain compatible with search execution.
+  // ─── Phase 2 Gating: classifier authorization is the single search policy ───
+  // classifyUserMessage is responsible for distinguishing an initial destination + occupancy
+  // search from later context updates. Requiring a second English-only verb regex here
+  // contradicts that policy: the classifier intentionally authorizes the initial family
+  // search even when the user does not literally say "find" or "search".
+  //
+  // Keep this final execution gate, but do not reinterpret the user's language a second time.
+  // Context updates, corrections, and requirement recalls are classified with
+  // isSearchAuthorized=false and therefore cannot reach inventory retrieval.
+  const isAuthorizedHotelSearch = classification.isSearchAuthorized;
+
   const hasSearchVerbs =
     /\b(?:find|search|show\s+me|recommend|suggest|look\s+for|browse|where\s+to\s+stay|places?\s+to\s+stay|hotels?\s+in|hotels?\s+for|hotels?\s+with|resorts?\s+in|resorts?\s+for|resorts?\s+with)\b/i.test(userMessage) ||
     /^(?:find\s+hotels?|search\s+hotels?|recommend\s+hotels?|show\s+hotels?|find\s+matching\s+hotels|hotels?\b)/i.test(userMessage.trim()) ||

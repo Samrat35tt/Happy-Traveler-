@@ -227,10 +227,43 @@ async function runBrowserTest() {
         fullName: ${JSON.stringify(TEST_USER.fullName)},
         location: 'Orlando, FL',
       }));
+
+      // The app uses @supabase/ssr cookie storage. The app-specific localStorage
+      // profile is not a Supabase session, so seed a short-lived test cookie too.
+      const now = Math.floor(Date.now() / 1000);
+      const base64Url = (value) => btoa(unescape(encodeURIComponent(value)))
+        .split('+').join('-').split('/').join('_').replace(/=+$/g, '');
+      const jwtPayload = base64Url(JSON.stringify({
+        sub: ${JSON.stringify(TEST_USER.id)},
+        aud: 'authenticated',
+        role: 'authenticated',
+        exp: now + 3600,
+        iat: now,
+      }));
+      const accessToken = 'eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.' + jwtPayload + '.test-signature';
+      const authSession = {
+        access_token: accessToken,
+        token_type: 'bearer',
+        expires_in: 3600,
+        expires_at: now + 3600,
+        refresh_token: 'happytraveler-browser-test-refresh-token',
+        user: {
+          id: ${JSON.stringify(TEST_USER.id)},
+          aud: 'authenticated',
+          role: 'authenticated',
+          email: ${JSON.stringify(TEST_USER.email)},
+          app_metadata: { provider: 'email', providers: ['email'] },
+          user_metadata: { full_name: ${JSON.stringify(TEST_USER.fullName)} },
+          created_at: new Date().toISOString(),
+        },
+      };
+      const encodedSession = base64Url(JSON.stringify(authSession));
+      document.cookie = 'sb-placeholder-project-auth-token=base64-' + encodedSession + '; path=/; max-age=3600; SameSite=Lax';
     })()`);
 
-    // Reload page to let App hydrate directly with authenticated test user
-    await client.send('Page.reload');
+    // The initial unauthenticated visit may have redirected to /login.
+    // Navigate back to the app root after seeding the test session.
+    await client.send('Page.navigate', { url: 'http://127.0.0.1:' + APP_PORT + '/' });
     await sleep(3000);
 
     const authCheck = await evaluate(`(() => {
@@ -241,11 +274,13 @@ async function runBrowserTest() {
         userId: parsed?.id,
         userEmail: parsed?.email,
         guestKeyExists: Boolean(window.localStorage.getItem('happytraveler_guest_chat_sessions')),
+        supabaseAuthCookieExists: document.cookie.includes('sb-placeholder-project-auth-token='),
       };
     })()`);
 
     console.log(`  - Authenticated user active: ${authCheck.hasStoredSession} (${authCheck.userId})`);
     console.log(`  - Guest mode localStorage key completely absent: ${!authCheck.guestKeyExists}`);
+    console.log(`  - Supabase SSR auth cookie present: ${authCheck.supabaseAuthCookieExists}`);
     if (!authCheck.hasStoredSession || authCheck.userId !== TEST_USER.id) {
       throw new Error('Failed to set authenticated user session in localStorage');
     }
@@ -456,6 +491,42 @@ async function runBrowserTest() {
 
     // 11. Step 8: Visual Hotel Card Rendering Verification
     console.log('\n--- Step 8: Visual Hotel Card System Rendering Verification ---');
+    // This browser test validates the UI contract, not Supabase authentication or
+    // inventory availability. Stub only /api/chat with a deterministic response.
+    await evaluate(`(() => {
+      const originalFetch = window.fetch.bind(window);
+      window.fetch = (input, init = {}) => {
+        const url = typeof input === 'string' ? input : input.url;
+        if (String(url).endsWith('/api/chat') && String(init.method || 'GET').toUpperCase() === 'POST') {
+          return Promise.resolve(new Response(JSON.stringify({
+            success: true,
+            assistantMessageId: 'browser-test-assistant-2',
+            data: {
+              reply: 'Here is a family-friendly hotel option in Orlando.',
+              responseType: 'HOTEL_SEARCH_RESULTS',
+              recommendedHotels: [{
+                id: 'browser-test-orlando-1',
+                name: 'Orlando Family Test Hotel',
+                destination: 'Orlando, FL',
+                location: 'Orlando, FL',
+                category: 'Hotel',
+                status: 'Active',
+                rating: 4.5,
+                review_count: 25,
+                starting_price: 250,
+                amenities: [],
+                kids_club_age_range: 'Not available in our database.',
+                infant_care_status: 'Not available in our database.',
+                connecting_rooms_status: 'Not available in our database.',
+                isSynthetic: true
+              }],
+              potentialMatches: []
+            }
+          }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        }
+        return originalFetch(input, init);
+      };
+    })()`);
     // Click 'New Chat' button
     await evaluate(`(() => {
       const newChatBtn = Array.from(document.querySelectorAll('button')).find(b => b.innerText.includes('New Chat'));

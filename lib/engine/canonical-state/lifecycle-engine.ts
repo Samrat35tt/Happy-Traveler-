@@ -23,6 +23,7 @@ export function createEmptyCanonicalState(sessionId: string = 'default_session')
     version: 0,
     session_id: sessionId,
     active_requirements: {},
+    nightly_budget: null,
     removed_requirements: {},
     lifecycle_events: [],
     clarifications: {},
@@ -34,6 +35,7 @@ export function createEmptyCanonicalState(sessionId: string = 'default_session')
 export interface TransitionRequirementInput {
   field: RequirementField;
   value: any;
+  budget_metadata?: TravelRequirement['budget_metadata'];
   priority?: RequirementPriority;
   provenance: RequirementProvenance;
   confidence?: number;
@@ -164,20 +166,21 @@ export function applyRequirementTransition(
   // ─── 2. RE-ADDITION OF PREVIOUSLY REMOVED REQUIREMENT ────────────────────────
   if (existingRemoved && !existingActive && input.provenance === 'EXPLICIT') {
     eventType = 'RE_ADDED';
-    newStatus = 'ACTIVE';
+    newStatus = (input.confidence ?? 1.0) >= 0.8 ? 'ACTIVE' : 'PENDING_CONFIRMATION';
 
     requirement = {
       requirement_id: crypto.randomUUID(),
       field: input.field,
       value: input.value,
+      budget_metadata: input.budget_metadata,
       priority: input.priority || existingRemoved.priority || 'MUST_HAVE',
-      status: 'ACTIVE',
+      status: newStatus,
       provenance: 'EXPLICIT',
       confidence: input.confidence ?? 1.0,
       source_message_id: input.source_message_id || null,
       created_at: now,
       updated_at: now,
-      confirmed_at: now,
+      confirmed_at: newStatus === 'ACTIVE' ? now : null,
       removed_at: null,
       supersedes_requirement_id: existingRemoved.requirement_id,
       notes: `Re-added after prior removal: ${input.reason}`,
@@ -193,7 +196,7 @@ export function applyRequirementTransition(
       field: input.field,
       event: 'RE_ADDED',
       previous_status: 'REMOVED',
-      new_status: 'ACTIVE',
+      new_status: newStatus,
       previous_value: existingRemoved.value,
       new_value: input.value,
       previous_priority: existingRemoved.priority,
@@ -246,7 +249,7 @@ export function applyRequirementTransition(
   }
 
   // ─── 4. CONFLICT RESOLUTION (Customer Clarifies a Conflicted Requirement) ────
-  if (existingActive && existingActive.status === 'CONFLICTED' && (input.isConfirmation || input.isCorrection || input.provenance === 'EXPLICIT')) {
+  if (existingActive && existingActive.status === 'CONFLICTED' && input.provenance === 'EXPLICIT' && (input.confidence ?? 1.0) >= 0.8) {
     eventType = 'CONFLICT_RESOLVED';
     newStatus = 'ACTIVE';
 
@@ -254,12 +257,14 @@ export function applyRequirementTransition(
       ...existingActive,
       status: 'ACTIVE',
       value: input.value,
+      budget_metadata: input.budget_metadata ?? existingActive.budget_metadata,
       priority: input.priority || existingActive.priority || 'MUST_HAVE',
       provenance: 'EXPLICIT',
       confidence: 1.0,
       confirmed_at: now,
       updated_at: now,
       conflict_with_id: null,
+      conflicting_value: undefined,
       notes: `Conflict resolved: ${input.reason}`,
     };
 
@@ -300,7 +305,7 @@ export function applyRequirementTransition(
   // ─── 5. EXPLICIT CORRECTION (Replacing Existing Active Value) ────────────────
   if (existingActive && input.isCorrection) {
     eventType = 'VALUE_CHANGED';
-    newStatus = input.provenance === 'EXPLICIT' ? 'ACTIVE' : 'PENDING_CONFIRMATION';
+    newStatus = input.provenance === 'EXPLICIT' && (input.confidence ?? 1.0) >= 0.8 ? 'ACTIVE' : 'PENDING_CONFIRMATION';
 
     // Invalidate old requirement as superseded
     const supersededId = existingActive.requirement_id;
@@ -310,6 +315,7 @@ export function applyRequirementTransition(
       requirement_id: crypto.randomUUID(),
       field: input.field,
       value: input.value,
+      budget_metadata: input.budget_metadata,
       priority: input.priority || existingActive.priority,
       status: newStatus,
       provenance: input.provenance,
@@ -317,7 +323,7 @@ export function applyRequirementTransition(
       source_message_id: input.source_message_id || null,
       created_at: now,
       updated_at: now,
-      confirmed_at: input.provenance === 'EXPLICIT' ? now : null,
+      confirmed_at: newStatus === 'ACTIVE' ? now : null,
       removed_at: null,
       supersedes_requirement_id: supersededId,
       notes: `Corrected from ${JSON.stringify(existingActive.value)}: ${input.reason}`,
@@ -358,7 +364,7 @@ export function applyRequirementTransition(
   }
 
   // ─── 5. CONFIRMATION OF PENDING REQUIREMENT ───────────────────────────────────
-  if (existingActive && input.isConfirmation) {
+  if (existingActive && input.isConfirmation && input.provenance === 'EXPLICIT' && (input.confidence ?? 1.0) >= 0.8) {
     eventType = 'CONFIRMED';
     newStatus = 'ACTIVE';
 
@@ -455,12 +461,13 @@ export function applyRequirementTransition(
   if (!existingActive) {
     eventType = 'DETECTED';
     // Provenance rule: INFERRED or UNKNOWN must NEVER silently become ACTIVE or CONFIRMED
-    newStatus = input.provenance === 'EXPLICIT' ? 'ACTIVE' : 'PENDING_CONFIRMATION';
+    newStatus = input.provenance === 'EXPLICIT' && (input.confidence ?? 1.0) >= 0.8 ? 'ACTIVE' : 'PENDING_CONFIRMATION';
 
     requirement = {
       requirement_id: crypto.randomUUID(),
       field: input.field,
       value: input.value,
+      budget_metadata: input.budget_metadata,
       priority: input.priority || (input.provenance === 'EXPLICIT' ? 'MUST_HAVE' : 'PREFERRED'),
       status: newStatus,
       provenance: input.provenance,
@@ -468,7 +475,7 @@ export function applyRequirementTransition(
       source_message_id: input.source_message_id || null,
       created_at: now,
       updated_at: now,
-      confirmed_at: input.provenance === 'EXPLICIT' ? now : null,
+      confirmed_at: newStatus === 'ACTIVE' ? now : null,
       removed_at: null,
       supersedes_requirement_id: null,
       notes: input.reason,
@@ -537,7 +544,8 @@ export function markRequirementConflict(
   field: RequirementField,
   conflictingValue: any,
   reason: string,
-  sourceMessageId?: string | null
+  sourceMessageId?: string | null,
+  conflictingBudgetMetadata?: TravelRequirement['budget_metadata']
 ): {
   updatedState: CanonicalConversationState;
   event: RequirementLifecycleEvent;
@@ -553,17 +561,22 @@ export function markRequirementConflict(
   const conflictedReq: TravelRequirement = {
     requirement_id: reqId,
     field,
-    value: conflictingValue,
+    // Preserve the previously accepted value; retain the new incompatible value separately.
+    value: existing?.value ?? null,
+    conflicting_value: conflictingValue,
+    conflicting_budget_metadata: conflictingBudgetMetadata,
+    budget_metadata: existing?.budget_metadata,
     priority: existing?.priority || 'MUST_HAVE',
     status: 'CONFLICTED',
-    provenance: existing?.provenance || 'EXPLICIT',
-    confidence: 0.5,
+    provenance: existing?.provenance || 'UNKNOWN',
+    confidence: existing?.confidence ?? 0.5,
     source_message_id: sourceMessageId || null,
     created_at: existing?.created_at || now,
     updated_at: now,
     confirmed_at: null,
     removed_at: null,
-    supersedes_requirement_id: null,
+    supersedes_requirement_id: existing?.supersedes_requirement_id || null,
+    conflict_with_id: existing?.conflict_with_id || null,
     notes: `Conflict detected: ${reason}`,
   };
 

@@ -154,9 +154,9 @@ export function ProfileView({
           const [profileRes, profileApiRes, membersRes, tripsRes, savedRes, familiesRes] = await Promise.allSettled([
             supabase.from("profiles").select("*").eq("id", user.id).single(),
             fetch("/api/user/profile", { headers: authHeaders }).then(res => res.json()).catch(() => null),
-            supabase.from("family_members").select("*").eq("user_id", user.id),
-            supabase.from("trips").select("*").eq("user_id", user.id).order("created_at", { ascending: false }).limit(1),
-            supabase.from("saved_hotels").select("*, hotels(*)").eq("user_id", user.id).order("created_at", { ascending: false }).limit(1),
+            fetch("/api/user/family-members", { headers: authHeaders }).then(res => res.json()).catch(() => null),
+            fetch("/api/user/trips", { headers: authHeaders }).then(res => res.json()).catch(() => null),
+            fetch("/api/user/saved-hotels", { headers: authHeaders }).then(res => res.json()).catch(() => null),
             fetch("/api/family", { headers: authHeaders }).then(res => res.json()).catch(() => null),
           ]);
 
@@ -206,17 +206,17 @@ export function ProfileView({
               accommodationRequirements: t.accommodationRequirements || [],
               accessibilityRequirements: t.accessibilityRequirements || [],
             })));
-          } else if (membersRes.status === "fulfilled" && Array.isArray(membersRes.value.data)) {
-            setFamilyMembers(membersRes.value.data);
-            writeUserScopedCache(CACHE_KEYS.FAMILY_MEMBERS, user.id, membersRes.value.data);
+          } else if (membersRes.status === "fulfilled" && membersRes.value?.success && Array.isArray(membersRes.value.familyMembers)) {
+            setFamilyMembers(membersRes.value.familyMembers);
+            writeUserScopedCache(CACHE_KEYS.FAMILY_MEMBERS, user.id, membersRes.value.familyMembers);
           }
 
-          if (tripsRes.status === "fulfilled" && Array.isArray(tripsRes.value.data)) {
-            setLatestTrip(tripsRes.value.data[0] || null);
+          if (tripsRes.status === "fulfilled" && tripsRes.value?.success && Array.isArray(tripsRes.value.trips)) {
+            setLatestTrip(tripsRes.value.trips[0] || null);
           }
 
-          if (savedRes.status === "fulfilled" && Array.isArray(savedRes.value.data)) {
-            setLatestSavedHotel(savedRes.value.data[0] || null);
+          if (savedRes.status === "fulfilled" && savedRes.value?.success && Array.isArray(savedRes.value.savedHotels)) {
+            setLatestSavedHotel(savedRes.value.savedHotels[0] || null);
           }
         } else if (isMounted) {
           setFamilies([]);

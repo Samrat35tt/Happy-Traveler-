@@ -396,6 +396,18 @@ export function classifyUserMessage(
     };
   }
 
+  // Requirement recall must be evaluated before the broad general-question detector.
+  // Otherwise questions such as "What is my current budget?" bypass conversation context.
+  if (isRequirementRecallRequest(rawText)) {
+    return {
+      category: 'REQUIREMENT_RECALL',
+      decision: 'ANSWER',
+      confidence: 0.98,
+      reasoning: 'User requested a recap of an existing travel requirement without initiating hotel search.',
+      isSearchAuthorized: false,
+    };
+  }
+
   // 7a. Requirement Recall / Summary Request ("What are my requirements so far?", "Summarize my requirements", "What is my current budget?")
   if (isRequirementRecallRequest(rawText)) {
     return {
@@ -514,14 +526,18 @@ export function classifyUserMessage(
     /\b[0-9]+\s*adults?\b/i.test(lower) ||
     /\b(?:two|three|four|five)\s*adults?\b/i.test(lower) ||
     /\b[0-9]+\s*(?:kids?|children)\b/i.test(lower) ||
-    /\b(?:two|three|four)\s*(?:kids?|children)\b/i.test(lower) ||
+    /\b(?:two|three|four|five)\s*(?:kids?|children)\b/i.test(lower) ||
+    /(?:kids?|children)\s+(?:দুটো|দুটি|দুই|তিনটি?|চারটি?|পাঁচটি?)(?=$|[\s,.;!?])/i.test(rawText) ||
+    /\b(?:kids?|children)\s+(?:two|three|four|five|[0-9]+)\b/i.test(rawText) ||
     /\b(?:a\s+baby|an?\s+infant|toddler)\b/i.test(lower) ||
     /\bfamily\s+of\s*[0-9]+\b/i.test(lower) ||
     /(?:প্রাপ্তবয়স্ক|বাচ্চা|শিশু|সন্তান|[০-৯0-9]+\s*জন)/.test(rawText);
 
+  // Travel planning and requirement updates are not permission to query inventory.
+  // Only explicit hotel-finding language authorizes retrieval.
   const hasSearchKeywords =
-    /\b(?:planning\s+(?:a\s+)?(?:[a-z0-9-]+\s+)*(?:trip|vacation|getaway)|trip|accommodations?|find|search|hotels?|resorts?|places?\s+to\s+stay|recommend|show\s+me|going\s+to|trip\s+to|travel\s+to|vacation|visit|head(?:ing)?\s+to|looking\s+for|options?\s+for|stays?\s+(?:in|at|for)|book(?:ing)?)\b/i.test(lower) ||
-    /(?:হোটেল|রিসোর্ট|যেতে\s*চাই|ভ্রমণ|ছুটি|খুঁজছি|থাকতে\s*চাই|বিকল্প|দেখাও|খুঁজে\s*দাও)/.test(rawText);
+    /\b(?:(?:find|search(?:\s+for)?|recommend|suggest|show\s+me|look\s+for|book)\b.{0,60}\b(?:hotels?|accommodations?|resorts?|places?\s+to\s+stay)\b|where\s+to\s+stay|hotels?\s+(?:in|for|with)\b|resorts?\s+(?:in|for|with)\b)\b/i.test(lower) ||
+    /(?:হোটেল\s*(?:খুঁজুন|দেখান|সার্চ|খুঁজে\s*দাও)|রিসোর্ট\s*(?:খুঁজুন|দেখান|সার্চ)|কোথায়\s*থাকব)/.test(rawText);
 
   // If user only stated family size/requirements without explicit search verb:
   if (hasOccupancyMention && (options.history && options.history.length > 0)) {

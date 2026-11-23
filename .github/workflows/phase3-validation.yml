@@ -1,0 +1,53 @@
+name: Phase 3 Validation
+
+on:
+  push:
+    branches:
+      - 'planning/phase3-validation-decision-blueprint'
+      - 'reconcile/**'
+  pull_request:
+    branches:
+      - main
+      - 'planning/phase3-validation-decision-blueprint'
+
+concurrency:
+  group: phase3-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  phase3-validation:
+    name: WP1–WP3 Tests, Phase 2 Regression & TypeScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NODE_ENV: test
+      HAPPYTRAVELER_ALLOW_SYNTHETIC_TEST_DATA: 'true'
+      NEXT_PUBLIC_SUPABASE_URL: 'https://placeholder-project.supabase.co'
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: 'placeholder-ci-anon-key'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: WP2 change-classification tests
+        run: npx tsx scripts/test-phase3-change-classification.ts
+
+      - name: WP1 operation-registry tests
+        run: npx tsx scripts/test-phase3-operation-registry.ts
+
+      - name: WP3 clarification-manager tests
+        run: npx tsx scripts/test-phase3-clarification-manager.ts
+
+      - name: Phase 2 context regression tests
+        run: npx tsx scripts/test-phase2-context-regressions.ts
+
+      - name: Strict TypeScript check
+        run: npx tsc --noEmit

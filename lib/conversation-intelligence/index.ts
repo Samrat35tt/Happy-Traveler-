@@ -26,6 +26,20 @@ import { ParsedTripIntent } from '../engine/types';
  * CanonicalConversationContext, or empty) into an authoritative CanonicalConversationContext.
  * Guarantees zero data loss across database reload cycles.
  */
+function confirmationStatusForRequirement(status: TravelRequirement['status']): 'detected' | 'confirmed' | 'disputed' | 'pending_confirmation' {
+  if (status === 'CONFLICTED') return 'disputed';
+  if (status === 'PENDING_CONFIRMATION') return 'pending_confirmation';
+  if (status === 'DETECTED') return 'detected';
+  return 'confirmed';
+}
+
+function canonicalStatusForConfirmation(status: 'detected' | 'confirmed' | 'disputed' | 'pending_confirmation'): TravelRequirement['status'] {
+  if (status === 'disputed') return 'CONFLICTED';
+  if (status === 'pending_confirmation') return 'PENDING_CONFIRMATION';
+  if (status === 'detected') return 'DETECTED';
+  return 'ACTIVE';
+}
+
 export function ensureCanonicalContext(
   raw: any,
   sessionId: string
@@ -46,7 +60,7 @@ export function ensureCanonicalContext(
       const requirements: ExtractedRequirementItem[] = [];
       if (raw.active_requirements) {
         for (const [id, req] of Object.entries(raw.active_requirements as Record<string, TravelRequirement>)) {
-          if (['destination', 'dates', 'adults_count', 'children_count', 'kids_ages', 'budget'].includes(req.field)) continue;
+          if (['destination', 'dates', 'adults_count', 'children_count', 'kids_ages', 'budget', 'stay_duration'].includes(req.field)) continue;
           requirements.push({
             id: req.requirement_id || id,
             name: req.field,
@@ -54,7 +68,11 @@ export function ensureCanonicalContext(
             value: req.value,
             classification: req.priority as RequirementClassification,
             source_type: (req.provenance || 'EXPLICIT').toLowerCase() as any,
-            status: req.status === 'REMOVED' ? 'REMOVED' : 'CONFIRMED',
+            status: req.status === 'REMOVED' ? 'REMOVED'
+              : req.status === 'CONFLICTED' ? 'CONTRADICTED'
+              : req.status === 'PENDING_CONFIRMATION' ? 'NEEDS_CLARIFICATION'
+              : req.status === 'DETECTED' ? 'DETECTED'
+              : 'CONFIRMED',
             confidence: req.confidence ?? 0.95,
             source_message_id: req.source_message_id,
             created_at: req.created_at,
@@ -80,6 +98,140 @@ export function ensureCanonicalContext(
         }
       }
 
+      const reconstructedContext: CanonicalConversationContext['context'] = { ...raw.raw_context };
+      const activeForContext = Object.values(raw.active_requirements || {}) as TravelRequirement[];
+      const activeBudget = activeForContext.find(req => req.field === 'budget');
+      const activeDuration = activeForContext.find(req => req.field === 'stay_duration');
+      const activeDates = activeForContext.find(req => req.field === 'dates');
+      const activeDestination = activeForContext.find(req => req.field === 'destination');
+      const activeAdults = activeForContext.find(req => req.field === 'adults_count');
+      const activeChildren = activeForContext.find(req => req.field === 'children_count');
+      const activeKidsAges = activeForContext.find(req => req.field === 'kids_ages');
+
+      if (activeDestination) {
+        reconstructedContext.destination = {
+          value: String(activeDestination.value),
+          source_message_id: activeDestination.source_message_id,
+          source_type: (activeDestination.provenance || 'EXPLICIT').toLowerCase() as any,
+          confidence: activeDestination.confidence ?? 0.98,
+          confirmation_status: confirmationStatusForRequirement(activeDestination.status),
+          updated_at: activeDestination.updated_at || now,
+        };
+      }
+
+      const travelerRequirements = [activeAdults, activeChildren, activeKidsAges].filter(Boolean) as TravelRequirement[];
+      if (reconstructedContext.travelers && travelerRequirements.length > 0) {
+        const lifecycleStatus = travelerRequirements.some(req => req.status === 'CONFLICTED') ? 'disputed'
+          : travelerRequirements.some(req => req.status === 'PENDING_CONFIRMATION') ? 'pending_confirmation'
+          : travelerRequirements.some(req => req.status === 'DETECTED') ? 'detected'
+          : 'confirmed';
+        reconstructedContext.travelers = {
+          ...reconstructedContext.travelers,
+          confirmation_status: lifecycleStatus,
+          source_message_id: activeAdults?.source_message_id || activeChildren?.source_message_id || activeKidsAges?.source_message_id || reconstructedContext.travelers.source_message_id,
+          confidence: Math.min(...travelerRequirements.map(req => req.confidence ?? 0.95)),
+          updated_at: travelerRequirements.map(req => req.updated_at || now).sort().at(-1) || now,
+        };
+      }
+
+      if (activeDuration) {
+        reconstructedContext.stay_duration = {
+          value: {
+            nights: typeof activeDuration.value?.nights === 'number' ? activeDuration.value.nights : null,
+            days: typeof activeDuration.value?.days === 'number' ? activeDuration.value.days : null,
+            source: 'user_explicit',
+            status: 'CONFIRMED',
+          },
+          source_message_id: activeDuration.source_message_id,
+          source_type: 'explicit',
+          confidence: activeDuration.confidence ?? 0.98,
+          confirmation_status: confirmationStatusForRequirement(activeDuration.status),
+          updated_at: activeDuration.updated_at || now,
+        };
+      }
+
+      if (activeDates) {
+        const value = activeDates.value;
+        const parts = typeof value === 'string' ? value.split(/\s+(?:to|-|–)\s+/i) : [];
+        const checkIn = typeof value === 'object' ? (value.checkIn || value.check_in) : parts[0]?.trim();
+        const checkOut = typeof value === 'object' ? (value.checkOut || value.check_out) : parts[1]?.trim();
+        if (checkIn || checkOut) {
+          const storedDurationNights = typeof value === 'object' && value !== null && typeof value.duration_nights === 'number'
+            ? value.duration_nights
+            : reconstructedContext.travel_dates?.value?.duration_nights;
+          reconstructedContext.travel_dates = {
+            value: {
+              check_in: checkIn || '',
+              check_out: checkOut || '',
+              ...(typeof storedDurationNights === 'number' ? { duration_nights: storedDurationNights } : {}),
+            },
+            source_message_id: activeDates.source_message_id,
+            source_type: 'explicit',
+            confidence: activeDates.confidence ?? 0.95,
+            confirmation_status: confirmationStatusForRequirement(activeDates.status),
+            updated_at: activeDates.updated_at || now,
+          };
+        }
+      }
+
+      if (activeBudget) {
+        const value = activeBudget.value;
+        const meta = activeBudget.budget_metadata;
+        const amount = typeof value === 'object' && value !== null && typeof value.amount === 'number'
+          ? value.amount
+          : (typeof value === 'number' ? value : meta?.amount ?? 0);
+        const rawScope = typeof value === 'object' && value !== null ? value.scope : meta?.scope;
+        const scope = rawScope ? String(rawScope).toLowerCase() : 'unspecified';
+        const currency = (typeof value === 'object' && value !== null ? value.currency : null) || meta?.currency || 'USD';
+        reconstructedContext.budget = {
+          value: { amount, currency, scope: scope === 'total_stay' || scope === 'per_night' ? scope : 'unspecified' },
+          source_message_id: activeBudget.source_message_id,
+          source_type: 'explicit',
+          confidence: activeBudget.confidence ?? 0.96,
+          confirmation_status: confirmationStatusForRequirement(activeBudget.status),
+          updated_at: activeBudget.updated_at || now,
+        };
+
+        const canonicalNightly = raw.nightly_budget;
+        const nights = activeDuration?.value?.nights;
+        if (canonicalNightly && typeof canonicalNightly.amount === 'number') {
+          reconstructedContext.nightly_budget = {
+            value: {
+              amount: canonicalNightly.amount,
+              currency: canonicalNightly.currency || currency,
+              scope: 'per_night',
+              is_derived: Boolean(canonicalNightly.is_derived),
+              source: canonicalNightly.source || (canonicalNightly.is_derived ? 'calculated_average' : 'user_explicit'),
+            },
+            source_message_id: activeBudget.source_message_id,
+            source_type: canonicalNightly.is_derived ? 'inferred' : 'explicit',
+            confidence: 1,
+            confirmation_status: canonicalNightly.is_derived ? 'detected' : 'confirmed',
+            updated_at: now,
+          };
+        } else if (scope === 'per_night' && amount > 0) {
+          reconstructedContext.nightly_budget = {
+            value: { amount, currency, scope: 'per_night', is_derived: false, source: 'user_explicit' },
+            source_message_id: activeBudget.source_message_id,
+            source_type: 'explicit',
+            confidence: activeBudget.confidence ?? 0.96,
+            confirmation_status: 'confirmed',
+            updated_at: now,
+          };
+        } else if (scope === 'total_stay' && amount > 0 && typeof nights === 'number' && nights > 0) {
+          reconstructedContext.nightly_budget = {
+            value: { amount: Math.round((amount / nights) * 100) / 100, currency, scope: 'per_night', is_derived: true, source: 'calculated_average' },
+            source_message_id: activeBudget.source_message_id,
+            source_type: 'inferred',
+            confidence: 1,
+            confirmation_status: 'detected',
+            updated_at: now,
+          };
+        } else {
+          delete reconstructedContext.nightly_budget;
+        }
+      }
+
       return {
         conversation_id: raw.session_id || sessionId,
         turn_id: `turn_${raw.turn_count ?? raw.version ?? 0}`,
@@ -89,7 +241,7 @@ export function ensureCanonicalContext(
           secondary: [],
           confidence: 0.95,
         },
-        context: raw.raw_context,
+        context: reconstructedContext,
         requirements,
         decomposed: {
           facts: [],
@@ -123,6 +275,7 @@ export function ensureCanonicalContext(
           occurred_at: e.occurred_at || now,
           source_message_id: e.source_message_id,
         })),
+        clarifications: raw.clarifications || {},
       };
     }
 
@@ -136,6 +289,7 @@ export function ensureCanonicalContext(
       const childrenReq = active.find(r => r.field === 'children_count');
       const kidsAgesReq = active.find(r => r.field === 'kids_ages');
       const budgetReq = active.find(r => r.field === 'budget');
+      const stayDurationReq = active.find(r => r.field === 'stay_duration');
 
       const reconstructedContext: CanonicalConversationContext['context'] = {};
 
@@ -169,43 +323,101 @@ export function ensureCanonicalContext(
       }
 
       if (datesReq) {
-        const dVal = typeof datesReq.value === 'string' ? datesReq.value : '';
-        const parts = dVal.split(/\s+(?:to|-|–)\s+/i);
-        reconstructedContext.travel_dates = {
+        const dVal = datesReq.value;
+        const parts = typeof dVal === 'string' ? dVal.split(/\s+(?:to|-|–)\s+/i) : [];
+        const checkIn = typeof dVal === 'object' ? (dVal.checkIn || dVal.check_in) : parts[0]?.trim();
+        const checkOut = typeof dVal === 'object' ? (dVal.checkOut || dVal.check_out) : parts[1]?.trim();
+        if (checkIn || checkOut) {
+          reconstructedContext.travel_dates = {
+            value: { check_in: checkIn || '', check_out: checkOut || '' },
+            source_message_id: datesReq.source_message_id,
+            source_type: 'explicit',
+            confidence: 0.95,
+            confirmation_status: 'confirmed',
+            updated_at: datesReq.updated_at || now,
+          };
+        }
+      }
+
+      if (stayDurationReq) {
+        reconstructedContext.stay_duration = {
           value: {
-            check_in: parts[0]?.trim() || 'Unspecified',
-            check_out: parts[1]?.trim() || 'Unspecified',
+            nights: typeof stayDurationReq.value?.nights === 'number' ? stayDurationReq.value.nights : null,
+            days: typeof stayDurationReq.value?.days === 'number' ? stayDurationReq.value.days : null,
+            source: 'user_explicit',
+            status: 'CONFIRMED',
           },
-          source_message_id: datesReq.source_message_id,
+          source_message_id: stayDurationReq.source_message_id,
           source_type: 'explicit',
-          confidence: 0.95,
+          confidence: stayDurationReq.confidence ?? 0.98,
           confirmation_status: 'confirmed',
-          updated_at: datesReq.updated_at || now,
+          updated_at: stayDurationReq.updated_at || now,
         };
       }
 
       if (budgetReq) {
         const meta = budgetReq.budget_metadata;
-        const bAmount = meta?.amount ?? (typeof budgetReq.value === 'number' ? budgetReq.value : typeof budgetReq.value === 'object' && budgetReq.value?.amount ? budgetReq.value.amount : 0);
-        const bScope = meta?.scope ? (meta.scope.toLowerCase() as 'total_stay' | 'per_night') : (typeof budgetReq.value === 'object' && budgetReq.value?.scope ? (budgetReq.value.scope.toLowerCase() as any) : (bAmount > 600 ? 'total_stay' : 'per_night'));
+        const value = budgetReq.value;
+        const bAmount = typeof value === 'object' && value !== null && typeof value.amount === 'number'
+          ? value.amount
+          : (typeof value === 'number' ? value : meta?.amount ?? 0);
+        const rawScope = typeof value === 'object' && value !== null ? value.scope : meta?.scope;
+        const bScope = rawScope ? String(rawScope).toLowerCase() : 'unspecified';
+        const bCurrency = (typeof value === 'object' && value !== null ? value.currency : null) || meta?.currency || 'USD';
         reconstructedContext.budget = {
           value: {
             amount: bAmount,
-            currency: meta?.currency || 'USD',
-            scope: bScope,
-            calculated_per_night: meta?.calculated_per_night,
+            currency: bCurrency,
+            scope: bScope === 'total_stay' || bScope === 'per_night' ? bScope : 'unspecified',
           },
           source_message_id: budgetReq.source_message_id,
           source_type: 'explicit',
-          confidence: 0.96,
+          confidence: budgetReq.confidence ?? 0.96,
           confirmation_status: 'confirmed',
           updated_at: budgetReq.updated_at || now,
         };
+
+        const canonicalNightly = raw.nightly_budget;
+        const nights = stayDurationReq?.value?.nights;
+        if (canonicalNightly && typeof canonicalNightly.amount === 'number') {
+          reconstructedContext.nightly_budget = {
+            value: {
+              amount: canonicalNightly.amount,
+              currency: canonicalNightly.currency || bCurrency,
+              scope: 'per_night',
+              is_derived: Boolean(canonicalNightly.is_derived),
+              source: canonicalNightly.source || (canonicalNightly.is_derived ? 'calculated_average' : 'user_explicit'),
+            },
+            source_message_id: budgetReq.source_message_id,
+            source_type: canonicalNightly.is_derived ? 'inferred' : 'explicit',
+            confidence: 1,
+            confirmation_status: canonicalNightly.is_derived ? 'detected' : 'confirmed',
+            updated_at: now,
+          };
+        } else if (bScope === 'per_night' && bAmount > 0) {
+          reconstructedContext.nightly_budget = {
+            value: { amount: bAmount, currency: bCurrency, scope: 'per_night', is_derived: false, source: 'user_explicit' },
+            source_message_id: budgetReq.source_message_id,
+            source_type: 'explicit',
+            confidence: budgetReq.confidence ?? 0.96,
+            confirmation_status: 'confirmed',
+            updated_at: now,
+          };
+        } else if (bScope === 'total_stay' && bAmount > 0 && typeof nights === 'number' && nights > 0) {
+          reconstructedContext.nightly_budget = {
+            value: { amount: Math.round((bAmount / nights) * 100) / 100, currency: bCurrency, scope: 'per_night', is_derived: true, source: 'calculated_average' },
+            source_message_id: budgetReq.source_message_id,
+            source_type: 'inferred',
+            confidence: 1,
+            confirmation_status: 'detected',
+            updated_at: now,
+          };
+        }
       }
 
       const requirements: ExtractedRequirementItem[] = [];
       for (const req of active) {
-        if (['destination', 'dates', 'adults_count', 'children_count', 'kids_ages', 'budget'].includes(req.field)) continue;
+        if (['destination', 'dates', 'adults_count', 'children_count', 'kids_ages', 'budget', 'stay_duration'].includes(req.field)) continue;
         requirements.push({
           id: req.requirement_id,
           name: req.field,
@@ -213,7 +425,11 @@ export function ensureCanonicalContext(
           value: req.value,
           classification: req.priority as RequirementClassification,
           source_type: 'explicit',
-          status: req.status === 'REMOVED' ? 'REMOVED' : (req.priority === 'UNDECIDED' || req.status === 'PENDING_CONFIRMATION' ? 'NEEDS_CLARIFICATION' : 'CONFIRMED'),
+          status: req.status === 'REMOVED' ? 'REMOVED'
+            : (req.priority === 'UNDECIDED' || req.status === 'PENDING_CONFIRMATION') ? 'NEEDS_CLARIFICATION'
+            : req.status === 'DETECTED' ? 'DETECTED'
+            : req.status === 'CONFLICTED' ? 'CONTRADICTED'
+            : 'CONFIRMED',
           confidence: req.confidence ?? 0.95,
           source_message_id: req.source_message_id,
           created_at: req.created_at,
@@ -264,6 +480,7 @@ export function ensureCanonicalContext(
           can_proceed_to_search: Boolean(reconstructedContext.destination),
         },
         lifecycle_history: [],
+        clarifications: raw.clarifications || {},
       };
     }
   }
@@ -297,6 +514,7 @@ export function ensureCanonicalContext(
       can_proceed_to_search: false,
     },
     lifecycle_history: [],
+    clarifications: {},
   };
 }
 
@@ -312,12 +530,16 @@ export function adaptContextToCanonicalState(
 
   for (const r of ctx.requirements) {
     const travelReq: TravelRequirement = {
-      requirement_id: r.id || `req_${r.field}_${ctx.conversation_id}`,
+      requirement_id: r.id || `req_${r.field}_${r.source_message_id || r.created_at || 'legacy'}`,
       field: r.field,
       value: r.value,
       priority: r.classification,
-      status: r.status === 'REMOVED' ? 'REMOVED' : (r.status === 'NEEDS_CLARIFICATION' || r.classification === 'UNDECIDED' ? 'PENDING_CONFIRMATION' : 'ACTIVE'),
-      provenance: ((r.source_type || 'explicit') as string).toUpperCase() as any,
+      status: r.status === 'REMOVED' ? 'REMOVED'
+        : r.status === 'NEEDS_CLARIFICATION' ? 'PENDING_CONFIRMATION'
+        : r.status === 'DETECTED' ? 'DETECTED'
+        : r.status === 'CONTRADICTED' ? 'CONFLICTED'
+        : 'ACTIVE',
+      provenance: r.source_type.toUpperCase() as any,
       confidence: r.confidence,
       source_message_id: r.source_message_id || null,
       created_at: r.created_at || new Date().toISOString(),
@@ -342,7 +564,7 @@ export function adaptContextToCanonicalState(
       field: 'destination',
       value: ctx.context.destination.value,
       priority: 'MUST_HAVE',
-      status: 'ACTIVE',
+      status: canonicalStatusForConfirmation(ctx.context.destination.confirmation_status),
       provenance: 'EXPLICIT',
       confidence: ctx.context.destination.confidence,
       source_message_id: ctx.context.destination.source_message_id,
@@ -362,7 +584,7 @@ export function adaptContextToCanonicalState(
       field: 'adults_count',
       value: t.adults,
       priority: 'MUST_HAVE',
-      status: 'ACTIVE',
+      status: canonicalStatusForConfirmation(ctx.context.travelers.confirmation_status),
       provenance: 'EXPLICIT',
       confidence: ctx.context.travelers.confidence,
       source_message_id: ctx.context.travelers.source_message_id,
@@ -415,14 +637,15 @@ export function adaptContextToCanonicalState(
 
   if (ctx.context.budget) {
     const b = ctx.context.budget.value;
+    const budgetScope = b.scope === 'total_stay' ? 'TOTAL_STAY'
+      : b.scope === 'per_night' ? 'PER_NIGHT' : 'UNSPECIFIED';
     const bId = `req_budget_${ctx.conversation_id}`;
-    const budgetScope = b.scope === 'total_stay' ? 'TOTAL_STAY' : 'PER_NIGHT';
     activeReqs[bId] = {
       requirement_id: bId,
       field: 'budget',
-      value: b.amount, // Preserves original user amount (e.g. 1500)
+      value: { amount: b.amount, currency: b.currency || 'USD', scope: budgetScope },
       priority: 'MUST_HAVE',
-      status: 'ACTIVE',
+      status: canonicalStatusForConfirmation(ctx.context.budget.confirmation_status),
       provenance: 'EXPLICIT',
       confidence: ctx.context.budget.confidence,
       source_message_id: ctx.context.budget.source_message_id,
@@ -431,14 +654,42 @@ export function adaptContextToCanonicalState(
       confirmed_at: ctx.context.budget.updated_at,
       removed_at: null,
       supersedes_requirement_id: null,
-      budget_metadata: {
-        amount: b.amount,
-        currency: b.currency || 'USD',
-        scope: budgetScope,
-        calculated_per_night: b.calculated_per_night,
-      },
+      ...(budgetScope !== 'UNSPECIFIED' ? {
+        budget_metadata: {
+          amount: b.amount,
+          currency: b.currency || 'USD',
+          scope: budgetScope,
+        },
+      } : {}),
     };
   }
+
+  if (ctx.context.stay_duration) {
+    const duration = ctx.context.stay_duration.value;
+    const durationId = `req_stay_duration_${ctx.conversation_id}`;
+    activeReqs[durationId] = {
+      requirement_id: durationId,
+      field: 'stay_duration',
+      value: {
+        nights: duration.nights,
+        days: duration.days,
+        source: 'user_explicit',
+        status: 'CONFIRMED',
+      },
+      priority: 'MUST_HAVE',
+      status: canonicalStatusForConfirmation(ctx.context.stay_duration.confirmation_status),
+      provenance: 'EXPLICIT',
+      confidence: ctx.context.stay_duration.confidence,
+      source_message_id: ctx.context.stay_duration.source_message_id,
+      created_at: ctx.context.stay_duration.updated_at,
+      updated_at: ctx.context.stay_duration.updated_at,
+      confirmed_at: ctx.context.stay_duration.updated_at,
+      removed_at: null,
+      supersedes_requirement_id: null,
+    };
+  }
+
+
 
   if (ctx.context.travel_dates) {
     const d = ctx.context.travel_dates.value;
@@ -446,9 +697,14 @@ export function adaptContextToCanonicalState(
     activeReqs[dtId] = {
       requirement_id: dtId,
       field: 'dates',
-      value: `${d.check_in} to ${d.check_out}`,
+      value: {
+        checkIn: d.check_in,
+        checkOut: d.check_out,
+        ...(typeof d.duration_nights === 'number' ? { duration_nights: d.duration_nights } : {}),
+        formatted: d.check_in && d.check_out ? `${d.check_in} to ${d.check_out}` : undefined,
+      },
       priority: 'MUST_HAVE',
-      status: 'ACTIVE',
+      status: canonicalStatusForConfirmation(ctx.context.travel_dates.confirmation_status),
       provenance: 'EXPLICIT',
       confidence: ctx.context.travel_dates.confidence,
       source_message_id: ctx.context.travel_dates.source_message_id,
@@ -465,6 +721,13 @@ export function adaptContextToCanonicalState(
     session_id: ctx.conversation_id,
     schema_version: 1,
     raw_context: ctx.context,
+    nightly_budget: ctx.context.nightly_budget ? {
+      amount: ctx.context.nightly_budget.value.amount,
+      currency: ctx.context.nightly_budget.value.currency,
+      scope: 'PER_NIGHT',
+      is_derived: ctx.context.nightly_budget.value.is_derived,
+      source: ctx.context.nightly_budget.value.source,
+    } : null,
     active_requirements: activeReqs,
     removed_requirements: removedReqs,
     lifecycle_events: ctx.lifecycle_history.map((h, i) => ({
@@ -481,7 +744,7 @@ export function adaptContextToCanonicalState(
       source_message_id: h.source_message_id || null,
       occurred_at: h.occurred_at,
     })),
-    clarifications: {},
+    clarifications: ctx.clarifications || {},
     turn_count: ctx.state_version,
     last_updated_at: new Date().toISOString(),
     readiness: {

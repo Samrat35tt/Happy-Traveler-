@@ -43,34 +43,40 @@ async function runAllTests() {
     const intent = fallbackRuleBasedParser('Resort in Orlando for 4yo toddler & 8yo child, budget $450 with connecting rooms', []);
     assert.strictEqual(intent.destination, 'Orlando, FL');
     assert.deepStrictEqual(intent.kidsAges.sort(), [4, 8]);
-    assert.strictEqual(intent.maxBudgetPerNight, 450);
+    assert.strictEqual(intent.maxBudgetPerNight, null);
+    assert.strictEqual(intent.budgetAmount, 450);
+    assert.strictEqual(intent.budgetScope, 'UNSPECIFIED');
     assert.strictEqual(intent.requiresConnectingRooms, true);
     assert.strictEqual(intent.requiresInfantCare, false);
     assert.strictEqual(intent.preferredCategory, 'Resort');
   });
 
-  test('Bengali query with Bengali numerals extracts destination, ages, budget, infant care', () => {
+  test('Bengali query with Bengali numerals extracts destination, ages and budget without inferring infant care', () => {
     const intent = fallbackRuleBasedParser('আমাদের দুইটা বাচ্চা আছে, একজনের বয়স ৪ বছর আরেকজনের ১ বছর। আমরা অরল্যান্ডো যেতে চাই, বাজেট রাতের জন্য ৪০০ ডলার। কিডস ক্লাব আর কানেক্টিং রুম দরকার।', []);
     assert.strictEqual(intent.destination, 'Orlando, FL');
     assert.ok(intent.kidsAges.includes(4));
     assert.ok(intent.kidsAges.includes(1));
     assert.strictEqual(intent.maxBudgetPerNight, 400);
     assert.strictEqual(intent.requiresConnectingRooms, true);
-    assert.strictEqual(intent.requiresInfantCare, true); // child age 1 triggers infant care
+    assert.strictEqual(intent.requiresInfantCare, false); // infant age alone is not a supervised-care request
   });
 
-  test('Month-old infant correctly mapped to infant care and age 1', () => {
+  test('Month-old infant correctly mapped to age 1 without inferring supervised care', () => {
     const intent = fallbackRuleBasedParser('We are visiting Miami with a 6 month old baby and 5 year old kid, budget $300', []);
     assert.strictEqual(intent.destination, 'Miami, FL');
     assert.ok(intent.kidsAges.includes(1) && intent.kidsAges.includes(5));
-    assert.strictEqual(intent.requiresInfantCare, true);
-    assert.strictEqual(intent.maxBudgetPerNight, 300);
+    assert.strictEqual(intent.requiresInfantCare, false);
+    assert.strictEqual(intent.maxBudgetPerNight, null);
+    assert.strictEqual(intent.budgetAmount, 300);
+    assert.strictEqual(intent.budgetScope, 'UNSPECIFIED');
   });
 
   test('Colloquial Bengali query with amenities and budget', () => {
     const intent = fallbackRuleBasedParser('মায়ামি যাব, সুইমিং পুল ও পানি পার্ক সহ ভালো হোটেল দরকার, বাজেট ৫০০ ডলার', []);
     assert.strictEqual(intent.destination, 'Miami, FL');
-    assert.strictEqual(intent.maxBudgetPerNight, 500);
+    assert.strictEqual(intent.maxBudgetPerNight, null);
+    assert.strictEqual(intent.budgetAmount, 500);
+    assert.strictEqual(intent.budgetScope, 'UNSPECIFIED');
     assert.ok(intent.keyAmenities.includes('Pool'));
     assert.ok(intent.keyAmenities.includes('Water Park'));
   });

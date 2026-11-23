@@ -1,205 +1,200 @@
 /**
- * HappyTraveler — Canonical Conversation State & Requirement Lifecycle Engine
- * Module: Operation-Specific Readiness Evaluator
+ * HappyTraveler — Operation-Specific Readiness Evaluator
  *
- * Implements Section 7 and Readiness Evaluation across operations.
+ * Readiness is derived from the audited operation registry. Unsupported and
+ * unknown operations fail closed. This module does not issue execution permission.
  */
-
 import {
   CanonicalConversationState,
   OperationReadinessResult,
-  ReadinessStatus,
   RequirementField,
-  TravelOperation,
 } from './types';
 import { getActiveRequirementForField } from './lifecycle-engine';
+import { getOperationPolicy } from './operation-registry';
 
 export interface ReadinessOptions {
   comparisonTargets?: string[];
 }
 
+function hasUsableValue(field: RequirementField, value: unknown): boolean {
+  if (value === null || value === undefined) return false;
+  if (field === 'destination') {
+    return typeof value === 'string' && value.trim().length > 0;
+  }
+  if (field === 'adults_count') {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 1;
+  }
+  if (field === 'children_count') {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+  }
+  if (field === 'kids_ages') {
+    return Array.isArray(value) && value.length > 0 &&
+      value.every((age) => typeof age === 'number' && Number.isInteger(age) && age >= 0 && age <= 17);
+  }
+  if (typeof value === 'string') return value.trim().length > 0;
+  if (typeof value === 'number') return Number.isFinite(value) && value >= 0;
+  if (Array.isArray(value)) {
+    return value.length > 0 && value.every((item) =>
+      item !== null && item !== undefined &&
+      (typeof item !== 'string' || item.trim().length > 0)
+    );
+  }
+  if (typeof value === 'object') {
+    return Object.keys(value as Record<string, unknown>).length > 0;
+  }
+  return typeof value === 'boolean';
+}
+
+function formatRequirementValue(field: RequirementField, value: unknown): string {
+  if (value === null || value === undefined) return 'not specified';
+  if (Array.isArray(value)) return value.map((item) => String(item)).join(', ');
+  if (typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    if (typeof record.amount === 'number') {
+      const scope = record.scope === 'PER_NIGHT' || record.scope === 'per_night' ? ' per night' : ' total for the stay';
+      return `${record.amount}${scope}`;
+    }
+    if (typeof record.nights === 'number') return `${record.nights} nights`;
+    if (record.checkIn || record.checkOut) return `${String(record.checkIn || 'unknown check-in')} to ${String(record.checkOut || 'unknown check-out')}`;
+    return JSON.stringify(value) || String(value);
+  }
+  if (field === 'adults_count') return `${String(value)} adults`;
+  if (field === 'children_count') return `${String(value)} children`;
+  return String(value);
+}
+
+function clarificationForField(field: RequirementField, requirement?: ReturnType<typeof getActiveRequirementForField>): string {
+  if (requirement?.status === 'PENDING_CONFIRMATION') {
+    return `I understood your ${String(field).replace(/_/g, ' ')} as ${formatRequirementValue(field, requirement.value)}. Is that correct?`;
+  }
+  switch (field) {
+    case 'destination':
+      return 'Which city or destination are you planning to visit?';
+    case 'comparison_targets':
+      return 'Which two or more hotels would you like me to compare?';
+    case 'dates':
+      return 'What are your check-in and check-out dates?';
+    case 'adults_count':
+      return 'How many adults will be staying?';
+    default:
+      return `Could you clarify your requirement for ${String(field).replace(/_/g, ' ')}?`;
+  }
+}
+
+function conflictClarification(state: CanonicalConversationState, field: RequirementField): string {
+  const requirement = getActiveRequirementForField(state, field);
+  if (!requirement) return `I found conflicting information about ${String(field).replace(/_/g, ' ')}. Which version should I use?`;
+  const previous = formatRequirementValue(field, requirement.value);
+  const incoming = formatRequirementValue(field, requirement.conflicting_value);
+  return `I have two different values for your ${String(field).replace(/_/g, ' ')}: ${previous} and ${incoming}. Which one should I use?`;
+}
+
+function blockedResult(
+  operation: string,
+  status: OperationReadinessResult['status'],
+  fields: RequirementField[],
+  question: string,
+  reason: string
+): OperationReadinessResult {
+  return {
+    operation,
+    status,
+    missing_mandatory_fields: status === 'INSUFFICIENT_INPUT' ? fields : [],
+    missing_recommended_fields: [],
+    conflicted_fields: status === 'CONFLICTED' ? fields : [],
+    clarification_needed: fields.length > 0
+      ? { field: fields[0], suggested_question: question, reason }
+      : undefined,
+    can_proceed: false,
+  };
+}
+
 /**
- * Evaluates readiness for a specific operation against the canonical state.
- * Mandatory requirements are NEVER relaxed.
+ * Evaluates readiness for a specific operation against canonical state.
+ * Only conflicts relevant to that operation can block it.
  */
 export function evaluateOperationReadiness(
   state: CanonicalConversationState,
-  operation: TravelOperation,
+  operation: string,
   options?: ReadinessOptions
 ): OperationReadinessResult {
-  const activeReqs = Object.values(state?.active_requirements || {});
-  const conflictedReqs = activeReqs.filter((r) => r.status === 'CONFLICTED');
+  const policy = getOperationPolicy(operation);
 
-  // If ANY requirement in the active set is conflicted, readiness is CONFLICTED
-  if (conflictedReqs.length > 0) {
-    const conflictedFields = conflictedReqs.map((r) => r.field);
+  if (!policy || !policy.supported) {
     return {
       operation,
-      status: 'CONFLICTED',
+      status: 'UNSUPPORTED_OPERATION',
       missing_mandatory_fields: [],
       missing_recommended_fields: [],
-      conflicted_fields: conflictedFields,
+      conflicted_fields: [],
+      can_proceed: false,
+      clarification_needed: undefined,
+    };
+  }
+
+  const activeReqs = Object.values(state?.active_requirements || {});
+  const relevantConflicts = activeReqs.filter(
+    (requirement) =>
+      requirement.status === 'CONFLICTED' &&
+      policy.relevantConflictFields.includes(requirement.field)
+  );
+  if (relevantConflicts.length > 0) {
+    const fields = [...new Set(relevantConflicts.map((requirement) => requirement.field))];
+    return blockedResult(
+      operation,
+      'CONFLICTED',
+      fields,
+      conflictClarification(state, fields[0]),
+      'Resolving a requirement conflict relevant to this operation'
+    );
+  }
+
+  const missingMandatory: RequirementField[] = [];
+  for (const field of policy.requiredFields) {
+    if (field === 'comparison_targets') {
+      const minimum = policy.minimumComparisonTargets ?? 2;
+      const targets = [...new Set((options?.comparisonTargets || [])
+        .filter((target): target is string => typeof target === 'string')
+        .map((target) => target.trim())
+        .filter(Boolean))];
+      if (targets.length < minimum) missingMandatory.push(field);
+      continue;
+    }
+
+    const requirement = getActiveRequirementForField(state, field);
+    if (!requirement || requirement.status !== 'ACTIVE' || !hasUsableValue(field, requirement.value)) {
+      missingMandatory.push(field);
+    }
+  }
+
+  const missingRecommended = policy.recommendedFields.filter((field) => {
+    const requirement = getActiveRequirementForField(state, field);
+    return !requirement || !hasUsableValue(field, requirement.value);
+  });
+
+  if (missingMandatory.length > 0) {
+    const firstMissing = missingMandatory[0];
+    return {
+      operation,
+      status: 'INSUFFICIENT_INPUT',
+      missing_mandatory_fields: missingMandatory,
+      missing_recommended_fields: missingRecommended,
+      conflicted_fields: [],
       clarification_needed: {
-        field: conflictedFields[0],
-        suggested_question: `There appears to be a contradiction in your requirements regarding ${conflictedFields.join(' and ')}. Could you please clarify your preference?`,
-        reason: 'Resolving active requirement contradiction',
+        field: firstMissing,
+        suggested_question: clarificationForField(firstMissing, getActiveRequirementForField(state, firstMissing)),
+        reason: `${String(firstMissing).replace(/_/g, ' ')} is required for ${operation}`,
       },
       can_proceed: false,
     };
   }
 
-  const missingMandatory: RequirementField[] = [];
-  const missingRecommended: RequirementField[] = [];
-
-  const destination = getActiveRequirementForField(state, 'destination');
-  const adults = getActiveRequirementForField(state, 'adults_count');
-  const children = getActiveRequirementForField(state, 'children_count');
-  const dates = getActiveRequirementForField(state, 'dates');
-
-  switch (operation) {
-    case 'GENERAL_TRAVEL_QUESTION': {
-      // General travel questions (e.g., flight advice, child packing, seasonal climate)
-      // do not mandate destination or room specs.
-      return {
-        operation,
-        status: 'READY',
-        missing_mandatory_fields: [],
-        missing_recommended_fields: [],
-        conflicted_fields: [],
-        can_proceed: true,
-      };
-    }
-
-    case 'DESTINATION_DISCOVERY': {
-      // Destination discovery needs general travel interests or party context,
-      // but destination is explicitly what the customer is asking to discover.
-      return {
-        operation,
-        status: 'READY',
-        missing_mandatory_fields: [],
-        missing_recommended_fields: [],
-        conflicted_fields: [],
-        can_proceed: true,
-      };
-    }
-
-    case 'HOTEL_DISCOVERY': {
-      // Hotel discovery requires a resolved destination.
-      if (!destination || destination.status !== 'ACTIVE' || !destination.value) {
-        missingMandatory.push('destination');
-      }
-
-      // Recommended: family party size
-      if (!adults) {
-        missingRecommended.push('adults_count');
-      }
-
-      if (missingMandatory.length > 0) {
-        return {
-          operation,
-          status: 'INSUFFICIENT_INPUT',
-          missing_mandatory_fields: missingMandatory,
-          missing_recommended_fields: missingRecommended,
-          conflicted_fields: [],
-          clarification_needed: {
-            field: 'destination',
-            suggested_question: 'Which city or destination are you planning to visit with your family?',
-            reason: 'Destination is strictly required to discover and recommend hotels',
-          },
-          can_proceed: false,
-        };
-      }
-
-      return {
-        operation,
-        status: 'READY',
-        missing_mandatory_fields: [],
-        missing_recommended_fields: missingRecommended,
-        conflicted_fields: [],
-        can_proceed: true,
-      };
-    }
-
-    case 'LIVE_AVAILABILITY': {
-      // Live availability requires destination, travel dates, and party occupancy.
-      if (!destination || destination.status !== 'ACTIVE') missingMandatory.push('destination');
-      if (!dates || dates.status !== 'ACTIVE') missingMandatory.push('dates');
-      if (!adults || adults.status !== 'ACTIVE') missingMandatory.push('adults_count');
-
-      if (missingMandatory.length > 0) {
-        const firstMissing = missingMandatory[0];
-        const question =
-          firstMissing === 'dates'
-            ? 'What dates are you planning to check in and check out?'
-            : firstMissing === 'destination'
-            ? 'Which destination do you need live availability for?'
-            : 'How many adults and children will be staying?';
-
-        return {
-          operation,
-          status: 'INSUFFICIENT_INPUT',
-          missing_mandatory_fields: missingMandatory,
-          missing_recommended_fields: missingRecommended,
-          conflicted_fields: [],
-          clarification_needed: {
-            field: firstMissing,
-            suggested_question: question,
-            reason: `${firstMissing} is required to query live availability rates`,
-          },
-          can_proceed: false,
-        };
-      }
-
-      return {
-        operation,
-        status: 'READY',
-        missing_mandatory_fields: [],
-        missing_recommended_fields: [],
-        conflicted_fields: [],
-        can_proceed: true,
-      };
-    }
-
-    case 'HOTEL_COMPARISON': {
-      // Comparison requires at least 2 distinct targets
-      const comparisonTargets = options?.comparisonTargets || [];
-      const hasEnoughTargets = comparisonTargets.length >= 2;
-
-      if (!hasEnoughTargets) {
-        missingMandatory.push('comparison_targets');
-        return {
-          operation,
-          status: 'INSUFFICIENT_INPUT',
-          missing_mandatory_fields: ['comparison_targets'],
-          missing_recommended_fields: [],
-          conflicted_fields: [],
-          clarification_needed: {
-            field: 'comparison_targets',
-            suggested_question: 'Which hotels would you like me to compare side-by-side?',
-            reason: 'At least two hotels are required to perform a side-by-side comparison',
-          },
-          can_proceed: false,
-        };
-      }
-
-      return {
-        operation,
-        status: 'READY',
-        missing_mandatory_fields: [],
-        missing_recommended_fields: [],
-        conflicted_fields: [],
-        can_proceed: true,
-      };
-    }
-
-    default:
-      return {
-        operation,
-        status: 'READY',
-        missing_mandatory_fields: [],
-        missing_recommended_fields: [],
-        conflicted_fields: [],
-        can_proceed: true,
-      };
-  }
+  return {
+    operation,
+    status: 'READY',
+    missing_mandatory_fields: [],
+    missing_recommended_fields: missingRecommended,
+    conflicted_fields: [],
+    can_proceed: true,
+  };
 }

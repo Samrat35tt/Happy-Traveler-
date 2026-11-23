@@ -41,7 +41,8 @@ export function extractRequirementsFromMessage(
   }
 
   // 1. Kitchen Facilities
-  if (/\b(?:full\s*kitchen|cooking\s*facilities|kitchenette|kitchen|stove|oven)\b|কিচেন|রান্নাঘর/i.test(lower)) {
+  const removesKitchen = /\b(?:no\s+longer\s+need|don'?t\s+need|do\s+not\s+need|remove|forget|drop)\s+(?:(?:a|an|the)\s+)?(?:full\s+|small\s+)?kitchen\b/i.test(lower);
+  if (!removesKitchen && (/\b(?:full\s*kitchen|cooking\s*facilities|kitchenette|kitchen|stove|oven)\b|কিচেন|রান্নাঘর/i.test(lower))) {
     const isNegated =
       /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required)\s+(?:a\s+|an\s+|the\s+)?(?:full\s+|cooking\s+)?(?:kitchen|cooking(?: facilities)?|kitchenette)\b/i.test(lower) ||
       /\b(?:a\s+|an\s+|the\s+)?(?:full\s+)?kitchen\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
@@ -305,6 +306,7 @@ export function extractRequirementsFromMessage(
       updated_at: now,
     });
   }
+
 
   return requirements;
 }

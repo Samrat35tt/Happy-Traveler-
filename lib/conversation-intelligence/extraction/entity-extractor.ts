@@ -11,6 +11,7 @@ import {
   StructuredDates,
   StructuredTravelers,
   StructuredBudget,
+  StructuredStayDuration,
   ChildTravelerSpec,
   AgeBand,
 } from '../types';
@@ -18,6 +19,7 @@ import {
 export interface ExtractedTripEntities {
   destination?: EntityMetadata<string>;
   travel_dates?: EntityMetadata<StructuredDates>;
+  stay_duration?: EntityMetadata<StructuredStayDuration>;
   travelers?: EntityMetadata<StructuredTravelers>;
   budget?: EntityMetadata<StructuredBudget>;
   trip_type?: EntityMetadata<string>;
@@ -62,14 +64,14 @@ export function normalizeBengaliDigitsAndWords(text: string): string {
   res = res.replace(/\s+(?:আর|এবং)\s+/g, ' and ');
 
   // Normalize Bengali child count phrases
-  res = res.replace(/(?:দুটি|দুটো|দুই|২)\s*(?:জন\s*)?(?:বাচ্চা|শিশু|সন্তান|kids?|children)/gi, '2 children');
+  res = res.replace(/(?:দুইটি|দুটি|দুটো|দুই|twoটি|২)\s*(?:জন\s*)?(?:বাচ্চা|শিশু|সন্তান|kids?|children)/gi, '2 children');
   res = res.replace(/(?:তিনটি|তিনটে|তিন|৩)\s*(?:জন\s*)?(?:বাচ্চা|শিশু|সন্তান|kids?|children)/gi, '3 children');
   res = res.replace(/(?:চারটি|চারটে|চার|৪)\s*(?:জন\s*)?(?:বাচ্চা|শিশু|সন্তান|kids?|children)/gi, '4 children');
   res = res.replace(/(?:পাঁচটি|পাঁচটে|পাঁচ|৫)\s*(?:জন\s*)?(?:বাচ্চা|শিশু|সন্তান|kids?|children)/gi, '5 children');
   res = res.replace(/(?:একটি|এক|১)\s*(?:জন\s*)?(?:বাচ্চা|শিশু|সন্তান|kids?|children)/gi, '1 child');
 
   // Reverse pattern: "kids দুটো" / "children ২ জন"
-  res = res.replace(/(?:kids?|children|বাচ্চা|শিশু|সন্তান)\s*(?:দুটি|দুটো|দুই|২)(?:\s*জন)?/gi, '2 children');
+  res = res.replace(/(?:kids?|children|বাচ্চা|শিশু|সন্তান)\s*(?:দুইটি|দুটি|দুটো|দুই|twoটি|২)(?:\s*জন)?/gi, '2 children');
   res = res.replace(/(?:kids?|children|বাচ্চা|শিশু|সন্তান)\s*(?:তিনটি|তিনটে|তিন|৩)(?:\s*জন)?/gi, '3 children');
   res = res.replace(/(?:kids?|children|বাচ্চা|শিশু|সন্তান)\s*(?:চারটি|চারটে|চার|৪)(?:\s*জন)?/gi, '4 children');
   res = res.replace(/(?:kids?|children|বাচ্চা|শিশু|সন্তান)\s*(?:একটি|এক|১)(?:\s*জন)?/gi, '1 child');
@@ -92,7 +94,14 @@ export function extractTripEntities(
   sourceMessageId: string | null = null
 ): ExtractedTripEntities {
   const raw = (userMessage || '').trim();
-  const lower = raw.toLowerCase();
+  const lower = raw.toLowerCase()
+    .replace(/[০-৯]/g, digit => String("০১২৩৪৫৬৭৮৯".indexOf(digit)))
+    .replace(/দুটো|দুটি|দুই/g, 'two')
+    .replace(/তিনটি|তিন/g, 'three')
+    .replace(/চারটি|চার/g, 'four')
+    .replace(/পাঁচটি|পাঁচ/g, 'five')
+    .replace(/আর/g, 'and')
+    .replace(/বাচ্চা|শিশু|সন্তান/g, 'children');
   const normalized = normalizeBengaliDigitsAndWords(lower);
   const now = new Date().toISOString();
   const result: ExtractedTripEntities = {};
@@ -145,11 +154,35 @@ export function extractTripEntities(
   // 2. Travel Dates & Duration
   // Matches "December 15 to December 22", "Dec 15 - 22", etc.
   const dateRegex = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:\s*(?:to|-|–|through)\s*(?:(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+)?(\d{1,2}))?\b/i;
+  const arrivalMatch = raw.match(/\b(?:arrive|arrival|check-?in)\s+(?:on\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})\b/i);
+  const departureMatch = raw.match(/\b(?:leave|leaving|depart|departure|check-?out)\s+(?:on\s+)?(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})\b/i);
+  if (arrivalMatch && departureMatch) {
+    const checkIn = `${arrivalMatch[1].charAt(0).toUpperCase()}${arrivalMatch[1].slice(1).toLowerCase()} ${arrivalMatch[2]}`;
+    const checkOut = `${departureMatch[1].charAt(0).toUpperCase()}${departureMatch[1].slice(1).toLowerCase()} ${departureMatch[2]}`;
+    const sameMonth = arrivalMatch[1].toLowerCase().slice(0, 3) === departureMatch[1].toLowerCase().slice(0, 3);
+    const dayDifference = parseInt(departureMatch[2], 10) - parseInt(arrivalMatch[2], 10);
+    result.travel_dates = {
+      value: {
+        check_in: checkIn,
+        check_out: checkOut,
+        duration_nights: sameMonth && dayDifference > 0 ? dayDifference : undefined,
+        is_flexible: /flexible|anytime/i.test(lower),
+        is_contradictory: sameMonth && dayDifference < 0,
+      },
+      source_message_id: sourceMessageId,
+      source_type: 'explicit',
+      confidence: sameMonth && dayDifference < 0 ? 0.60 : 0.96,
+      confirmation_status: sameMonth && dayDifference < 0 ? 'disputed' : 'confirmed',
+      updated_at: now,
+    };
+  }
+
   const dateMatch = raw.match(dateRegex);
-  if (dateMatch) {
-    const startMonth = dateMatch[1];
+  if (dateMatch && !result.travel_dates) {
+    const startMonth = `${dateMatch[1].charAt(0).toUpperCase()}${dateMatch[1].slice(1).toLowerCase()}`;
     const startDay = dateMatch[2];
-    const endMonth = dateMatch[3] || startMonth;
+    const rawEndMonth = dateMatch[3] || dateMatch[1];
+    const endMonth = `${rawEndMonth.charAt(0).toUpperCase()}${rawEndMonth.slice(1).toLowerCase()}`;
     const endDay = dateMatch[4];
 
     if (endDay) {
@@ -188,22 +221,26 @@ export function extractTripEntities(
     }
   }
 
-  // Fallback: standalone duration
-  if (!result.travel_dates) {
-    const durMatch = lower.match(/\b([0-9]+)\s*nights?\b/);
-    if (durMatch) {
-      const nights = parseInt(durMatch[1], 10);
-      result.travel_dates = {
-        value: {
-          check_in: 'Unspecified',
-          check_out: 'Unspecified',
-          duration_nights: nights,
-        },
-        source_message_id: sourceMessageId,
-        source_type: 'explicit',
-        confidence: 0.90,
-        confirmation_status: 'detected',
-        updated_at: now,
+  // Stay duration is independent of travel dates; never create placeholder dates.
+  const durationWords: Record<string, number> = {
+    a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5,
+    six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12,
+  };
+  const durationMatch =
+    lower.match(/\b(?:stay(?:ing)?|spend(?:ing)?|trip|visit(?:ing)?)\s+(?:for\s+)?(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(nights?|days?|weeks?)\b/i) ||
+    lower.match(/\b(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]?(nights?|days?|weeks?)(?:\s+(?:stay|trip))?\b/i);
+  if (durationMatch) {
+    const count = durationWords[durationMatch[1].toLowerCase()] ?? parseInt(durationMatch[1], 10);
+    const unit = durationMatch[2].toLowerCase();
+    if (Number.isFinite(count) && count > 0) {
+      const value: StructuredStayDuration = unit.startsWith('week')
+        ? { nights: count * 7, days: null, source: 'user_explicit', status: 'CONFIRMED' }
+        : unit.startsWith('night')
+          ? { nights: count, days: null, source: 'user_explicit', status: 'CONFIRMED' }
+          : { nights: null, days: count, source: 'user_explicit', status: 'CONFIRMED' };
+      result.stay_duration = {
+        value, source_message_id: sourceMessageId, source_type: 'explicit',
+        confidence: 0.98, confirmation_status: 'confirmed', updated_at: now,
       };
     }
   }
@@ -217,7 +254,7 @@ export function extractTripEntities(
   // Check for relational child update first:
   // e.g. "The younger child is actually 5", "My older kid is 10", "The first child is 5", "The second child is 11"
   const relationalMatch =
-    normalized.match(/\b(?:the\s+)?(younger|older|first|second)\s+(?:child|kid|one)\s+(?:is|is\s+actually|actually)\s*([0-9]+)\b/i) ||
+    normalized.match(/\b(?:the\s+)?(younger|older|eldest|oldest|first|second)\s+(?:child|kid|one)\s+(?:is|is\s+actually|actually)\s*([0-9]+)\b/i) ||
     normalized.match(/\bmy\s+(younger|older)\s+(?:child|kid)\s+is\s*(?:actually\s*)?([0-9]+)\b/i) ||
     normalized.match(/(?:ছোট|ছোটটি|ছোটটির|প্রথম)\s*(?:বাচ্চাটির|সন্তানের|বাচ্চার)?\s*বয়স\s*([0-9]+)/i) ||
     normalized.match(/(?:বড়|বড়টি|বড়টির|দ্বিতীয়|দ্বিতীয়)\s*(?:বাচ্চাটির|সন্তানের|বাচ্চার)?\s*বয়স\s*([0-9]+)/i);
@@ -226,7 +263,7 @@ export function extractTripEntities(
     let role: 'younger' | 'older' | 'first' | 'second' = 'younger';
     let ageStr = relationalMatch[2] || relationalMatch[1];
     const fullMatch = relationalMatch[0].toLowerCase();
-    if (/older|বড়|বড়টি|দ্বিতীয়|দ্বিতীয়|second/i.test(fullMatch)) {
+    if (/older|eldest|oldest|বড়|বড়টি|দ্বিতীয়|দ্বিতীয়|second/i.test(fullMatch)) {
       role = /second|দ্বিতীয়|দ্বিতীয়/i.test(fullMatch) ? 'second' : 'older';
     } else if (/first|প্রথম/i.test(fullMatch)) {
       role = 'first';
@@ -266,21 +303,27 @@ export function extractTripEntities(
     // Guard against "kids are 4 and 9" being treated as count = 4
     const isAgesList = /(?:(?:the\s+)?(?:kids?|children)\s+(?:are|is)|ages?|aged?)\s*([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)/i.test(normalized);
 
-    if (!isAgesList) {
-      const childrenMatch = normalized.match(/\b([0-9]+)\s*(?:kids?|children)\b|\b(?:two|three|four)\s*(?:kids?|children)\b/);
-      if (childrenMatch) {
-        childrenFound = true;
-        if (/\btwo\b/.test(childrenMatch[0])) childCount = 2;
-        else if (/\bthree\b/.test(childrenMatch[0])) childCount = 3;
-        else if (/\bfour\b/.test(childrenMatch[0])) childCount = 4;
-        else if (childrenMatch[1]) childCount = parseInt(childrenMatch[1], 10);
-      }
+  if (!isAgesList) {
+    const childrenMatch = normalized.match(
+      /\b([0-9]+)\s*(?:kids?|children)\b|\b(?:two|three|four|five)\s*(?:kids?|children)\b|\b(?:kids?|children)\s+(?:are\s+)?(two|three|four|five|[0-9]+)\b/
+    );
+    if (childrenMatch) {
+      childrenFound = true;
+      const countToken = childrenMatch[1] || childrenMatch[2] || childrenMatch[3] || '';
+      if (/^two$/i.test(countToken) || /\btwo\b/.test(childrenMatch[0])) childCount = 2;
+      else if (/^three$/i.test(countToken) || /\bthree\b/.test(childrenMatch[0])) childCount = 3;
+      else if (/^four$/i.test(countToken) || /\bfour\b/.test(childrenMatch[0])) childCount = 4;
+      else if (/^five$/i.test(countToken) || /\bfive\b/.test(childrenMatch[0])) childCount = 5;
+      else if (countToken) childCount = parseInt(countToken, 10);
     }
+  }
 
-    // Ages e.g. "ages 4 and 9", "age 5, 8", "4 and 9 years old", "the kids are 4 and 9", "they are 4 and 9"
-    const agesMatch =
-      normalized.match(/(?:(?:the\s+)?(?:kids?|children|they)\s+(?:are|is)|ages?|aged?)\s*([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)/i) ||
-      normalized.match(/\b([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)\s*(?:years?\s*old|yo)\b/i);
+  // Ages e.g. "ages 4 and 9", "age 5, 8", "4 and 9 years old", "the kids are 4 and 9", "they are 4 and 9"
+  const indexedChildAgeMatch = normalized.match(/\b(?:first|older|eldest|oldest|second|younger|youngest)\s+child\s+(?:is\s+(?:actually\s+)?|age(?:d)?\s*)([0-9]+)\b/i);
+  const agesMatch =
+    indexedChildAgeMatch ||
+    normalized.match(/(?:(?:the\s+)?(?:kids?|children|they)\s+(?:are|is)|ages?|aged?)\s*([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)/i) ||
+    normalized.match(/\b([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)\s*(?:years?\s*old|yo)\b/i);
 
     if (agesMatch) {
       const matchedSegment = agesMatch[1] || agesMatch[0];
@@ -356,21 +399,13 @@ export function extractTripEntities(
     // Determine scope
     const isPerNight = /\b(?:per\s*night|\/night|a\s*night|nightly)\b/i.test(normalized) || /(?:প্রতি\s*রাত|\/রাত)/.test(raw);
     const isTotal = /\b(?:total|entire\s*stay|total\s*budget|all\s*together|total\s+accommodation\s+budget)\b/i.test(normalized) || /(?:টোটাল|মোট|সম্পূর্ণ)/.test(raw);
-    const scope: 'total_stay' | 'per_night' = isPerNight ? 'per_night' : isTotal ? 'total_stay' : (amount > 600 ? 'total_stay' : 'per_night');
-
-    let calculatedPerNight: number | undefined;
-    if (scope === 'per_night') {
-      calculatedPerNight = amount;
-    } else if (result.travel_dates?.value.duration_nights && result.travel_dates.value.duration_nights > 0) {
-      calculatedPerNight = Math.round(amount / result.travel_dates.value.duration_nights);
-    }
+    const scope: 'total_stay' | 'per_night' | 'unspecified' = isPerNight ? 'per_night' : isTotal ? 'total_stay' : 'unspecified';
 
     result.budget = {
       value: {
         amount,
         currency: 'USD',
         scope,
-        calculated_per_night: calculatedPerNight,
       },
       source_message_id: sourceMessageId,
       source_type: 'explicit',

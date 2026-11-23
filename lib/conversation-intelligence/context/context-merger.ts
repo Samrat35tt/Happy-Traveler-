@@ -11,6 +11,8 @@ import {
   StructuredDates,
   StructuredTravelers,
   StructuredBudget,
+  StructuredStayDuration,
+  StructuredNightlyBudget,
   ContextChangeType,
   RequirementHistoryEntry,
 } from '../types';
@@ -19,8 +21,10 @@ import { ExtractedTripEntities } from '../extraction/entity-extractor';
 export interface MergedContextResult {
   destination?: EntityMetadata<string>;
   travel_dates?: EntityMetadata<StructuredDates>;
+  stay_duration?: EntityMetadata<StructuredStayDuration>;
   travelers?: EntityMetadata<StructuredTravelers>;
   budget?: EntityMetadata<StructuredBudget>;
+  nightly_budget?: EntityMetadata<StructuredNightlyBudget>;
   trip_type?: EntityMetadata<string>;
   changes: ContextChangeType[];
   historyEntries: RequirementHistoryEntry[];
@@ -30,12 +34,15 @@ export function mergeContextEntities(
   existing: {
     destination?: EntityMetadata<string>;
     travel_dates?: EntityMetadata<StructuredDates>;
+    stay_duration?: EntityMetadata<StructuredStayDuration>;
     travelers?: EntityMetadata<StructuredTravelers>;
     budget?: EntityMetadata<StructuredBudget>;
+    nightly_budget?: EntityMetadata<StructuredNightlyBudget>;
     trip_type?: EntityMetadata<string>;
   },
   fresh: ExtractedTripEntities,
-  turnMessageId: string | null = null
+  turnMessageId: string | null = null,
+  userMessage: string = ''
 ): MergedContextResult {
   const now = new Date().toISOString();
   const changes: ContextChangeType[] = [];
@@ -136,79 +143,50 @@ export function mergeContextEntities(
       const isChanged = eT.adults !== fT.adults || eT.children_count !== fT.children_count || JSON.stringify(eT.children) !== JSON.stringify(fT.children);
 
       if (isChanged) {
-        const mergedAdults = fT.adults > 0 ? fT.adults : (eT.adults > 0 ? eT.adults : 2);
-        let mergedChildren = [...eT.children];
-        let mergedCount = eT.children_count;
+        // If fresh only has children or only adults, merge sensibly
+        const mergedAdults = fT.adults > 0 ? fT.adults : eT.adults;
+        const indexedAgeCorrection = userMessage.match(/\b(first|older|eldest|oldest|second|younger|youngest)\s+child\s+(?:is\s+(?:actually\s+)?|age(?:d)?\s*)([0-9]+)\b/i);
+        let mergedChildren = fT.children.length > 0 ? fT.children : eT.children;
+        let mergedCount = fT.children_count > 0 ? fT.children_count : (fT.children.length > 0 ? fT.children.length : eT.children_count);
 
+        // Prefer structured relational references, then explicit natural-language child index corrections.
         const relationalChild = fT.children.find(c => c.target_ref);
-
         if (relationalChild && eT.children.length > 0) {
           const targetAge = relationalChild.age;
+          mergedChildren = [...eT.children];
+          let targetIndex = -1;
           if (relationalChild.target_ref === 'younger') {
-            // Find index of youngest child
-            let minIdx = 0;
-            let minAge = mergedChildren[0]?.age ?? 999;
-            for (let i = 1; i < mergedChildren.length; i++) {
-              if ((mergedChildren[i]?.age ?? 999) < minAge) {
-                minAge = mergedChildren[i]?.age ?? 999;
-                minIdx = i;
-              }
-            }
-            mergedChildren[minIdx] = {
-              age: targetAge,
-              age_band: relationalChild.age_band,
-            };
+            targetIndex = mergedChildren.reduce((best, child, index, arr) =>
+              (child?.age ?? 999) < (arr[best]?.age ?? 999) ? index : best, 0);
           } else if (relationalChild.target_ref === 'older') {
-            // Find index of oldest child
-            let maxIdx = 0;
-            let maxAge = mergedChildren[0]?.age ?? -1;
-            for (let i = 1; i < mergedChildren.length; i++) {
-              if ((mergedChildren[i]?.age ?? -1) > maxAge) {
-                maxAge = mergedChildren[i]?.age ?? -1;
-                maxIdx = i;
-              }
-            }
-            mergedChildren[maxIdx] = {
-              age: targetAge,
-              age_band: relationalChild.age_band,
-            };
-          } else if (relationalChild.target_ref === 'first' && mergedChildren.length > 0) {
-            mergedChildren[0] = {
-              age: targetAge,
-              age_band: relationalChild.age_band,
-            };
-          } else if (relationalChild.target_ref === 'second' && mergedChildren.length > 1) {
-            mergedChildren[1] = {
-              age: targetAge,
-              age_band: relationalChild.age_band,
-            };
+            targetIndex = mergedChildren.reduce((best, child, index, arr) =>
+              (child?.age ?? -1) > (arr[best]?.age ?? -1) ? index : best, 0);
+          } else if (relationalChild.target_ref === 'first') targetIndex = 0;
+          else if (relationalChild.target_ref === 'second') targetIndex = 1;
+          if (targetIndex >= 0 && targetIndex < mergedChildren.length) {
+            mergedChildren[targetIndex] = { age: targetAge, age_band: relationalChild.age_band };
           }
           mergedCount = eT.children_count;
-        } else if (fT.children.length > 0) {
-          if (fT.children_count > 0 && fT.children_count !== eT.children_count) {
-            mergedChildren = fT.children;
-            mergedCount = fT.children_count;
-          } else if (fT.children.length === eT.children.length) {
-            mergedChildren = fT.children;
-            mergedCount = fT.children_count > 0 ? fT.children_count : eT.children_count;
-          } else if (fT.children.length === 1 && eT.children.length > 1) {
-            // Partial single child update: preserve untouched children
-            const singleFresh = fT.children[0];
-            let closestIdx = 0;
-            let minDiff = 999;
-            for (let i = 0; i < mergedChildren.length; i++) {
-              const diff = Math.abs((mergedChildren[i]?.age ?? 0) - (singleFresh.age ?? 0));
-              if (diff < minDiff) {
-                minDiff = diff;
-                closestIdx = i;
-              }
-            }
-            mergedChildren[closestIdx] = singleFresh;
-            mergedCount = eT.children_count;
-          } else {
-            mergedChildren = fT.children;
-            mergedCount = fT.children_count > 0 ? fT.children_count : fT.children.length;
+        } else if (indexedAgeCorrection && fT.children.length === 1 && eT.children.length > 1) {
+          const relation = indexedAgeCorrection[1].toLowerCase();
+          const knownAges = eT.children
+            .map((child, index) => ({ age: child.age, index }))
+            .filter((item): item is { age: number; index: number } => typeof item.age === 'number');
+          let childIndex = relation === 'second' ? 1 : 0;
+          if (relation === 'younger' || relation === 'youngest') {
+            childIndex = knownAges.length
+              ? knownAges.reduce((best, item) => item.age < best.age ? item : best).index
+              : eT.children.length - 1;
+          } else if (relation === 'older' || relation === 'eldest' || relation === 'oldest') {
+            childIndex = knownAges.length
+              ? knownAges.reduce((best, item) => item.age > best.age ? item : best).index
+              : 0;
           }
+          mergedChildren = [...eT.children];
+          if (childIndex >= 0 && childIndex < mergedChildren.length) {
+            mergedChildren[childIndex] = fT.children[0];
+          }
+          mergedCount = eT.children_count;
         }
 
         travelers = {
@@ -238,20 +216,32 @@ export function mergeContextEntities(
     }
   }
 
+  // 4. Independent Stay Duration Merge (supports explicit corrections).
+  let stay_duration = existing.stay_duration;
+  if (fresh.stay_duration) {
+    const incoming = fresh.stay_duration.value;
+    const previous = existing.stay_duration?.value;
+    const changed = !previous || previous.nights !== incoming.nights || previous.days !== incoming.days;
+    if (changed) {
+      stay_duration = fresh.stay_duration;
+      changes.push(previous ? 'DATES_UPDATED' : 'DATES_ADDED');
+      historyEntries.push({
+        event_id: genId(), field: 'stay_duration',
+        event: previous ? 'VALUE_CHANGED' : 'DETECTED',
+        previous_value: previous, new_value: incoming,
+        occurred_at: now, source_message_id: turnMessageId,
+      });
+    }
+  }
+
   // 4. Budget Merge
   let budget = existing.budget;
   if (fresh.budget) {
     if (!existing.budget) {
-      const duration = travel_dates?.value.duration_nights;
-      const calculatedPerNight = fresh.budget.value.scope === 'total_stay' && duration && duration > 0
-        ? Math.round(fresh.budget.value.amount / duration)
-        : fresh.budget.value.calculated_per_night;
-
       budget = {
         ...fresh.budget,
         value: {
           ...fresh.budget.value,
-          calculated_per_night: calculatedPerNight,
         },
       };
       changes.push('BUDGET_ADDED');
@@ -267,17 +257,11 @@ export function mergeContextEntities(
       const eB = existing.budget.value;
       const fB = fresh.budget.value;
       // Budget corrections must preserve the original scope unless explicitly overridden
-      const resolvedScope = eB.scope || fB.scope;
-      const resolvedDuration = travel_dates?.value.duration_nights;
-      const calculatedPerNight = resolvedScope === 'total_stay' && resolvedDuration && resolvedDuration > 0
-        ? Math.round(fB.amount / resolvedDuration)
-        : (fB.calculated_per_night || fB.amount);
-
+      const resolvedScope = fB.scope !== 'unspecified' ? fB.scope : (eB.scope || fB.scope);
       const mergedBudgetValue: StructuredBudget = {
         amount: fB.amount,
         currency: fB.currency || eB.currency || 'USD',
         scope: resolvedScope,
-        calculated_per_night: calculatedPerNight,
       };
 
       if (eB.amount !== fB.amount || eB.scope !== resolvedScope) {
@@ -303,6 +287,47 @@ export function mergeContextEntities(
     }
   }
 
+  // Derived/explicit nightly budget is a separate canonical entity; never write it into budget.value.
+  let nightly_budget = existing.nightly_budget;
+  if (budget) {
+    const scope = budget.value.scope;
+    if (scope === 'total_stay') {
+      // Prefer an explicit stay duration; otherwise use the nights derived from check-in/check-out dates.
+      const nights = stay_duration?.value.nights ?? travel_dates?.value.duration_nights;
+      nightly_budget = nights && nights > 0 ? {
+        value: {
+          amount: Math.round((budget.value.amount / nights) * 100) / 100,
+          currency: budget.value.currency || 'USD',
+          scope: 'per_night',
+          is_derived: true,
+          source: 'calculated_average',
+        },
+        source_message_id: turnMessageId,
+        source_type: 'inferred',
+        confidence: 1,
+        confirmation_status: 'detected',
+        updated_at: now,
+      } : undefined;
+    } else if (scope === 'per_night') {
+      nightly_budget = {
+        value: {
+          amount: budget.value.amount,
+          currency: budget.value.currency || 'USD',
+          scope: 'per_night',
+          is_derived: false,
+          source: 'user_explicit',
+        },
+        source_message_id: budget.source_message_id,
+        source_type: 'explicit',
+        confidence: budget.confidence,
+        confirmation_status: budget.confirmation_status,
+        updated_at: now,
+      };
+    } else {
+      nightly_budget = undefined;
+    }
+  }
+
   if (changes.length === 0) {
     changes.push('NO_CHANGE');
   }
@@ -312,6 +337,8 @@ export function mergeContextEntities(
     travel_dates,
     travelers,
     budget,
+    nightly_budget,
+    stay_duration,
     trip_type: existing.trip_type,
     changes,
     historyEntries,

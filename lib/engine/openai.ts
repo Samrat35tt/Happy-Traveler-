@@ -121,6 +121,11 @@ JSON schema required:
 {
   "destination": string | null,
   "maxBudgetPerNight": number | null,
+  "budgetAmount": number | null,
+  "budgetScope": "TOTAL_STAY" | "PER_NIGHT" | "UNSPECIFIED",
+  "totalStayBudget": number | null,
+  "stayDurationNights": number | null,
+  "stayDurationDays": number | null,
   "minRating": number | null,
   "kidsAges": number[],
   "adultsCount": number | null,
@@ -167,7 +172,7 @@ Extraction Rules:
   * If they mention in-suite washer/dryer specifically, set requiresInSuiteLaundry to true.
   * If washer, dryer, or laundry facilities mentioned, set requiresLaundry to true.
 - Shuttle / Theme Parks: If they ask for theme park shuttles, park transportation, Disney or Universal shuttles, set requiresShuttle to true.
-- Budget: Extract any max price mentioned per night (e.g. "under $500", "budget 300", "৪০০ ডলারের মধ্যে") into maxBudgetPerNight (numeric integer).
+- Budget: Set maxBudgetPerNight ONLY when the user explicitly says per night, nightly, /night, or Bengali equivalents প্রতি রাতে, রাতের জন্য, প্রতি রাত, or রাতপ্রতি. Never infer nightly scope from amount or amount thresholds. For total/entire-stay wording, populate budgetAmount and budgetScope=TOTAL_STAY, and leave maxBudgetPerNight null. If scope is not explicit, use UNSPECIFIED and leave maxBudgetPerNight null.\n- Stay duration: Extract explicit nights, days, and weeks independently of check-in/check-out dates. One week means 7 nights. Do not invent dates from duration.
 - Amenities: Extract any amenities like Pool, Kids Club, Water Park, Beach, Breakfast, Spa, Kitchen, Laundry, Shuttle.
 - Summary: Provide a 1-sentence summary of the parent's core intent.
 - Return ONLY valid JSON.
@@ -184,6 +189,45 @@ Extraction Rules:
     });
 
     const parsed = JSON.parse(response.choices[0]?.message?.content || '{}');
+    // Deterministic scope guard: model output cannot promote an unscoped/total amount to nightly.
+    const explicitPerNight = /\b(?:per\s+night|\/night|nightly|a\s+night)\b|(?:প্রতি\s*রাত(?:ে|ের)?|রাতের\s+জন্য|রাত্রির\s+জন্য|রাতপ্রতি)/i.test(userMessage);
+    const explicitTotalStay = /\b(?:total(?:\s+accommodation)?\s+budget|entire\s+stay|whole\s+stay|total\s+stay|all\s+nights)\b/i.test(userMessage);
+    const rawBudgetMatch = userMessage.match(/\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i) ||
+      userMessage.match(/\b(?:budget|cap|limit)\s*(?:is|of|to|:|=)?\s*([0-9][0-9,]*(?:\.\d{1,2})?)/i);
+    if (rawBudgetMatch) {
+      const amount = Number(rawBudgetMatch[1].replace(/,/g, ''));
+      if (Number.isFinite(amount) && amount > 0) {
+        parsed.budgetAmount = amount;
+        parsed.budgetScope = explicitPerNight ? 'PER_NIGHT' : explicitTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
+        parsed.totalStayBudget = parsed.budgetScope === 'TOTAL_STAY' ? amount : null;
+        parsed.maxBudgetPerNight = explicitPerNight ? amount : null;
+      }
+    } else if (explicitPerNight) {
+      const amount = typeof parsed.budgetAmount === 'number' ? parsed.budgetAmount : parsed.maxBudgetPerNight;
+      parsed.budgetAmount = typeof amount === 'number' ? amount : null;
+      parsed.budgetScope = 'PER_NIGHT';
+      parsed.totalStayBudget = null;
+      parsed.maxBudgetPerNight = typeof amount === 'number' ? amount : null;
+    } else {
+      const amount = typeof parsed.budgetAmount === 'number' ? parsed.budgetAmount : parsed.totalStayBudget;
+      parsed.budgetAmount = typeof amount === 'number' ? amount : null;
+      parsed.budgetScope = explicitTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
+      parsed.totalStayBudget = explicitTotalStay && typeof amount === 'number' ? amount : null;
+      parsed.maxBudgetPerNight = null;
+    }
+    const numberWords: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+    const durationMatch = userMessage.toLowerCase().match(/\b(?:stay(?:ing)?|spend(?:ing)?|trip|visit(?:ing)?)\s+(?:for\s+)?(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(nights?|days?|weeks?)\b/i) ||
+      userMessage.toLowerCase().match(/\b(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]?(nights?|days?|weeks?)\b/i);
+    if (durationMatch) {
+      const count = numberWords[durationMatch[1].toLowerCase()] ?? parseInt(durationMatch[1], 10);
+      const unit = durationMatch[2].toLowerCase();
+      parsed.stayDurationNights = unit.startsWith('week') ? count * 7 : unit.startsWith('night') ? count : null;
+      parsed.stayDurationDays = unit.startsWith('day') ? count : null;
+    }
+    parsed.averageNightlyBudget = parsed.budgetScope === 'TOTAL_STAY' &&
+      typeof parsed.totalStayBudget === 'number' && typeof parsed.stayDurationNights === 'number' && parsed.stayDurationNights > 0
+        ? Math.round((parsed.totalStayBudget / parsed.stayDurationNights) * 100) / 100
+        : null;
     const finalKidsAges = Array.isArray(parsed.kidsAges) && parsed.kidsAges.length > 0 ? parsed.kidsAges : contextAges;
 
     const rawTotalGuests = typeof parsed.totalGuests === 'number' ? parsed.totalGuests : null;
@@ -195,12 +239,21 @@ Extraction Rules:
       totalGuests = (rawAdults || 0) + (rawChildren || 0);
     }
     const minRoomCapacity = typeof parsed.minRoomCapacity === 'number' ? parsed.minRoomCapacity : totalGuests;
-    const reqKitchen = Boolean(parsed.requiresKitchen || parsed.requiresKitchenetteOrFull || parsed.requiresFullKitchenOnly);
-    const reqLaundry = Boolean(parsed.requiresLaundry || parsed.requiresInSuiteLaundry);
+    const explicitlyRejectsKitchen =
+      /\b(?:no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,35}\b(?:full\s+|small\s+)?kitchen\b/i.test(userMessage);
+    const explicitlyRejectsLaundry =
+      /\b(?:no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,35}\b(?:laundry|washer|dryer)\b/i.test(userMessage);
+    const reqKitchen = !explicitlyRejectsKitchen && Boolean(parsed.requiresKitchen || parsed.requiresKitchenetteOrFull || parsed.requiresFullKitchenOnly);
+    const reqLaundry = !explicitlyRejectsLaundry && Boolean(parsed.requiresLaundry || parsed.requiresInSuiteLaundry);
     const requiresCrib = Boolean(parsed.requiresCrib);
     const requiresBabysitting = Boolean(parsed.requiresBabysitting);
-    const requiresInfantCareOrBabysitting = Boolean(parsed.requiresInfantCareOrBabysitting || (parsed.requiresInfantCare && parsed.requiresBabysitting));
-    const requiresInfantCare = Boolean(parsed.requiresInfantCare);
+    const explicitlyRejectsInfantCare =
+      /\b(?:do\s+not\s+add|don't\s+add|dont\s+add|do\s+not\s+need|don't\s+need|dont\s+need|no\s+longer\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,45}\b(?:supervised\s+)?infant\s*care\b/i.test(userMessage) ||
+      /\b(?:supervised\s+)?infant\s*care\b.{0,30}\b(?:not\s+needed|not\s+required|unnecessary)\b/i.test(userMessage);
+    const explicitInfantCareSignal = /\b(?:infant\s*care|supervised\s*infant\s*care|nursery|daycare|cr[eè]che)\b|শিশু\s*যত্ন/i.test(userMessage);
+    const requiresInfantCare = !explicitlyRejectsInfantCare && explicitInfantCareSignal && Boolean(parsed.requiresInfantCare);
+    const explicitCareOrBabysitting = !explicitlyRejectsInfantCare && /\b(?:infant\s*care\s*or\s*babysitting|babysitting\s*or\s*infant\s*care)\b/i.test(userMessage);
+    const requiresInfantCareOrBabysitting = explicitCareOrBabysitting || (requiresInfantCare && Boolean(parsed.requiresBabysitting));
     const requiresElevator = Boolean(parsed.requiresElevator);
     const requiresStepFreeAccess = Boolean(parsed.requiresStepFreeAccess);
     const requiresAccessibleRoom = Boolean(parsed.requiresAccessibleRoom);
@@ -221,12 +274,27 @@ Extraction Rules:
     if (parsed.requiresInSuiteLaundry) mandatoryRequirements.push('in_suite_laundry');
     else if (reqLaundry) mandatoryRequirements.push('laundry');
 
-    const reqPool = Boolean(parsed.requiresPool || /pool|swimming|splash\s*(?:pad|area)|water\s*park|সুইমিং\s*পুল/i.test(userMessage));
+    const explicitlyRejectsPool =
+      /\b(?:no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,30}\b(?:swimming\s+)?pool\b/i.test(userMessage);
+    const reqPool = !explicitlyRejectsPool && Boolean(parsed.requiresPool || /pool|swimming|splash\s*(?:pad|area)|water\s*park|সুইমিং\s*পুল/i.test(userMessage));
     const reqActivities = Boolean(parsed.requiresActivities || parsed.requiresChildrenActivities || parsed.requiresFamilyActivities || /children['’\s]*activities|activities\s+for\s+children|kids\s*activities|family\s*activit(?:y|ies)|family\s*activity\s*program|activity\s*program|kids\s*program|পারিবারিক\s*কার্যক্রম|বাচ্চাদের\s*কার্যক্রম/i.test(userMessage));
     if (reqPool && !mandatoryRequirements.includes('pool')) mandatoryRequirements.push('pool');
     if (reqActivities && !mandatoryRequirements.includes('activities')) mandatoryRequirements.push('activities');
 
+    const explicitlyRejectsKidsClub =
+      /\b(?:do\s+not\s+add|don't\s+add|dont\s+add|do\s+not\s+need|don't\s+need|dont\s+need|no\s+longer\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,45}\b(?:kids?\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities))\b/i.test(userMessage);
     const keyAmenities = Array.isArray(parsed.keyAmenities) ? [...parsed.keyAmenities] : [];
+    const rejectedAmenityMatchers: Array<{ rejected: boolean; pattern: RegExp }> = [
+      { rejected: explicitlyRejectsKidsClub, pattern: /kids?\s*club|children['’\s]*club/i },
+      { rejected: explicitlyRejectsPool, pattern: /pool|swimming/i },
+      { rejected: explicitlyRejectsKitchen, pattern: /kitchen/i },
+      { rejected: explicitlyRejectsLaundry, pattern: /laundry|washer|dryer/i },
+      { rejected: /\b(?:no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,30}\b(?:free\s+|complimentary\s+)?breakfast\b/i.test(userMessage), pattern: /breakfast/i },
+    ];
+    for (let i = keyAmenities.length - 1; i >= 0; i--) {
+      const amenity = String(keyAmenities[i]);
+      if (rejectedAmenityMatchers.some(rule => rule.rejected && rule.pattern.test(amenity))) keyAmenities.splice(i, 1);
+    }
     if (reqPool && !keyAmenities.includes('Pool')) keyAmenities.push('Pool');
 
     const hasMandatoryCapacity = Boolean(
@@ -239,6 +307,12 @@ Extraction Rules:
     return {
       destination: parsed.destination || familyContext?.destination || null,
       maxBudgetPerNight: typeof parsed.maxBudgetPerNight === 'number' ? parsed.maxBudgetPerNight : null,
+      budgetAmount: typeof parsed.budgetAmount === 'number' ? parsed.budgetAmount : null,
+      budgetScope: parsed.budgetScope || 'UNSPECIFIED',
+      totalStayBudget: typeof parsed.totalStayBudget === 'number' ? parsed.totalStayBudget : null,
+      stayDurationNights: typeof parsed.stayDurationNights === 'number' ? parsed.stayDurationNights : null,
+      stayDurationDays: typeof parsed.stayDurationDays === 'number' ? parsed.stayDurationDays : null,
+      averageNightlyBudget: typeof parsed.averageNightlyBudget === 'number' ? parsed.averageNightlyBudget : null,
       minRating: typeof parsed.minRating === 'number' ? parsed.minRating : null,
       kidsAges: finalKidsAges,
       adultsCount: rawAdults,
@@ -261,7 +335,7 @@ Extraction Rules:
       requiresLaundry: reqLaundry,
       requiresInSuiteLaundry: Boolean(parsed.requiresInSuiteLaundry),
       hasTeens: Boolean(parsed.hasTeens) || finalKidsAges.some((a: number) => a >= 13 && a <= 17),
-      requiresKidsClub: Boolean(parsed.requiresKidsClub || /kids\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities)|কিডস\s*ক্লাব/i.test(userMessage)),
+      requiresKidsClub: !explicitlyRejectsKidsClub && Boolean(parsed.requiresKidsClub || /kids\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities)|কিডস\s*ক্লাব/i.test(userMessage)),
       requiresPool: reqPool,
       requiresActivities: reqActivities,
       requiresChildrenActivities: reqActivities,
@@ -444,21 +518,18 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   // 3. Infant Care vs Crib vs Babysitting Requirements
   // CRITICAL RULE 2: A crib or Pack 'n Play must not be interpreted as infant care!
   // CRITICAL RULE 3: Babysitting and supervised infant care must be separately represented!
-  const requiresCrib = !isNegated(/crib|bassinet|pack\s*['’n\s-]*play/i) && (/crib|wooden\s*crib|full[- ]size\s*crib|bassinet/i.test(lower) || (/pack\s*['’n\s-]*play|pack-and-play/i.test(lower) && !lower.includes('only pack-and-play')));
-  const requiresPackAndPlay = !isNegated(/pack\s*['’n\s-]*play|playpen/i) && /pack\s*['’n\s-]*play|pack-and-play|pack\s*and\s*play|playpen|portable\s*playard/i.test(lower);
+  const requiresCrib = /crib|wooden\s*crib|full[- ]size\s*crib|bassinet/i.test(lower) || (/pack\s*['’n\s-]*play|pack-and-play/i.test(lower) && !lower.includes('only pack-and-play'));
+  const requiresPackAndPlay = /pack\s*['’n\s-]*play|pack-and-play|pack\s*and\s*play|playpen|portable\s*playard/i.test(lower);
   const requiresBabysitting = !isNegated(/babysitt|babysit|বেবিসিটিং/i) && /babysitt|babysit|বেবিসিটিং/i.test(lower);
-  const requiresSupervisedInfantCare = !isNegated(/supervised\s*infant|infant\s*care\s*center|nursery|daycare|cr[eè]che/i) && /supervised\s*infant|infant\s*care\s*center|nursery|daycare|cr[eè]che/i.test(lower);
-  const requiresBottleWarming = !isNegated(/bottle\s*warm/i) && /bottle\s*warm|warm(?:ing)?\s*bottles/i.test(lower);
-  const requiresBabyFoodPrep = !isNegated(/baby\s*food/i) && /baby\s*food\s*prep|baby\s*food|puree|baby\s*puree/i.test(lower);
-  const requiresInfantCare = !isNegated(/infant\s*care|শিশু\s*যত্ন|nursery|daycare|baby|infant/i) && (
-    requiresSupervisedInfantCare ||
-    /infant\s*care|শিশু\s*যত্ন|supervised\s*infant/i.test(lower) ||
-    (!requiresCrib && !requiresPackAndPlay && !requiresBabysitting && (
-      detectedAges.some(a => a <= 2) ||
-      /baby|infant|নবজাতক|কোলের\s*বাচ্চা/i.test(lower)
-    ))
-  );
-  const requiresInfantCareOrBabysitting = (requiresInfantCare && requiresBabysitting) || (!isNegated(/infant\s*care|babysitt/i) && /infant\s*care\s*or\s*babysitt|babysitt\s*or\s*infant\s*care/i.test(lower));
+  // A negative mention must not be promoted into a supervised-care requirement.
+  const explicitlyRejectsInfantCare =
+    /\b(?:do\s+not\s+add|don't\s+add|dont\s+add|do\s+not\s+need|don't\s+need|dont\s+need|no\s+longer\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,45}\b(?:supervised\s+)?infant\s*care\b/i.test(lower) ||
+    /\b(?:supervised\s+)?infant\s*care\b.{0,30}\b(?:not\s+needed|not\s+required|unnecessary)\b/i.test(lower);
+  const requiresSupervisedInfantCare = !explicitlyRejectsInfantCare && /supervised\s*infant|infant\s*care\s*center|nursery|daycare|cr[eè]che/i.test(lower);
+  const requiresBottleWarming = /bottle\s*warm|warm(?:ing)?\s*bottles/i.test(lower);
+  const requiresBabyFoodPrep = /baby\s*food\s*prep|baby\s*food|puree|baby\s*puree/i.test(lower);
+  const requiresInfantCare = !explicitlyRejectsInfantCare && (requiresSupervisedInfantCare || /infant\s*care|শিশু\s*যত্ন/i.test(lower));
+  const requiresInfantCareOrBabysitting = /infant\s*care\s*or\s*babysitt|babysitt\s*or\s*infant\s*care/i.test(lower) || (requiresInfantCare && requiresBabysitting);
 
   // 3b. Accessibility Requirements
   // CRITICAL RULE 4: Elevator access must not imply step-free public access!
@@ -559,20 +630,24 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   const requiresAllergyDining = /allergy|allergies|dietary|gluten-free|nut-free|dairy-free/i.test(lower);
 
   // 4c. Kitchen Classification Requirements
-  const requiresFullKitchenOnly = !isNegated(/full\s*kitchen/i) && /full\s*kitchen\s*only|strictly\s*full\s*kitchen/i.test(lower);
-  const requiresFullKitchen = !isNegated(/full\s*kitchen/i) && (requiresFullKitchenOnly || /full\s*kitchen|fully\s*equipped\s*kitchen|full-size\s*refrigerator/i.test(lower));
-  const requiresKitchenette = !isNegated(/kitchenette/i) && /kitchenette/i.test(lower);
-  const requiresMiniFridgeOnly = !isNegated(/mini[- ]fridge/i) && /mini[- ]fridge(?:\s*only)?|small\s*fridge(?:\s*only)?/i.test(lower);
-  const requiresMicrowaveOnly = !isNegated(/microwave/i) && /microwave(?:\s*only)?/i.test(lower);
-  const requiresKitchenetteOrFull = !isNegated(/kitchen|cook|stove|রান্নাঘর/i) && (requiresKitchenette || requiresFullKitchen || /cook|stove|kitchen|রান্নাঘর/i.test(lower));
-  const requiresKitchen = !isNegated(/kitchen|cook|stove|রান্নাঘর/i) && (requiresKitchenetteOrFull || requiresFullKitchenOnly);
+  const explicitlyRejectsKitchen =
+    /\b(?:no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,35}\b(?:full\s+|small\s+)?kitchen\b/i.test(lower);
+  const requiresFullKitchenOnly = !explicitlyRejectsKitchen && /full\s*kitchen\s*only|strictly\s*full\s*kitchen/i.test(lower);
+  const requiresFullKitchen = !explicitlyRejectsKitchen && (requiresFullKitchenOnly || /full\s*kitchen|fully\s*equipped\s*kitchen|full-size\s*refrigerator/i.test(lower));
+  const requiresKitchenette = !explicitlyRejectsKitchen && /kitchenette/i.test(lower);
+  const requiresMiniFridgeOnly = !explicitlyRejectsKitchen && /mini[- ]fridge(?:\s*only)?|small\s*fridge(?:\s*only)?/i.test(lower);
+  const requiresMicrowaveOnly = !explicitlyRejectsKitchen && /microwave(?:\s*only)?/i.test(lower);
+  const requiresKitchenetteOrFull = !explicitlyRejectsKitchen && (requiresKitchenette || requiresFullKitchen || /cook|stove|kitchen|রান্নাঘর/i.test(lower));
+  const requiresKitchen = !explicitlyRejectsKitchen && (requiresKitchenetteOrFull || requiresFullKitchenOnly);
 
   // 4d. Laundry Classification Requirements
-  const requiresInSuiteWasherDryer = !isNegated(/in-suite\s*(?:laundry|washer)|in-room\s*(?:laundry|washer)|private\s*washer/i) && /in-suite\s*(?:laundry|washer|dryer)|in-room\s*(?:laundry|washer|dryer)|private\s*washer/i.test(lower);
+  const explicitlyRejectsLaundry =
+    /\b(?:no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,35}\b(?:laundry|washer|dryer)\b/i.test(lower);
+  const requiresInSuiteWasherDryer = !explicitlyRejectsLaundry && /in-suite\s*(?:laundry|washer|dryer)|in-room\s*(?:laundry|washer|dryer)|private\s*washer/i.test(lower);
   const requiresInSuiteLaundry = requiresInSuiteWasherDryer;
-  const requiresSharedGuestLaundry = !isNegated(/shared\s*(?:guest\s*)?laundry|communal\s*laundry/i) && /shared\s*(?:guest\s*)?laundry|communal\s*laundry|laundromat|coin[- ]operated\s*laundry/i.test(lower);
-  const requiresLaundryService = !isNegated(/laundry\s*service|valet/i) && /laundry\s*service|valet\s*laundry|dry\s*cleaning|send-out\s*laundry/i.test(lower);
-  const requiresLaundry = !isNegated(/laundry|washer|dryer|লন্ড্রি/i) && (requiresInSuiteLaundry || requiresSharedGuestLaundry || requiresLaundryService || /guest\s*laundry|laundry(?:\s*facilities)?|washer|dryer|washing\s*machine|লন্ড্রি/i.test(lower));
+  const requiresSharedGuestLaundry = !explicitlyRejectsLaundry && /shared\s*(?:guest\s*)?laundry|communal\s*laundry|laundromat|coin[- ]operated\s*laundry/i.test(lower);
+  const requiresLaundryService = !explicitlyRejectsLaundry && /laundry\s*service|valet\s*laundry|dry\s*cleaning|send-out\s*laundry/i.test(lower);
+  const requiresLaundry = !explicitlyRejectsLaundry && (requiresInSuiteLaundry || requiresSharedGuestLaundry || requiresLaundryService || /guest\s*laundry|laundry(?:\s*facilities)?|washer|dryer|washing\s*machine|লন্ড্রি/i.test(lower));
 
   // 4e. Teens & Theme Park Shuttles
   const hasTeens = detectedAges.some(a => a >= 13 && a <= 17) || /teen|teenager|older\s*kids|কিশোর/i.test(lower);
@@ -604,6 +679,33 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     maxBudget = isNeg || val <= 0 ? 0 : val;
   }
 
+  // Budget scope is explicit; an amount alone is never a nightly limit.
+  const explicitPerNight = /\b(?:per\s+night|\/night|nightly|a\s+night)\b|(?:প্রতি\s*রাত(?:ে|ের)?|রাতের\s+জন্য|রাত্রির\s+জন্য|রাতপ্রতি)/i.test(lower);
+  const explicitTotalStay = /\b(?:total(?:\s+accommodation)?\s+budget|entire\s+stay|whole\s+stay|total\s+stay|all\s+nights)\b/i.test(lower);
+  const budgetAmount = maxBudget;
+  const budgetScope = explicitPerNight ? 'PER_NIGHT' : explicitTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
+  const totalStayBudget = budgetScope === 'TOTAL_STAY' ? budgetAmount : null;
+  maxBudget = budgetScope === 'PER_NIGHT' ? budgetAmount : null;
+
+  const durationWords: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+  const durationMatch = lower.match(/\b(?:stay(?:ing)?|spend(?:ing)?|trip|visit(?:ing)?)\s+(?:for\s+)?(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(nights?|days?|weeks?)\b/i) ||
+    lower.match(/\b(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]?(nights?|days?|weeks?)\b/i);
+  let stayDurationNights: number | null = null;
+  let stayDurationDays: number | null = null;
+  if (durationMatch) {
+    const count = durationWords[durationMatch[1].toLowerCase()] ?? parseInt(durationMatch[1], 10);
+    const unit = durationMatch[2].toLowerCase();
+    if (Number.isFinite(count) && count > 0) {
+      stayDurationNights = unit.startsWith('week') ? count * 7 : unit.startsWith('night') ? count : null;
+      stayDurationDays = unit.startsWith('day') ? count : null;
+    }
+  }
+
+  const averageNightlyBudget = budgetScope === 'TOTAL_STAY' && totalStayBudget !== null &&
+    stayDurationNights !== null && stayDurationNights > 0
+      ? Math.round((totalStayBudget / stayDurationNights) * 100) / 100
+      : null;
+
   // 6. Preferred Category
   let preferredCategory: ParsedTripIntent['preferredCategory'] = null;
   if (lower.includes('resort') || lower.includes('রিসোর্ট')) preferredCategory = 'Resort';
@@ -613,22 +715,27 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
 
   // 7. Desired Key Amenities
   const keyAmenities: string[] = [];
-  const requiresPool = !isNegated(/pool|swimming|splash|পুলের/i) && Boolean(
+  const explicitlyRejectsPool =
+    /\b(?:no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,30}\b(?:swimming\s+)?pool\b/i.test(lower);
+  const requiresPool = !explicitlyRejectsPool && Boolean(
     lower.includes('pool') || lower.includes('সুইমিং pool') || lower.includes('সুইমিং पूल') || lower.includes('সুইমিং পুল') ||
     lower.includes('swimming') || lower.includes('splash')
   );
   if (requiresPool) keyAmenities.push('Pool');
-  if (!isNegated(/water\s*park/i) && (lower.includes('water park') || lower.includes('waterpark') || lower.includes('পানি পার্ক'))) keyAmenities.push('Water Park');
-  if (!isNegated(/beach/i) && (lower.includes('beach') || lower.includes('সৈকত'))) keyAmenities.push('Beach');
-  if (!isNegated(/breakfast|নাস্তা/i) && (lower.includes('breakfast') || lower.includes('নাস্তা'))) keyAmenities.push('Breakfast');
-  if (!isNegated(/shuttle|শাটল/i) && (lower.includes('shuttle') || lower.includes('শাটল'))) keyAmenities.push('Shuttle');
-  if (requiresKitchen) keyAmenities.push('Kitchen');
-  if (!isNegated(/parking|গ্যারেজ/i) && (lower.includes('parking') || lower.includes('গ্যারেজ'))) keyAmenities.push('Parking');
-  if (!isNegated(/pet/i) && (lower.includes('pet-friendly') || lower.includes('pet friendly') || lower.includes('dog'))) keyAmenities.push('Pet Friendly');
-  if (!isNegated(/gym|fitness/i) && (lower.includes('gym') || lower.includes('fitness'))) keyAmenities.push('Fitness Center');
-  if (!isNegated(/spa|massage/i) && (lower.includes('spa') || lower.includes('massage'))) keyAmenities.push('Spa');
-  if (!isNegated(/suite/i) && (lower.includes('suite') || lower.includes('2-bedroom') || lower.includes('family suite'))) keyAmenities.push('Family Suite');
-  if (requiresCrib || requiresPackAndPlay) keyAmenities.push('Baby Gear');
+  if (lower.includes('water park') || lower.includes('waterpark') || lower.includes('পানি পার্ক')) keyAmenities.push('Water Park');
+  if (lower.includes('beach') || lower.includes('সৈকত')) keyAmenities.push('Beach');
+  if (!/\b(?:no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,30}\b(?:free\s+|complimentary\s+)?breakfast\b/i.test(lower) &&
+      (lower.includes('breakfast') || lower.includes('নাস্তা'))) keyAmenities.push('Breakfast');
+  if (lower.includes('shuttle') || lower.includes('শাটল')) keyAmenities.push('Shuttle');
+  if (!explicitlyRejectsKitchen && (lower.includes('kitchen') || lower.includes('রান্নাঘর'))) keyAmenities.push('Kitchen');
+  if (lower.includes('parking') || lower.includes('গ্যারেজ')) keyAmenities.push('Parking');
+  if (lower.includes('pet-friendly') || lower.includes('pet friendly') || lower.includes('dog')) keyAmenities.push('Pet Friendly');
+  if (lower.includes('gym') || lower.includes('fitness')) keyAmenities.push('Fitness Center');
+  if (lower.includes('spa') || lower.includes('massage')) keyAmenities.push('Spa');
+  if (lower.includes('suite') || lower.includes('2-bedroom') || lower.includes('family suite')) keyAmenities.push('Family Suite');
+  if (lower.includes('crib') || lower.includes('pack and play') || lower.includes('pack n play')) keyAmenities.push('Baby Gear');
+  // Do not invent amenities when the user has not requested any.
+  // An empty list is meaningful and must remain empty.
 
   const requiresActivities = !isNegated(/activit/i) && /children['’\s]*activities|activities\s+for\s+children|kids\s*activities|family\s*activit(?:y|ies)|family\s*activity\s*program|activity\s*program|kids\s*program|পারিবারিক\s*কার্যক্রম|বাচ্চাদের\s*কার্যক্রম/i.test(lower);
   const requiresChildrenActivities = requiresActivities;
@@ -641,7 +748,7 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     const start = Math.max(0, match.index - 70);
     const end = Math.min(lower.length, match.index + match[0].length + 70);
     const windowText = lower.slice(start, end);
-    const prefTerms = /\b(ideally|preferably|prefer|preference|would be nice|nice to have|if possible|bonus if|would love|great to have|optional|if available|open to|flexible on|would be useful|useful|helpful|handy)\b/i;
+    const prefTerms = /\b(ideally|preferably|prefer|preference|would be nice|would be useful|useful|nice to have|if possible|bonus if|would love|great to have|optional|if available|open to|flexible on)\b/i;
     const mandatoryTerms = /\b(must|strictly|required|mandatory|dealbreaker|need to have|have to have|essential|only|guaranteed)\b/i;
     return prefTerms.test(windowText) && !mandatoryTerms.test(windowText);
   };
@@ -734,7 +841,7 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     if (isPref(/shared\s*(?:guest\s*)?laundry/i)) preferenceRequirements.push('shared_laundry');
     else mandatoryRequirements.push('shared_laundry');
   } else if (requiresLaundryService) {
-    if (isPref(/laundry\s*service|valet/i)) preferenceRequirements.push('laundry_service');
+    if (isPref(/laundry\s*service|valet\s*laundry|dry\s*cleaning/i)) preferenceRequirements.push('laundry_service');
     else mandatoryRequirements.push('laundry_service');
   } else if (requiresLaundry) {
     if (isPref(/guest\s*laundry|laundry(?:\s*facilities)?|washer|dryer|লন্ড্রি/i)) preferenceRequirements.push('laundry');
@@ -751,18 +858,26 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   if (requiresCarSeat) mandatoryRequirements.push('car_seat');
   if (requiresAllergyDining) mandatoryRequirements.push('allergy_dining');
 
-  const requiresKidsClub = !isNegated(/kids\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities)|কিডস\s*ক্লাব/i) && /kids\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities)|কিডস\s*ক্লাব/i.test(lower);
+  const explicitlyRejectsKidsClub =
+    /\b(?:do\s+not\s+add|don't\s+add|dont\s+add|do\s+not\s+need|don't\s+need|dont\s+need|no\s+longer\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,45}\b(?:kids?\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities))\b/i.test(lower);
+  const requiresKidsClub = !explicitlyRejectsKidsClub && /kids\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities)|কিডস\s*ক্লাব/i.test(lower);
   if (requiresKidsClub) {
     if (isPref(/kids\s*club/i)) preferenceRequirements.push('kids_club');
     else mandatoryRequirements.push('kids_club');
   }
 
-  const hasMandatoryBudget = Boolean(maxBudget !== null && (lower.includes('under') || lower.includes('below') || lower.includes('max') || lower.includes('strictly') || lower.includes('budget') || lower.includes('বাজেট')));
+  const hasMandatoryBudget = Boolean(budgetAmount !== null && (lower.includes('under') || lower.includes('below') || lower.includes('max') || lower.includes('strictly') || lower.includes('budget') || lower.includes('বাজেট')));
   if (hasMandatoryBudget) mandatoryRequirements.push('budget');
 
   return {
     destination,
     maxBudgetPerNight: typeof maxBudget === 'number' ? maxBudget : null,
+    budgetAmount: typeof budgetAmount === 'number' ? budgetAmount : null,
+    budgetScope,
+    totalStayBudget,
+    stayDurationNights,
+    stayDurationDays,
+    averageNightlyBudget,
     minRating: lower.includes('luxury') || lower.includes('5 star') || lower.includes('সেরা') ? 4.6 : null,
     kidsAges: detectedAges,
     adultsCount,

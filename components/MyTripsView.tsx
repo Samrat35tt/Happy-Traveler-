@@ -219,29 +219,47 @@ export function MyTripsView({ onSelectTrip, onPlanNewTrip }: MyTripsViewProps) {
       ],
     };
 
-    const updated = [createdTrip, ...(trips || []).filter(Boolean)];
-    setTrips(updated);
     try {
       const { data: { user } } = await supabase.auth.getUser();
-      if (user && isValidUserUuid(user.id)) {
-        writeUserScopedCache(CACHE_KEYS.TRIPS, user.id, updated);
-        await fetch("/api/user/trips", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            id: createdTrip.id,
-            title: createdTrip.title,
-            destination: createdTrip.destination,
-            startDate: safeStartDateStr,
-            endDate: safeEndDateStr,
-            nights,
-            travelersSummary: createdTrip.travelers,
-            status: "Planned",
-          }),
-        });
+      if (!user || !isValidUserUuid(user.id)) {
+        setDateError("Please sign in again before saving this trip.");
+        return;
       }
+
+      const response = await fetch("/api/user/trips", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: createdTrip.title,
+          destination: createdTrip.destination,
+          startDate: safeStartDateStr,
+          endDate: safeEndDateStr,
+          nights,
+          travelersSummary: createdTrip.travelers,
+          status: "Planned",
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.success || !result.trip?.id) {
+        setDateError(result?.error || "Could not save this trip. Please try again.");
+        return;
+      }
+
+      const persistedTrip: Trip = {
+        ...createdTrip,
+        id: result.trip.id,
+        startDate: result.trip.start_date,
+        endDate: result.trip.end_date,
+        dates: `${result.trip.start_date} - ${result.trip.end_date}`,
+        duration: `${result.trip.nights} nights`,
+      };
+      const updated = [persistedTrip, ...(trips || []).filter(Boolean)];
+      setTrips(updated);
+      writeUserScopedCache(CACHE_KEYS.TRIPS, user.id, updated);
     } catch (err) {
       console.warn("Error saving trip to database:", err);
+      setDateError("Could not save this trip. Please try again.");
+      return;
     }
 
     setIsModalOpen(false);

@@ -71,6 +71,15 @@ export function RequirementReviewPanel({
     ) as any;
   };
 
+  // A canonical tombstone is an explicit user decision, not missing data.
+  // Do not resurrect a removed requirement from stale Phase 6 or parsed-intent fallbacks.
+  const wasRemoved = (fieldName: string) => {
+    if (getReq(fieldName)) return false;
+    return Object.values(canonicalState?.removed_requirements || {}).some(
+      (r: any) => r.field === fieldName && r.status === 'REMOVED'
+    );
+  };
+
   const canonDest = getReq('destination');
   const canonAdults = getReq('adults_count');
   const canonChildren = getReq('children_count');
@@ -131,18 +140,34 @@ export function RequirementReviewPanel({
     : (travelIntent?.familyComposition?.totalGuests ?? (effAdults + effChildren));
 
   const canonBudgetMeta = (canonBudget as any)?.budget_metadata;
-  const effMaxBudget = canonBudgetMeta?.amount
-    ?? (typeof canonBudget?.value === 'number' ? canonBudget.value : null)
+  const canonicalBudgetValue = canonBudget?.value;
+  const effBudgetAmount = wasRemoved('budget') ? null : (
+    (typeof canonicalBudgetValue === 'number' ? canonicalBudgetValue : canonicalBudgetValue?.amount)
+    ?? canonBudget?.budget_metadata?.amount
+    ?? parsedIntent?.budgetAmount
+    ?? travelIntent?.budget?.totalTripBudget
     ?? travelIntent?.budget?.maxBudget
-    ?? (canonicalState?.budget?.scope === 'TOTAL_STAY' ? canonicalState?.budget?.amount : canonicalState?.budget?.max_budget_per_night)
-    ?? parsedIntent?.maxBudgetPerNight;
-  const effBudgetScope: 'TOTAL_STAY' | 'PER_NIGHT' =
-    canonBudgetMeta?.scope === 'TOTAL_STAY' ? 'TOTAL_STAY' :
-    canonBudgetMeta?.scope === 'PER_NIGHT' ? 'PER_NIGHT' :
-    (typeof canonBudget?.value === 'object' && (canonBudget?.value?.scope === 'total_stay' || canonBudget?.value?.scope === 'TOTAL_STAY')) ? 'TOTAL_STAY' :
-    ((travelIntent?.budget as any)?.scope === 'TOTAL_STAY' || (travelIntent?.budget as any)?.scope === 'total_stay') ? 'TOTAL_STAY' :
-    (canonicalState?.budget?.scope === 'TOTAL_STAY' || canonicalState?.budget?.scope === 'total_stay') ? 'TOTAL_STAY' :
-    (typeof effMaxBudget === 'number' && effMaxBudget > 600 ? 'TOTAL_STAY' : 'PER_NIGHT');
+    ?? null
+  );
+  const rawBudgetScope = canonicalBudgetValue?.scope
+    ?? canonBudget?.budget_metadata?.scope
+    ?? parsedIntent?.budgetScope
+    ?? 'UNSPECIFIED';
+  const effBudgetScope = String(rawBudgetScope || 'UNSPECIFIED').toUpperCase();
+  const effMaxBudget = effBudgetScope === 'PER_NIGHT' ? effBudgetAmount : null;
+  const effTotalStayBudget = effBudgetScope === 'TOTAL_STAY' ? effBudgetAmount : null;
+  const durationReq = getReq('stay_duration');
+  const effStayNights = (typeof durationReq?.value?.nights === 'number' ? durationReq.value.nights : null)
+    ?? parsedIntent?.stayDurationNights
+    ?? null;
+  const effStayDays = (typeof durationReq?.value?.days === 'number' ? durationReq.value.days : null)
+    ?? parsedIntent?.stayDurationDays
+    ?? null;
+  const effAverageNightlyBudget = effTotalStayBudget !== null
+    ? (canonicalState?.nightly_budget?.is_derived && typeof canonicalState.nightly_budget.amount === 'number'
+      ? canonicalState.nightly_budget.amount
+      : parsedIntent?.averageNightlyBudget ?? null)
+    : null;
 
   const effCalculatedNightly = canonBudgetMeta?.calculated_per_night ?? (typeof canonBudget?.value === 'object' ? canonBudget?.value?.calculated_per_night : undefined);
   const effDurationNights = (travelIntent?.dates as any)?.durationNights ?? (canonicalState?.dates as any)?.duration_nights;
@@ -170,65 +195,54 @@ export function RequirementReviewPanel({
   const effConnectingPriority = travelIntent?.accommodation?.connectingRooms?.priority
     ?? (effConnectingGuaranteed ? "MANDATORY" : (effConnectingRequested ? "PREFERRED" : undefined));
 
-  const isRemoved = (fieldName: string): boolean => {
-    if (!canonicalState?.removed_requirements) return false;
-    const removedList = Array.isArray(canonicalState.removed_requirements)
-      ? canonicalState.removed_requirements
-      : Object.values(canonicalState.removed_requirements);
-    return removedList.some((r: any) => r.field === fieldName);
-  };
-
-  const hasCanonical = Boolean(canonicalState && (canonicalState.active_requirements || canonicalState.schema_version));
-
-  const effKitchen = isRemoved('kitchen') ? null : (
-    canonKitchen && canonKitchen.value && canonKitchen.value !== 'NONE'
+  const effKitchen = wasRemoved('kitchen') ? null : (
+    canonKitchen && canonKitchen.value
       ? (typeof canonKitchen.value === 'string' ? canonKitchen.value : "FULL_KITCHEN")
-      : (!hasCanonical && travelIntent?.kitchen?.type && travelIntent.kitchen.type !== "NONE"
+      : (travelIntent?.kitchen?.type && travelIntent.kitchen.type !== "NONE"
         ? travelIntent.kitchen.type
-        : (!hasCanonical && parsedIntent?.requiresKitchen ? "FULL_KITCHEN" : null))
+        : (canonicalState?.amenities?.kitchen || parsedIntent?.requiresKitchen ? "FULL_KITCHEN" : null))
   );
 
-  const effLaundry = isRemoved('laundry') ? null : (
-    canonLaundry && canonLaundry.value && canonLaundry.value !== 'NONE'
+  const effLaundry = wasRemoved('laundry') ? null : (
+    canonLaundry && canonLaundry.value
       ? (typeof canonLaundry.value === 'string' ? canonLaundry.value : "IN_SUITE_WASHER_DRYER")
-      : (!hasCanonical && travelIntent?.laundry?.type && travelIntent.laundry.type !== "NONE"
+      : (travelIntent?.laundry?.type && travelIntent.laundry.type !== "NONE"
         ? travelIntent.laundry.type
-        : (!hasCanonical && parsedIntent?.requiresLaundry ? "IN_SUITE_WASHER_DRYER" : null))
+        : (canonicalState?.amenities?.laundry || parsedIntent?.requiresLaundry ? "IN_SUITE_WASHER_DRYER" : null))
   );
 
-  const effPool = isRemoved('pool') ? false : (
-    canonPool && canonPool.value
-      ? true
-      : (!hasCanonical ? Boolean(parsedIntent?.requiresPool) : false)
-  );
+  const effPool = wasRemoved('pool') ? false : Boolean(canonPool?.value || parsedIntent?.requiresPool);
 
   // Kids Club
-  const effKidsClub = isRemoved('kids_club') ? false : (
-    canonKidsClub && canonKidsClub.value
-      ? true
-      : (!hasCanonical ? Boolean(travelIntent?.kidsFacilities?.kidsClub?.requested || parsedIntent?.requiresKidsClub) : false)
+  const effKidsClub = wasRemoved('kids_club') ? false : Boolean(
+    canonKidsClub?.value ||
+    travelIntent?.kidsFacilities?.kidsClub?.requested ||
+    parsedIntent?.requiresKidsClub ||
+    parsedIntent?.keyAmenities?.includes('Kids Club')
   );
-  const effKidsClubPriority = canonKidsClub?.priority === 'MUST_HAVE' || travelIntent?.kidsFacilities?.kidsClub?.priority === 'MANDATORY' ? 'MANDATORY' : 'PREFERRED';
+  const effKidsClubPriority = canonKidsClub
+    ? (canonKidsClub.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED')
+    : (travelIntent?.kidsFacilities?.kidsClub?.priority === 'MANDATORY' ? 'MANDATORY' : 'PREFERRED');
 
   // Infant Care & Baby Gear
-  const effInfantCare = (isRemoved('infant_care') || isRemoved('crib')) ? false : (
-    (canonInfantCare && canonInfantCare.value) || (getReq('crib') && getReq('crib')?.value)
-      ? true
-      : (!hasCanonical ? Boolean(
-          travelIntent?.infantCare?.cribOrCot?.requested ||
-          travelIntent?.infantCare?.infantCare?.requested ||
-          travelIntent?.infantCare?.babysitting?.requested ||
-          parsedIntent?.requiresCrib ||
-          parsedIntent?.requiresInfantCare ||
-          parsedIntent?.requiresBabysitting
-        ) : false)
+  const effInfantCare = wasRemoved('infant_care') ? false : Boolean(
+    canonInfantCare?.value ||
+    travelIntent?.infantCare?.cribOrCot?.requested ||
+    travelIntent?.infantCare?.infantCare?.requested ||
+    travelIntent?.infantCare?.babysitting?.requested ||
+    parsedIntent?.requiresCrib ||
+    parsedIntent?.requiresInfantCare ||
+    parsedIntent?.requiresBabysitting ||
+    parsedIntent?.keyAmenities?.includes('Baby Gear')
   );
   const effInfantCareLabel = travelIntent?.infantCare?.cribOrCot?.requested || parsedIntent?.requiresCrib || getReq('crib')?.value
     ? "Baby Crib & Nursery Gear"
     : travelIntent?.infantCare?.babysitting?.requested || parsedIntent?.requiresBabysitting
     ? "Babysitting Services"
     : "Supervised Infant Care";
-  const effInfantCarePriority = canonInfantCare?.priority === 'MUST_HAVE' || travelIntent?.infantCare?.infantCare?.priority === 'MANDATORY' ? 'MANDATORY' : 'PREFERRED';
+  const effInfantCarePriority = canonInfantCare
+    ? (canonInfantCare.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED')
+    : (travelIntent?.infantCare?.infantCare?.priority === 'MANDATORY' ? 'MANDATORY' : 'PREFERRED');
 
   // Room Setup & Family Suites
   const effRoomType = Boolean(
@@ -259,7 +273,7 @@ export function RequirementReviewPanel({
   const effShuttlePriority = canonShuttle?.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED';
 
   // Breakfast & Dining
-  const effBreakfast = Boolean(
+  const effBreakfast = wasRemoved('breakfast') ? false : Boolean(
     canonBreakfast?.value ||
     travelIntent?.dining?.childFriendlyDining ||
     parsedIntent?.keyAmenities?.includes('Breakfast')
@@ -316,14 +330,17 @@ export function RequirementReviewPanel({
     : "Fitness Center & Gym";
   const effFitnessSpaPriority = canonFitness?.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED';
 
-  const effDates = canonDates?.value
+  const rawEffDates = canonDates?.value
     ? (typeof canonDates.value === 'string'
       ? canonDates.value
       : (canonDates.value.formatted || (canonDates.value.checkIn && canonDates.value.checkOut ? `${canonDates.value.checkIn} to ${canonDates.value.checkOut}` : null)))
     : (travelIntent?.dates?.checkInDate && travelIntent?.dates?.checkOutDate
       ? `${travelIntent.dates.checkInDate} to ${travelIntent.dates.checkOutDate}`
       : (parsedIntent?.dates || (parsedIntent?.checkInDate && parsedIntent?.checkOutDate ? `${parsedIntent.checkInDate} to ${parsedIntent.checkOutDate}` : null)));
+  const effDates = rawEffDates && !/unspecified/i.test(rawEffDates) ? rawEffDates : null;
 
+  // Search permission is owned by the backend. The review panel must never
+  // infer authorization from destination, budget, or default occupancy.
   const isSearchAuthorized = Boolean(searchAuth?.isSearchAuthorized);
 
   const handleSendCorrection = (field: string, customVal?: string) => {
@@ -658,7 +675,7 @@ export function RequirementReviewPanel({
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    {effKitchen ? renderPriorityBadge(travelIntent?.kitchen?.priority || "MANDATORY") : null}
+                    {effKitchen ? renderPriorityBadge(canonKitchen ? (canonKitchen.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED') : (travelIntent?.kitchen?.priority || "MANDATORY")) : null}
                     {renderCertaintyBadge(travelIntent?.kitchen?.certainty || (effKitchen ? "CONFIRMED" : undefined))}
                     <button
                       type="button"
@@ -710,7 +727,7 @@ export function RequirementReviewPanel({
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    {effLaundry ? renderPriorityBadge(travelIntent?.laundry?.priority || "MANDATORY") : null}
+                    {effLaundry ? renderPriorityBadge(canonLaundry ? (canonLaundry.priority === 'MUST_HAVE' ? 'MANDATORY' : 'PREFERRED') : (travelIntent?.laundry?.priority || "MANDATORY")) : null}
                     {renderCertaintyBadge(travelIntent?.laundry?.certainty || (effLaundry ? "CONFIRMED" : undefined))}
                     <button
                       type="button"
@@ -1293,17 +1310,17 @@ export function RequirementReviewPanel({
             </div>
           </div>
 
-          {/* 5. Budget */}
+          {/* 5. Budget & Stay Duration */}
           <div className="rounded-xl border border-gray-100 bg-white p-4 shadow-xs">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
                 <div className="w-7 h-7 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
                   <DollarSign className="w-4 h-4" />
                 </div>
-                <span className="text-xs font-bold uppercase tracking-wider text-gray-500">Budget Limit</span>
+                <span className="text-xs font-bold uppercase tracking-wider text-gray-500">Accommodation Budget</span>
               </div>
               <div className="flex items-center gap-2">
-                {effMaxBudget && renderPriorityBadge(effIsBudgetMandatory ? "MANDATORY" : "PREFERRED")}
+                {effBudgetAmount !== null && renderPriorityBadge(effIsBudgetMandatory ? "MANDATORY" : "PREFERRED")}
                 <button
                   onClick={() => setEditingField(editingField === "budget" ? null : "budget")}
                   className="text-gray-400 hover:text-gray-600"
@@ -1313,32 +1330,41 @@ export function RequirementReviewPanel({
                 </button>
               </div>
             </div>
-            <p className="text-xs text-gray-800">
-              {effMaxBudget ? (
-                <span className="font-semibold flex flex-col gap-0.5">
-                  <span>
-                    {effBudgetScope === 'TOTAL_STAY'
-                      ? `Maximum total stay budget: $${effMaxBudget.toLocaleString()} ${travelIntent?.budget?.currency || "USD"}`
-                      : `Maximum budget: $${effMaxBudget.toLocaleString()} ${travelIntent?.budget?.currency || "USD"} per night`}
-                  </span>
-                  {effBudgetScope === 'TOTAL_STAY' && effCalculatedNightly ? (
-                    <span className="text-gray-500 font-normal text-[11px]">
-                      Approximately ${effCalculatedNightly}/night{effDurationNights ? ` for a ${effDurationNights}-night stay` : ''}
-                    </span>
-                  ) : (
-                    <span className="text-gray-500 font-normal text-[11px]"> (Excludes taxes & resort fees)</span>
-                  )}
+            <div className="space-y-1 text-xs text-gray-800">
+              <p>
+                <span className="text-gray-600">Accommodation budget: </span>
+                <span className="font-semibold">
+                  {effBudgetAmount !== null
+                    ? `$${effBudgetAmount.toLocaleString()} USD ${effBudgetScope === 'TOTAL_STAY' ? 'total stay' : effBudgetScope === 'PER_NIGHT' ? 'per night' : '(scope not specified)'}`
+                    : 'Not specified'}
                 </span>
-              ) : (
-                <span className="text-gray-400 italic">No budget limit set</span>
+              </p>
+              <p>
+                <span className="text-gray-600">Stay duration: </span>
+                <span className="font-semibold">
+                  {effStayNights !== null ? `${effStayNights} ${effStayNights === 1 ? 'night' : 'nights'}`
+                    : effStayDays !== null ? `${effStayDays} ${effStayDays === 1 ? 'day' : 'days'}`
+                    : 'Not specified'}
+                </span>
+              </p>
+              <p>
+                <span className="text-gray-600">Average nightly budget: </span>
+                <span className="font-semibold">
+                  {effAverageNightlyBudget !== null
+                    ? `~$${effAverageNightlyBudget.toLocaleString('en-US', { maximumFractionDigits: 2 })}/night (calculated average)`
+                    : 'Not calculated'}
+                </span>
+              </p>
+              {effMaxBudget !== null && (
+                <p className="text-gray-500">Explicit nightly limit: ${effMaxBudget.toLocaleString()} USD/night</p>
               )}
-            </p>
+            </div>
 
             {editingField === "budget" && (
               <div className="mt-3 flex gap-2">
                 <input
                   type="text"
-                  placeholder="e.g., $350 per night"
+                  placeholder="e.g., $350 per night or $2,000 total stay"
                   value={correctionInput}
                   onChange={(e) => setCorrectionInput(e.target.value)}
                   className="flex-1 text-xs px-3 py-1.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#4B5F9B]"

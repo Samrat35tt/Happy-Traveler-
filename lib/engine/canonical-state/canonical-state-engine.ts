@@ -21,7 +21,7 @@ import {
 } from './lifecycle-engine';
 import { classifyContextChange, ClassificationResult } from './change-classifier';
 import { evaluateOperationReadiness } from './readiness-evaluator';
-import { recordClarificationQuestion, recordClarificationResponse } from './clarification-manager';
+import { manageClarificationForReadiness } from './clarification-manager';
 import { ParsedTripIntent } from '../types';
 
 export interface ProcessTurnInput {
@@ -59,6 +59,7 @@ export function mapCanonicalStateToParsedIntent(
   const childrenReq = active.find((r) => r.field === 'children_count');
   const kidsAgesReq = active.find((r) => r.field === 'kids_ages');
   const budgetReq = active.find((r) => r.field === 'budget');
+  const stayDurationReq = active.find((r) => r.field === 'stay_duration');
   const poolReq = active.find((r) => r.field === 'pool');
   const kitchenReq = active.find((r) => r.field === 'kitchen');
   const laundryReq = active.find((r) => r.field === 'laundry');
@@ -104,30 +105,36 @@ export function mapCanonicalStateToParsedIntent(
 
   let maxBudgetPerNight: number | null = null;
   let totalStayBudget: number | null = null;
+  let budgetAmount: number | null = null;
+  let budgetScope: 'TOTAL_STAY' | 'PER_NIGHT' | 'UNSPECIFIED' | null = null;
   if (budgetReq) {
-    if (budgetReq.budget_metadata) {
-      if (budgetReq.budget_metadata.scope === 'TOTAL_STAY') {
-        totalStayBudget = budgetReq.budget_metadata.amount;
-        maxBudgetPerNight = budgetReq.budget_metadata.calculated_per_night || null;
-      } else {
-        maxBudgetPerNight = budgetReq.budget_metadata.amount;
-      }
-    } else if (typeof budgetReq.value === 'number') {
-      if (budgetReq.value > 600) {
-        totalStayBudget = budgetReq.value;
-      } else {
-        maxBudgetPerNight = budgetReq.value;
-      }
-    } else if (typeof budgetReq.value === 'object' && budgetReq.value !== null) {
-      const bObj = budgetReq.value;
-      if (bObj.scope === 'TOTAL_STAY' || bObj.scope === 'total_stay') {
-        totalStayBudget = bObj.amount;
-        maxBudgetPerNight = bObj.calculated_per_night || null;
-      } else {
-        maxBudgetPerNight = bObj.amount;
-      }
+    const budgetValue = budgetReq.value;
+    // Prefer the current canonical value; budget_metadata may be stale legacy metadata.
+    if (typeof budgetValue === 'object' && budgetValue !== null && typeof budgetValue.amount === 'number') {
+      budgetAmount = budgetValue.amount;
+      const scope = String(budgetValue.scope || 'UNSPECIFIED').toUpperCase();
+      budgetScope = scope === 'TOTAL_STAY' || scope === 'PER_NIGHT' ? scope : 'UNSPECIFIED';
+      if (budgetScope === 'TOTAL_STAY') totalStayBudget = budgetAmount;
+      if (budgetScope === 'PER_NIGHT') maxBudgetPerNight = budgetAmount;
+    } else if (budgetReq.budget_metadata) {
+      budgetAmount = budgetReq.budget_metadata.amount;
+      budgetScope = budgetReq.budget_metadata.scope;
+      if (budgetScope === 'TOTAL_STAY') totalStayBudget = budgetAmount;
+      if (budgetScope === 'PER_NIGHT') maxBudgetPerNight = budgetAmount;
+    } else if (typeof budgetValue === 'number') {
+      // Legacy numeric budgets have no reliable scope. Never infer per-night scope from amount.
+      budgetAmount = budgetValue;
+      budgetScope = 'UNSPECIFIED';
     }
   }
+
+  const durationValue = stayDurationReq?.value;
+  const stayDurationNights = typeof durationValue?.nights === 'number' ? durationValue.nights : null;
+  const stayDurationDays = typeof durationValue?.days === 'number' ? durationValue.days : null;
+  const averageNightlyBudget = budgetScope === 'TOTAL_STAY' && totalStayBudget !== null &&
+    stayDurationNights !== null && stayDurationNights > 0
+      ? Math.round((totalStayBudget / stayDurationNights) * 100) / 100
+      : null;
 
   const hasMandatoryBudget = Boolean(budgetReq && (budgetReq.priority === 'MUST_HAVE' || Boolean(maxBudgetPerNight || totalStayBudget)));
   const hasMandatoryCapacity = Boolean((adultsReq && adultsReq.priority === 'MUST_HAVE') || (childrenReq && childrenReq.priority === 'MUST_HAVE'));
@@ -138,6 +145,12 @@ export function mapCanonicalStateToParsedIntent(
     checkInDate,
     checkOutDate,
     maxBudgetPerNight: maxBudgetPerNight ?? null,
+    budgetAmount,
+    budgetScope,
+    totalStayBudget,
+    stayDurationNights,
+    stayDurationDays,
+    averageNightlyBudget,
     hasMandatoryBudget,
     hasMandatoryCapacity,
     minRoomCapacity: typeof adultsReq?.value === 'number' ? adultsReq.value + (typeof childrenReq?.value === 'number' ? childrenReq.value : 0) : undefined,
@@ -168,6 +181,41 @@ export function mapCanonicalStateToParsedIntent(
   };
 }
 
+function deriveCanonicalNightlyBudget(state: CanonicalConversationState) {
+  const budgetReq = Object.values(state?.active_requirements || {}).find(
+    (requirement) => requirement.field === 'budget' &&
+      ['ACTIVE', 'DETECTED', 'PENDING_CONFIRMATION', 'CONFLICTED'].includes(requirement.status)
+  );
+  const durationReq = Object.values(state?.active_requirements || {}).find(
+    (requirement) => requirement.field === 'stay_duration' &&
+      ['ACTIVE', 'DETECTED', 'PENDING_CONFIRMATION', 'CONFLICTED'].includes(requirement.status)
+  );
+  if (!budgetReq) return null;
+
+  const value = budgetReq.value;
+  const amount = typeof value === 'number' ? value : value?.amount ?? budgetReq.budget_metadata?.amount;
+  const rawScope = value?.scope ?? budgetReq.budget_metadata?.scope ?? 'UNSPECIFIED';
+  const scope = String(rawScope).toUpperCase();
+  const currency = value?.currency ?? 'USD';
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount <= 0) return null;
+
+  if (scope === 'PER_NIGHT') {
+    return { amount, currency, scope: 'PER_NIGHT' as const, is_derived: false, source: 'user_explicit' as const };
+  }
+  if (scope === 'TOTAL_STAY') {
+    const nights = durationReq?.value?.nights;
+    if (typeof nights !== 'number' || nights <= 0) return null;
+    return {
+      amount: Math.round((amount / nights) * 100) / 100,
+      currency,
+      scope: 'PER_NIGHT' as const,
+      is_derived: true,
+      source: 'calculated_average' as const,
+    };
+  }
+  return null;
+}
+
 /**
  * Main turn processing entrypoint.
  * Evaluates context changes, applies transitions to canonical state,
@@ -188,35 +236,33 @@ export function processCanonicalConversationTurn(
     turn_count: (currentState?.turn_count ?? 0) + 1,
   };
 
+  // Reconcile derived nightly budget from persisted canonical requirements on every turn.
+  state = { ...state, nightly_budget: deriveCanonicalNightlyBudget(state) };
+
   // 1. Classify Context Change
   const classification = classifyContextChange(input.userMessage, state);
 
-  // If vague or empty ("something nice", "hello"), return no fabricated search
+  // Vague or empty messages never trigger retrieval. If the caller explicitly
+  // requested an operation that needs missing information, track that question
+  // through the same clarification lifecycle rather than emitting an untracked prompt.
   if (classification.isVagueOrUnspecified) {
     const operation = input.targetOperation || 'GENERAL_TRAVEL_QUESTION';
     const readiness = evaluateOperationReadiness(state, operation);
+    const clarificationResult = manageClarificationForReadiness(state, {
+      userMessage: input.userMessage,
+      readiness,
+      operation,
+      sourceMessageId: input.sourceMessageId,
+      signals: classification.signals,
+    });
     return {
-      updatedState: state,
+      updatedState: clarificationResult.updatedState,
       readiness,
       classification,
-      parsedIntent: mapCanonicalStateToParsedIntent(state, input.userMessage),
-      clarificationPrompt: 'I would love to help you plan! Which city or destination are you and your family considering?',
+      parsedIntent: mapCanonicalStateToParsedIntent(clarificationResult.updatedState, input.userMessage),
+      clarificationPrompt: clarificationResult.clarificationPrompt,
       shouldProceedWithSearch: false,
     };
-  }
-
-  // 2. Check pending clarifications against incoming customer response
-  for (const [field, clarif] of Object.entries(state.clarifications)) {
-    if (clarif.status === 'PENDING') {
-      const matchingSignal = classification.signals.find((s) => s.field === field);
-      if (matchingSignal) {
-        state = recordClarificationResponse(state, {
-          field,
-          response: input.userMessage,
-          isResolved: true,
-        });
-      }
-    }
   }
 
   // 3. Apply Lifecycle Transitions for each classified signal
@@ -227,13 +273,15 @@ export function processCanonicalConversationTurn(
         signal.field,
         signal.value,
         signal.reason,
-        input.sourceMessageId
+        input.sourceMessageId,
+        signal.budget_metadata
       );
       state = conflictRes.updatedState;
     } else {
       const transitionRes = applyRequirementTransition(state, {
         field: signal.field,
         value: signal.value,
+        budget_metadata: signal.budget_metadata,
         priority: signal.priority,
         provenance: signal.provenance,
         confidence: signal.confidence,
@@ -246,6 +294,10 @@ export function processCanonicalConversationTurn(
       state = transitionRes.updatedState;
     }
   }
+
+  // Recompute derived nightly budget after every canonical budget/duration transition.
+  // The source budget requirement is never mutated by this calculation.
+  state = { ...state, nightly_budget: deriveCanonicalNightlyBudget(state) };
 
   // 4. Determine Target Operation
   const targetOp: TravelOperation = input.targetOperation || (
@@ -278,21 +330,16 @@ export function processCanonicalConversationTurn(
     };
   }
 
-  // 6. Manage Clarifications if needed
-  let clarificationPrompt: string | undefined;
-  if (readiness.status === 'INSUFFICIENT_INPUT' || readiness.status === 'CONFLICTED' || readiness.status === 'NEEDS_CLARIFICATION') {
-    if (readiness.clarification_needed) {
-      const clarifRes = recordClarificationQuestion(state, {
-        field: readiness.clarification_needed.field,
-        question: readiness.clarification_needed.suggested_question,
-        reason: readiness.clarification_needed.reason,
-      });
-      state = clarifRes.updatedState;
-      clarificationPrompt = clarifRes.shouldAsk
-        ? readiness.clarification_needed.suggested_question
-        : clarifRes.alternativeNextStep;
-    }
-  }
+  // 6. Manage clarification responses and questions through one lifecycle owner.
+  const clarificationResult = manageClarificationForReadiness(state, {
+    userMessage: input.userMessage,
+    readiness,
+    operation: targetOp,
+    sourceMessageId: input.sourceMessageId,
+    signals: classification.signals,
+  });
+  state = clarificationResult.updatedState;
+  const clarificationPrompt = clarificationResult.clarificationPrompt;
 
   const parsedIntent = mapCanonicalStateToParsedIntent(state, input.userMessage);
   const shouldProceedWithSearch = readiness.status === 'READY' && readiness.can_proceed;

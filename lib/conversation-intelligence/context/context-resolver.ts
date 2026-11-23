@@ -62,7 +62,7 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
 
   // 6. Context Merging (Module 04)
   const existingEntities = existingContext?.context || {};
-  const mergedEntities = mergeContextEntities(existingEntities, freshEntities, sourceMessageId);
+  const mergedEntities = mergeContextEntities(existingEntities, freshEntities, sourceMessageId, userMessage);
 
   // 7. Requirement Lifecycle & Tombstones (Module 06)
   const existingActive = existingContext?.requirements?.filter(r => r.status !== 'REMOVED') || [];
@@ -117,6 +117,14 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
       updatedRequirementsResult.activeRequirements,
       updatedRequirementsResult.removedRequirements,
       'parking',
+      sourceMessageId
+    );
+  }
+  if (/\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|do\s+not\s+need|drop)\s+(?:(?:a|an|the)\s+)?(?:complimentary\s+|free\s+)?breakfast\b/i.test(lower)) {
+    updatedRequirementsResult = removeRequirementWithTombstone(
+      updatedRequirementsResult.activeRequirements,
+      updatedRequirementsResult.removedRequirements,
+      'breakfast',
       sourceMessageId
     );
   }
@@ -240,8 +248,10 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
     context: {
       destination: mergedEntities.destination,
       travel_dates: mergedEntities.travel_dates,
+      stay_duration: mergedEntities.stay_duration,
       travelers: mergedEntities.travelers,
       budget: mergedEntities.budget,
+      nightly_budget: mergedEntities.nightly_budget,
       trip_type: mergedEntities.trip_type,
     },
     requirements: [
@@ -266,5 +276,6 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
         : undefined,
     },
     lifecycle_history: combinedHistory,
+    clarifications: existingContext?.clarifications || {},
   };
 }
