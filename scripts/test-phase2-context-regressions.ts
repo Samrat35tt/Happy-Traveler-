@@ -47,6 +47,7 @@ test('explicit hotel search authorizes inventory search', () => {
     intent: 'NEW_TRAVEL_SEARCH',
     travelIntent: validDestinationTravelIntent,
     hasCriticalMissing: false,
+    isExplicitSearchAuthorized: true,
   });
   assert.equal(result.isSearchAuthorized, true);
 });
