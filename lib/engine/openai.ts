@@ -1,4 +1,4 @@
-import { resolveCurrencyCode } from '../utils/currency';
+import { parseMoneyAmount, resolveCurrencyCode } from '../utils/currency';
 import OpenAI from 'openai';
 import { ParsedTripIntent, UserFamilyContext } from './types';
 
@@ -678,6 +678,12 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
     const isNeg = currencyMatch[1].includes('-');
     const val = parseInt(currencyMatch[1].replace(/[^0-9]/g, ''), 10);
     maxBudget = isNeg || val <= 0 ? 0 : val;
+  }
+
+  // International currency formats (₹, €, £, AED, ISO codes, and suffix codes).
+  if (maxBudget === null) {
+    const parsedMoney = parseMoneyAmount(message);
+    if (parsedMoney) maxBudget = parsedMoney.amount;
   }
 
   // Budget scope is explicit; an amount alone is never a nightly limit.
