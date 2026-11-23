@@ -430,10 +430,14 @@ function generateRequirementSummaryText(
     const rawScope = typeof value === 'object' && value !== null ? value.scope : meta?.scope;
     const scope = String(rawScope || 'UNSPECIFIED').toUpperCase();
     const nightly = activeCanonicalState.nightly_budget;
+    const canonicalBudgetIntent = mapCanonicalStateToParsedIntent(activeCanonicalState);
+    const derivedNightlyAmount = nightly?.is_derived && typeof nightly.amount === 'number'
+      ? nightly.amount
+      : canonicalBudgetIntent.averageNightlyBudget;
     if (typeof amount === 'number') {
       if (scope === 'TOTAL_STAY') {
-        const average = nightly?.is_derived && typeof nightly.amount === 'number'
-          ? ' (approx. ' + formatMoney(nightly.amount, nightly.currency || currency) + '/night)'
+        const average = typeof derivedNightlyAmount === 'number'
+          ? ' (approx. ' + formatMoney(Math.round(derivedNightlyAmount), nightly?.currency || currency) + '/night)'
           : '';
         budgetDisplay = formatMoney(amount, currency) + ' total stay' + average +
           ' (' + (isBudgetMandatory ? 'Mandatory' : 'Preferred') + ')';
