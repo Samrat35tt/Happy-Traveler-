@@ -31,6 +31,9 @@ assert.equal(resolveCurrencyCode('Budget is 30000 for the entire stay'), null,
   'Unspecified currency must not silently become USD');
 assert.equal(parseMoneyAmount('Budget is 30000 for the entire stay'), null,
   'An amount without currency marker should not be treated as currency-aware money');
+const fullTripText = parseMoneyAmount('I am planning a 5-night trip. Total accommodation budget: ₹30,000 INR.');
+assert.deepEqual(fullTripText, { amount: 30000, currency: 'INR' },
+  'A trip duration must not be mistaken for a budget amount');
 
 const goaPrompt = `I am planning a 5-night trip to Goa, India.
 Total accommodation budget: ₹30,000 INR for the entire 5-night stay.
