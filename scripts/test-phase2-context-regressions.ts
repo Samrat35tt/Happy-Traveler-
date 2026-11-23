@@ -10,7 +10,7 @@ import { classifyContextChange } from '../lib/engine/canonical-state/change-clas
 import { createEmptyCanonicalState, getActiveRequirementForField } from '../lib/engine/canonical-state/lifecycle-engine';
 import { processCanonicalConversationTurn, mapCanonicalStateToParsedIntent } from '../lib/engine/canonical-state/canonical-state-engine';
 import { ensureCanonicalContext, adaptContextToCanonicalState } from '../lib/conversation-intelligence';
-import { resolveConversationTurn } from '../lib/conversation-intelligence/context/context-resolver';
+import { resolveConversationTurn, shouldIgnoreSavedFamilyContext, explicitlyExcludesChildren } from '../lib/conversation-intelligence/context/context-resolver';
 
 const history = [{ sender: 'user' as const, text: 'We are planning a family trip to Miami.' }];
 
@@ -18,6 +18,15 @@ function test(name: string, fn: () => void) {
   fn();
   console.log(`PASS ${name}`);
 }
+
+
+test('explicit opt-out prevents saved family preferences from being reused', () => {
+  const message = 'Do not use any previous family preferences unless I explicitly confirm them.';
+  assert.equal(shouldIgnoreSavedFamilyContext(message), true);
+  assert.equal(explicitlyExcludesChildren(message), true);
+  assert.equal(explicitlyExcludesChildren('There are exactly 2 adults and 0 children.'), true);
+  assert.equal(explicitlyExcludesChildren('We are travelling with two children.'), false);
+});
 
 // The Review Panel and retrieval engine must use the same explicit authorization policy.
 const validDestinationTravelIntent = { destination: { resolvedDestination: 'Orlando, FL' } } as any;
