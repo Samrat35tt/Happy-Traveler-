@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedUser, isUserSuspended } from '@/lib/auth/server-auth';
+import { createAdminClient } from '@/lib/supabase/admin';
 import {
   getExplicitUserPreferences,
   updateExplicitUserPreferences,
@@ -33,12 +34,19 @@ export async function GET(req: NextRequest) {
     }
 
     const explicitPreferences = getExplicitUserPreferences(user.id);
+    const adminClient = createAdminClient();
+    const { data: persistedProfile, error: persistedProfileError } = await adminClient
+      .from('profiles').select('explicit_preferences').eq('id', user.id).maybeSingle();
+    if (persistedProfileError) throw persistedProfileError;
+    const persistedPreferences = persistedProfile?.explicit_preferences;
+    const durablePreferences = persistedPreferences && typeof persistedPreferences === 'object'
+      ? { ...explicitPreferences, ...persistedPreferences } : explicitPreferences;
     const travelerUnderstanding = await buildTravelerUnderstanding(user.id, supabase);
 
     return NextResponse.json({
       success: true,
-      personalizationEnabled: explicitPreferences.personalizationEnabled !== false,
-      explicitPreferences,
+      personalizationEnabled: durablePreferences.personalizationEnabled !== false,
+      explicitPreferences: durablePreferences,
       travelerUnderstanding,
     });
   } catch (err: any) {
@@ -146,6 +154,14 @@ export async function PATCH(req: NextRequest) {
     }
 
     const saved = updateExplicitUserPreferences(user.id, updates);
+    const adminClient = createAdminClient();
+    const { error: preferencesWriteError } = await adminClient.from('profiles').upsert({
+      id: user.id,
+      email: user.email,
+      explicit_preferences: saved,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'id' });
+    if (preferencesWriteError) throw preferencesWriteError;
 
     // If travelStyle was updated, also update profiles table if supabase client is active
     if (updates.travelStyle && supabase) {
