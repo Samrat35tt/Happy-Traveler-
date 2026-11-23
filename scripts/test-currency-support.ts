@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { parseMoneyAmount, resolveCurrencyCode, formatMoney } from '../lib/utils/currency';
 import { extractTripEntities } from '../lib/conversation-intelligence/extraction/entity-extractor';
+import { fallbackRuleBasedParser } from '../lib/engine/openai';
 
 const cases: Array<[string, number, string]> = [
   ['₹30,000 INR', 30000, 'INR'],
@@ -42,6 +43,14 @@ const extracted = extractTripEntities(goaPrompt);
 assert.equal(extracted.budget?.value.amount, 30000);
 assert.equal(extracted.budget?.value.currency, 'INR');
 assert.equal(extracted.budget?.value.scope, 'total_stay');
+
+const fallbackGoa = fallbackRuleBasedParser(
+  'Goa trip for 5 nights. Total accommodation budget ₹30,000 INR for the entire stay.',
+  []
+);
+assert.equal(fallbackGoa.budgetAmount, 30000);
+assert.equal(fallbackGoa.budgetCurrency, 'INR');
+assert.equal(fallbackGoa.budgetScope, 'TOTAL_STAY');
 
 assert.match(formatMoney(30000, 'INR', 'en-IN'), /₹/);
 assert.match(formatMoney(1250, 'EUR', 'en-IE'), /€/);
