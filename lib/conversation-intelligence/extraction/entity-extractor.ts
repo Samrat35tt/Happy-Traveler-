@@ -64,14 +64,14 @@ export function normalizeBengaliDigitsAndWords(text: string): string {
   res = res.replace(/\s+(?:আর|এবং)\s+/g, ' and ');
 
   // Normalize Bengali child count phrases
-  res = res.replace(/(?:দুটি|দুটো|দুই|২)\s*(?:জন\s*)?(?:বাচ্চা|শিশু|সন্তান|kids?|children)/gi, '2 children');
+  res = res.replace(/(?:দুইটি|দুটি|দুটো|দুই|twoটি|২)\s*(?:জন\s*)?(?:বাচ্চা|শিশু|সন্তান|kids?|children)/gi, '2 children');
   res = res.replace(/(?:তিনটি|তিনটে|তিন|৩)\s*(?:জন\s*)?(?:বাচ্চা|শিশু|সন্তান|kids?|children)/gi, '3 children');
   res = res.replace(/(?:চারটি|চারটে|চার|৪)\s*(?:জন\s*)?(?:বাচ্চা|শিশু|সন্তান|kids?|children)/gi, '4 children');
   res = res.replace(/(?:পাঁচটি|পাঁচটে|পাঁচ|৫)\s*(?:জন\s*)?(?:বাচ্চা|শিশু|সন্তান|kids?|children)/gi, '5 children');
   res = res.replace(/(?:একটি|এক|১)\s*(?:জন\s*)?(?:বাচ্চা|শিশু|সন্তান|kids?|children)/gi, '1 child');
 
   // Reverse pattern: "kids দুটো" / "children ২ জন"
-  res = res.replace(/(?:kids?|children|বাচ্চা|শিশু|সন্তান)\s*(?:দুটি|দুটো|দুই|২)(?:\s*জন)?/gi, '2 children');
+  res = res.replace(/(?:kids?|children|বাচ্চা|শিশু|সন্তান)\s*(?:দুইটি|দুটি|দুটো|দুই|twoটি|২)(?:\s*জন)?/gi, '2 children');
   res = res.replace(/(?:kids?|children|বাচ্চা|শিশু|সন্তান)\s*(?:তিনটি|তিনটে|তিন|৩)(?:\s*জন)?/gi, '3 children');
   res = res.replace(/(?:kids?|children|বাচ্চা|শিশু|সন্তান)\s*(?:চারটি|চারটে|চার|৪)(?:\s*জন)?/gi, '4 children');
   res = res.replace(/(?:kids?|children|বাচ্চা|শিশু|সন্তান)\s*(?:একটি|এক|১)(?:\s*জন)?/gi, '1 child');
@@ -322,8 +322,8 @@ export function extractTripEntities(
   const indexedChildAgeMatch = normalized.match(/\b(?:first|older|eldest|oldest|second|younger|youngest)\s+child\s+(?:is\s+(?:actually\s+)?|age(?:d)?\s*)([0-9]+)\b/i);
   const agesMatch =
     indexedChildAgeMatch ||
-    lower.match(/(?:(?:the\s+)?(?:kids?|children|they)\s+(?:are|is)|ages?|aged?)\s*([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)/i) ||
-    lower.match(/\b([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)\s*(?:years?\s*old|yo)\b/i);
+    normalized.match(/(?:(?:the\s+)?(?:kids?|children|they)\s+(?:are|is)|ages?|aged?)\s*([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)/i) ||
+    normalized.match(/\b([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)\s*(?:years?\s*old|yo)\b/i);
 
     if (agesMatch) {
       const matchedSegment = agesMatch[1] || agesMatch[0];
