@@ -1170,7 +1170,7 @@ export async function runHappyTravelerEngine(
     if (needsVerificationHotels.length > 0) {
       const unverifiedItems: string[] = [];
       if (parsedIntent.hasMandatoryBudget && parsedIntent.maxBudgetPerNight) {
-        unverifiedItems.push(`Live rate verification for budget ($${parsedIntent.maxBudgetPerNight}/night)`);
+        unverifiedItems.push(`Live rate verification for budget (${formatCurrencyAmount(parsedIntent.maxBudgetPerNight, parsedIntent.budgetCurrency || 'UNKNOWN')}/night)`);
       }
       if (parsedIntent.hasMandatoryCapacity && parsedIntent.minRoomCapacity) {
         unverifiedItems.push(`Room setup verification for party size (${parsedIntent.minRoomCapacity} guests)`);
@@ -1199,7 +1199,7 @@ export async function runHappyTravelerEngine(
 
     const unmetRequirements: string[] = [];
     if (parsedIntent.hasMandatoryBudget && parsedIntent.maxBudgetPerNight) {
-      unmetRequirements.push(`Nightly budget under $${parsedIntent.maxBudgetPerNight}`);
+      unmetRequirements.push(`Nightly budget under ${formatCurrencyAmount(parsedIntent.maxBudgetPerNight, parsedIntent.budgetCurrency || 'UNKNOWN')}`);
     }
     if (parsedIntent.requiresFullKitchen || parsedIntent.requiresKitchen) {
       unmetRequirements.push('Full in-suite kitchen');
@@ -1983,9 +1983,9 @@ STRICT STYLE & FORMAT INSTRUCTIONS:
         const priceType = topHotel.price_type || topHotel.evaluationDetail?.priceClassification || 'STATIC_SEED';
         const isVerified = priceType === 'VERIFIED_APPLICABLE' || priceType === 'LIVE_BOOKABLE' || topHotel.is_verified_rate || topHotel.isVerifiedRate;
         if (isVerified) {
-          relevantBullets.push(`• 💰 Rate: $${topHotel.starting_price}/night (verified applicable rate for requested stay)`);
+          relevantBullets.push(`• 💰 Rate: ${formatCurrencyAmount(topHotel.starting_price, topHotel.currency || 'UNKNOWN')}/night (verified applicable rate for requested stay)`);
         } else {
-          relevantBullets.push(`• 💰 Indicative Base Rate: ~$${topHotel.starting_price}/night (indicative catalog rate; not guaranteed — live rate for your dates and room setup requires confirmation)`);
+          relevantBullets.push(`• 💰 Indicative Base Rate: ~${formatCurrencyAmount(topHotel.starting_price, topHotel.currency || 'UNKNOWN')}/night (indicative catalog rate; not guaranteed — live rate for your dates and room setup requires confirmation)`);
         }
       } else {
         relevantBullets.push(`• 💰 Rate: Live booking rate unlisted; requires confirmation with property`);
