@@ -708,7 +708,6 @@ export async function runHappyTravelerEngine(
   }
 
   // Reconcile family profile members when query didn't explicitly override
-  const lowerMsgForFamily = userMessage.toLowerCase();
   const hasNoKidsOverride = explicitlyExcludesChildren(userMessage);
 
   if (!hasNoKidsOverride && Array.isArray(familyContext?.familyMembers) && familyContext.familyMembers.length > 0) {
