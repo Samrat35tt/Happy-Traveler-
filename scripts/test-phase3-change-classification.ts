@@ -116,6 +116,32 @@ test('explicit kitchen removal creates a tombstone and explicit re-addition rest
   assert.equal(Object.values(readded.updatedState.removed_requirements).some((r) => r.field === 'kitchen'), false);
 });
 
+
+test('Goa destination and INR total-stay budget are classified correctly', () => {
+  const result = processCanonicalConversationTurn(createEmptyCanonicalState('goa-inr-test'), {
+    userMessage: 'I am planning a trip to Goa, India with a total accommodation budget of ₹30,000 INR for the entire stay.',
+    targetOperation: 'HOTEL_DISCOVERY',
+  });
+  const destination = Object.values(result.updatedState.active_requirements).find(r => r.field === 'destination');
+  const budget = Object.values(result.updatedState.active_requirements).find(r => r.field === 'budget');
+  assert.equal(destination?.value, 'Goa, India');
+  assert.equal(budget?.value, 30000);
+  assert.equal(budget?.budget_metadata?.currency, 'INR');
+  assert.equal(budget?.budget_metadata?.scope, 'TOTAL_STAY');
+});
+
+test('combined negative kitchen and laundry wording removes both active requirements', () => {
+  const initial = stateWith(requirement('destination', 'Goa, India'), requirement('kitchen', 'COOKING_FACILITIES'), requirement('laundry', 'UNKNOWN_LAUNDRY_TYPE'));
+  const result = processCanonicalConversationTurn(initial, {
+    userMessage: 'Kitchen and laundry are not required.',
+    targetOperation: 'HOTEL_DISCOVERY',
+  });
+  assert.equal(Object.values(result.updatedState.active_requirements).some(r => r.field === 'kitchen'), false);
+  assert.equal(Object.values(result.updatedState.active_requirements).some(r => r.field === 'laundry'), false);
+  assert.equal(Object.values(result.updatedState.removed_requirements).some(r => r.field === 'kitchen' && r.status === 'REMOVED'), true);
+  assert.equal(Object.values(result.updatedState.removed_requirements).some(r => r.field === 'laundry' && r.status === 'REMOVED'), true);
+});
+
 test('low-confidence inferred requirements cannot become active', () => {
   const initial = createEmptyCanonicalState('wp2-low-confidence');
   const result = applyRequirementTransition(initial, {
