@@ -1640,7 +1640,7 @@ async function synthesizePersonalizedReply(
             failedReasons.push(`Kids club requirement not met: Age boundaries (${h.kids_club_age_range || 'restricted'}) do not cover your children's ages.`);
           }
         }
-        if (ev.budgetStatus === 'FAIL') {
+        if (ev.budgetStatus === 'FAIL' && typeof h.starting_price === 'number' && typeof intent.maxBudgetPerNight === 'number') {
           failedReasons.push(`Budget limit exceeded: Starting price ${formatCurrencyAmount(h.starting_price, h.currency || 'UNKNOWN')}/night exceeds specified limit of ${formatCurrencyAmount(intent.maxBudgetPerNight, intent.budgetCurrency || 'UNKNOWN')}/night.`);
         }
         if (ev.infantCareStatus === 'FAIL') {
