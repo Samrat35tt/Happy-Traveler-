@@ -2,6 +2,7 @@ export const dynamic = 'force-dynamic';
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthenticatedUser, isUserSuspended } from '@/lib/auth/server-auth';
+import { createAdminClient } from '@/lib/supabase/admin';
 import fs from 'fs';
 import path from 'path';
 
@@ -76,11 +77,12 @@ export async function GET(req: NextRequest) {
     let dbTrips: any[] = [];
 
     try {
-      const { data, error } = await supabase
+      const adminClient = createAdminClient();
+      const { data, error } = adminClient ? await adminClient
         .from('trips')
         .select('*')
         .eq('user_id', user.id)
-        .order('start_date', { ascending: true });
+        .order('start_date', { ascending: true }) : { data: null, error: null };
 
       if (!error && Array.isArray(data)) {
         dbTrips = data;
@@ -177,7 +179,8 @@ export async function POST(req: NextRequest) {
 
     // 2. Persist to Supabase with valid column names
     try {
-      await supabase.from('trips').insert({
+      const adminClient = createAdminClient();
+      if (adminClient) await adminClient.from('trips').insert({
         user_id: user.id,
         title: newTrip.title,
         destination: newTrip.destination,
@@ -231,7 +234,8 @@ export async function DELETE(req: NextRequest) {
 
     // 2. Remove from Supabase
     try {
-      await supabase
+      const adminClient = createAdminClient();
+      if (adminClient) await adminClient
         .from('trips')
         .delete()
         .eq('user_id', user.id)
