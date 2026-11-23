@@ -575,8 +575,19 @@ export default function HappyTravelerApp() {
           writeUserScopedCache(CACHE_KEYS.USER_PROFILE, user.id, nextUser);
 
           if (savedRes.status === "fulfilled" && savedRes.value?.success && Array.isArray(savedRes.value.savedHotels)) {
-            setSavedHotels(savedRes.value.savedHotels);
-            writeUserScopedCache(CACHE_KEYS.SAVED_HOTELS, user.id, savedRes.value.savedHotels);
+            const mappedSavedHotels = savedRes.value.savedHotels.map((item: any) => {
+              const hotel = item.hotels || {};
+              return {
+                ...hotel,
+                id: item.hotel_id || hotel.id,
+                name: hotel.name || "Hotel Record",
+                location: hotel.location || hotel.destination || "",
+                imageUrl: hotel.image_url || "",
+                notes: item.notes || "",
+              };
+            });
+            setSavedHotels(mappedSavedHotels);
+            writeUserScopedCache(CACHE_KEYS.SAVED_HOTELS, user.id, mappedSavedHotels);
           }
 
           if (tripsRes.status === "fulfilled" && tripsRes.value?.success && Array.isArray(tripsRes.value.trips)) {
@@ -782,48 +793,60 @@ export default function HappyTravelerApp() {
       showToast("This account is suspended. Please connect to support.");
       return;
     }
-    const isAlreadySaved = savedHotels.some((h) => h.id === hotel.id);
-    if (isAlreadySaved) {
-      const updated = savedHotels.filter((h) => h.id !== hotel.id);
-      setSavedHotels(updated);
-      if (isValidUserUuid(currentUser?.id)) {
-        writeUserScopedCache(CACHE_KEYS.SAVED_HOTELS, currentUser.id, updated);
-        try {
-          await fetch(`/api/user/saved-hotels?hotelId=${encodeURIComponent(hotel.id)}`, {
-            method: "DELETE",
-          });
-        } catch (e) {
-          console.warn("Unsave error:", e);
+    if (!isValidUserUuid(currentUser?.id)) {
+      showToast("Please sign in again before changing saved hotels.");
+      return;
+    }
+
+    const isAlreadySaved = savedHotels.some((item) => item.id === hotel.id);
+    try {
+      if (isAlreadySaved) {
+        const response = await fetch(`/api/user/saved-hotels?hotelId=${encodeURIComponent(hotel.id)}`, {
+          method: "DELETE",
+        });
+        const result = await response.json().catch(() => null);
+        if (!response.ok || !result?.success) {
+          showToast(result?.error || "Could not remove this hotel. Please try again.");
+          return;
         }
+
+        const updated = savedHotels.filter((item) => item.id !== hotel.id);
+        setSavedHotels(updated);
+        writeUserScopedCache(CACHE_KEYS.SAVED_HOTELS, currentUser.id, updated);
+        showToast(`Removed ${hotel.name} from your Saved Hotels!`);
+        trackClientEvent("HOTEL_REMOVED_FROM_SHORTLIST", { hotelId: hotel.id, hotelName: hotel.name });
+        return;
       }
-      showToast(`Removed ${hotel.name} from your Saved Hotels!`);
-      trackClientEvent("HOTEL_REMOVED_FROM_SHORTLIST", { hotelId: hotel.id, hotelName: hotel.name });
-    } else {
+
+      const response = await fetch("/api/user/saved-hotels", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          hotelId: hotel.id,
+          notes: "Saved from chat: " + hotel.name,
+          hotelData: hotel,
+        }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.success) {
+        showToast(result?.error || "Could not save this hotel. Please try again.");
+        return;
+      }
+
       const savedItem = {
         ...hotel,
+        id: result.saved?.hotel_id || hotel.id,
         tripTag: hotel.location?.toLowerCase().includes("miami") ? "miami" : "orlando",
-        notes: `Saved from chat: ${hotel.name}`,
+        notes: result.saved?.notes || `Saved from chat: ${hotel.name}`,
       };
-      const updated = [savedItem, ...savedHotels.filter((h) => h.id !== hotel.id)];
+      const updated = [savedItem, ...savedHotels.filter((item) => item.id !== hotel.id)];
       setSavedHotels(updated);
-      if (isValidUserUuid(currentUser?.id)) {
-        writeUserScopedCache(CACHE_KEYS.SAVED_HOTELS, currentUser.id, updated);
-        try {
-          await fetch("/api/user/saved-hotels", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              hotelId: hotel.id,
-              notes: "Saved from chat: " + hotel.name,
-              hotelData: hotel,
-            }),
-          });
-        } catch (e) {
-          console.warn("Save error:", e);
-        }
-      }
+      writeUserScopedCache(CACHE_KEYS.SAVED_HOTELS, currentUser.id, updated);
       showToast(`Saved ${hotel.name} to your Saved Hotels!`);
       trackClientEvent("HOTEL_SAVED", { hotelId: hotel.id, hotelName: hotel.name });
+    } catch (e) {
+      console.warn("Saved hotel persistence error:", e);
+      showToast("Could not update saved hotels. Please try again.");
     }
   };
 
