@@ -121,6 +121,7 @@ async function runAllTests() {
       rating: 4.8,
       review_count: 3000,
       starting_price: 350,
+      currency: 'USD',
       kids_club_age_range: 'Ages 4–12', // Notice en-dash (\u2013)
       infant_care_status: 'Available',
       connecting_rooms_status: 'Guaranteed at booking',
@@ -131,6 +132,7 @@ async function runAllTests() {
     const intent: ParsedTripIntent = {
       destination: 'Orlando, FL',
       maxBudgetPerNight: 400,
+      budgetCurrency: 'USD',
       minRating: null,
       kidsAges: [5, 8],
       requiresInfantCare: false,
@@ -157,6 +159,7 @@ async function runAllTests() {
       rating: 4.5,
       review_count: 1000,
       starting_price: 250,
+      currency: 'USD',
       kids_club_age_range: 'None',
       infant_care_status: 'Not Available', // Must NOT match!
       connecting_rooms_status: 'Not Available',
@@ -167,6 +170,7 @@ async function runAllTests() {
     const intent: ParsedTripIntent = {
       destination: 'Orlando, FL',
       maxBudgetPerNight: 300,
+      budgetCurrency: 'USD',
       minRating: null,
       kidsAges: [1],
       requiresInfantCare: true,
@@ -191,6 +195,7 @@ async function runAllTests() {
       rating: 4.5,
       review_count: 500,
       starting_price: 200,
+      currency: 'USD',
       kids_club_age_range: 'None',
       infant_care_status: 'Available',
       connecting_rooms_status: 'Not Available', // Must strictly reject!
@@ -225,6 +230,7 @@ async function runAllTests() {
       rating: 4.8,
       review_count: 800,
       starting_price: 280,
+      currency: 'USD',
       kids_club_age_range: '4-12',
       infant_care_status: 'Yes',
       connecting_rooms_status: 'Guaranteed at booking',
@@ -300,6 +306,7 @@ async function runAllTests() {
     const turn2Intent: ParsedTripIntent = {
       destination: null,
       maxBudgetPerNight: 350,
+      budgetCurrency: 'USD',
       minRating: null,
       kidsAges: [],
       requiresInfantCare: false,
@@ -327,6 +334,7 @@ async function runAllTests() {
       category: 'Resort',
       rating: 4.8,
       starting_price: 180,
+      currency: 'USD',
       kids_club_age_range: '4-12 years',
       infant_care_status: 'Available',
       connecting_rooms_status: 'Guaranteed at booking',
@@ -362,6 +370,7 @@ async function runAllTests() {
       category: 'Resort',
       rating: 4.8,
       starting_price: 250,
+      currency: 'USD',
       status: 'Active',
     });
     syncAddedHotel({
@@ -372,6 +381,7 @@ async function runAllTests() {
       category: 'Hotel',
       rating: 4.7,
       starting_price: 280,
+      currency: 'USD',
       status: 'Active',
     });
 
@@ -413,6 +423,7 @@ async function runAllTests() {
       rating: 4.9,
       review_count: 4200,
       starting_price: 310,
+      currency: 'USD',
       is_verified_rate: true,
       price_type: 'VERIFIED_APPLICABLE' as const,
       room_setup: 'Family Suites (Max occupancy 6 guests)',
@@ -452,6 +463,7 @@ async function runAllTests() {
       category: 'Resort',
       rating: 4.8,
       starting_price: 380,
+      currency: 'USD',
       is_verified_rate: true,
       price_type: 'VERIFIED_APPLICABLE' as const,
       room_setup: 'Family Suites (Max occupancy 6 guests)',
