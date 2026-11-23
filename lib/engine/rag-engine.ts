@@ -14,6 +14,7 @@ import {
   ClaimProvenance,
   HotelPriceType,
 } from './types';
+import { formatMoney as formatCurrencyAmount } from '../utils/currency';
 
 /**
  * Enterprise Deterministic Classifiers for Strict Mandatory Requirements
@@ -897,6 +898,8 @@ export function resolveHotelPriceClassification(
     rawPrice = null;
   }
   const numericPrice = rawPrice !== null ? Number(rawPrice) : null;
+  const priceCurrency = hotel.currency || 'UNKNOWN';
+  const formattedPrice = numericPrice === null ? '' : formatCurrencyAmount(numericPrice, priceCurrency);
 
   const explicitType = hotel.price_type || hotel.priceType;
   let priceType: HotelPriceType;
@@ -930,16 +933,16 @@ export function resolveHotelPriceClassification(
     notes = 'Nightly price is unlisted or missing in property catalog.';
   } else if (isRoomConfigUnknown) {
     isReliableApplicablePrice = false;
-    notes = `Nightly price ($${numericPrice}) is recorded, but room configuration for family party is unknown; actual rate requires room confirmation.`;
+    notes = `Nightly price (${formattedPrice}) is recorded, but room configuration for family party is unknown; actual rate requires room confirmation.`;
   } else if (priceType === 'LIVE_BOOKABLE') {
     isReliableApplicablePrice = true;
-    notes = `Live bookable rate confirmed: $${numericPrice}/night.`;
+    notes = `Live bookable rate confirmed: ${formattedPrice}/night.`;
   } else if (priceType === 'VERIFIED_APPLICABLE') {
     isReliableApplicablePrice = true;
-    notes = `Verified applicable rate for requested stay: $${numericPrice}/night.`;
+    notes = `Verified applicable rate for requested stay: ${formattedPrice}/night.`;
   } else if (priceType === 'SOURCED_INDICATIVE') {
     isReliableApplicablePrice = false;
-    notes = `Indicative estimate only: ~$${numericPrice}/night (unverified for specific dates/room configuration; requires property confirmation).`;
+    notes = `Indicative estimate only: ~${formattedPrice}/night (unverified for specific dates/room configuration; requires property confirmation).`;
   } else {
     // STATIC_SEED / Catalog Starting Rate
     // Documented catalog starting rates are reliable for baseline budget evaluation unless flagged as indicative
@@ -950,8 +953,8 @@ export function resolveHotelPriceClassification(
     );
     isReliableApplicablePrice = !isIndicativeRate;
     notes = isReliableApplicablePrice
-      ? `Catalog starting rate: $${numericPrice}/night.`
-      : `Indicative catalog price: ~$${numericPrice}/night (requires property confirmation).`;
+      ? `Catalog starting rate: ${formattedPrice}/night.`
+      : `Indicative catalog price: ~${formattedPrice}/night (requires property confirmation).`;
   }
 
   return {
@@ -1504,10 +1507,22 @@ export function evaluateMandatoryRequirements(
   if (hasMandatoryBudget) {
     const maxBudget = intent.maxBudgetPerNight;
 
+    const requestedCurrency = String(intent.budgetCurrency || '').toUpperCase();
+    const listedCurrency = String(hotel.currency || '').toUpperCase();
     if (priceClassification.price === null) {
       budgetStatus = 'UNKNOWN';
       budgetNotes = 'Nightly price is unlisted or missing in property catalog.';
       requirementsUnknown.push('Budget (Price unlisted/unknown)');
+    } else if (!requestedCurrency || requestedCurrency === 'UNKNOWN') {
+      budgetStatus = 'UNKNOWN';
+      budgetNotes = 'Budget currency was not specified; hotel price cannot be compared safely.';
+      requirementsUnknown.push('Budget (Currency not specified; comparison unavailable)');
+    } else if (!listedCurrency || listedCurrency !== requestedCurrency) {
+      budgetStatus = 'UNKNOWN';
+      budgetNotes = !listedCurrency
+        ? 'Hotel price currency is not recorded; cross-currency comparison is unavailable.'
+        : `Hotel rate is listed in ${listedCurrency}, while the budget is in ${requestedCurrency}; no conversion was applied.`;
+      requirementsUnknown.push('Budget (Currency mismatch or hotel currency missing; comparison unavailable)');
     } else if (typeof maxBudget === 'number' && priceClassification.price > maxBudget) {
       budgetStatus = 'FAIL';
       budgetNotes = `${priceClassification.isReliableApplicablePrice ? 'Verified applicable rate' : 'Catalog starting rate'} $${priceClassification.price}/night exceeds your maximum budget of $${maxBudget}.`;
@@ -1517,12 +1532,12 @@ export function evaluateMandatoryRequirements(
       budgetStatus = 'UNKNOWN';
       budgetNotes = `${priceClassification.notes} Actual bookable rate must be confirmed.`;
       requirementsUnknown.push(
-        `Budget (${priceClassification.priceType === 'SOURCED_INDICATIVE' ? 'Indicative estimate' : 'Static catalog baseline'} ~$${priceClassification.price}/night requires rate confirmation)`
+        `Budget (${priceClassification.priceType === 'SOURCED_INDICATIVE' ? 'Indicative estimate' : 'Static catalog baseline'} ~${formatCurrencyAmount(priceClassification.price, listedCurrency)}/night requires rate confirmation)`
       );
     } else if (typeof maxBudget === 'number') {
       budgetStatus = 'PASS';
-      budgetNotes = `Verified applicable rate $${priceClassification.price}/night is within your budget of $${maxBudget}.`;
-      requirementsMet.push(`Budget (Verified $${priceClassification.price}/night <= $${maxBudget})`);
+      budgetNotes = `Verified applicable rate ${formatCurrencyAmount(priceClassification.price, listedCurrency)}/night is within your budget of ${formatCurrencyAmount(maxBudget, requestedCurrency)}.`;
+      requirementsMet.push(`Budget (Verified ${formatCurrencyAmount(priceClassification.price, listedCurrency)}/night <= ${formatCurrencyAmount(maxBudget, requestedCurrency)})`);
     }
   }
 
