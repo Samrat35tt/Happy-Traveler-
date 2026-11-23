@@ -222,6 +222,9 @@ Extraction Rules:
         ? (resolveCurrencyCode(userMessage) || 'UNKNOWN')
         : null;
     }
+    if (typeof parsed.budgetAmount === 'number' && !parsed.budgetCurrency) {
+      parsed.budgetCurrency = resolveCurrencyCode(userMessage) || 'UNKNOWN';
+    }
     const numberWords: Record<string, number> = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
     const durationMatch = userMessage.toLowerCase().match(/\b(?:stay(?:ing)?|spend(?:ing)?|trip|visit(?:ing)?)\s+(?:for\s+)?(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s*(nights?|days?|weeks?)\b/i) ||
       userMessage.toLowerCase().match(/\b(\d+|a|an|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)[ -]?(nights?|days?|weeks?)\b/i);
