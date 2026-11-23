@@ -129,7 +129,13 @@ export function mapCanonicalStateToParsedIntent(
   }
 
   const durationValue = stayDurationReq?.value;
-  const stayDurationNights = typeof durationValue?.nights === 'number' ? durationValue.nights : null;
+  const explicitStayNights = typeof durationValue?.nights === 'number' ? durationValue.nights : null;
+  const dateDerivedNights = checkInDate && checkOutDate
+    ? Math.round((Date.parse(checkOutDate) - Date.parse(checkInDate)) / (24 * 60 * 60 * 1000))
+    : null;
+  const stayDurationNights = explicitStayNights !== null
+    ? explicitStayNights
+    : (dateDerivedNights !== null && Number.isFinite(dateDerivedNights) && dateDerivedNights > 0 ? dateDerivedNights : null);
   const stayDurationDays = typeof durationValue?.days === 'number' ? durationValue.days : null;
   const averageNightlyBudget = budgetScope === 'TOTAL_STAY' && totalStayBudget !== null &&
     stayDurationNights !== null && stayDurationNights > 0

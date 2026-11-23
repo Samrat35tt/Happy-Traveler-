@@ -52,6 +52,7 @@ const KNOWN_DESTINATIONS: Record<string, string> = {
   'মায়ামি': 'Miami, FL',
   'মায়ামি': 'Miami, FL',
   'tampa': 'Tampa, FL',
+  'goa': 'Goa, India',
   'ট্যাম্পা': 'Tampa, FL',
   'san diego': 'San Diego, CA',
   'সান দিয়েগো': 'San Diego, CA',
@@ -105,8 +106,10 @@ export function classifyContextChange(
 
   // ─── 1. REMOVAL / RETRACTION DETECTION ────────────────────────────────────────
   // Kitchen removal
-  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget)\s+(?:the\s+|a\s+)?(?:proper\s+|full\s+)?(?:kitchen|cooking)\b/i.test(lower) ||
-      /\b(?:without|no)\s+kitchen\b/i.test(lower)) {
+  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|do\s+not\s+add|don't\s+add|do\s+not\s+include|don't\s+include)\s+(?:the\s+|a\s+)?(?:proper\s+|full\s+)?(?:kitchen|cooking)\b/i.test(lower) ||
+      /\b(?:without|no)\s+kitchen\b/i.test(lower) ||
+      /\bkitchen\s+and\s+laundry\s+(?:are\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower) ||
+      /\bkitchen\s+(?:is\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower)) {
     signals.push({
       changeType: 'REMOVAL',
       field: 'kitchen',
@@ -141,7 +144,10 @@ export function classifyContextChange(
   }
 
   // Laundry removal
-  if (/\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|without)\s+(?:the\s+|a\s+)?(?:laundry|washer|dryer)\b/i.test(lower)) {
+  if (/\b(?:do\s+not|don't)\s+(?:add|include)\b[^.!?]{0,100}\blaundry\b/i.test(lower) ||
+      /\b(?:no\s+longer\s+need|(?:don'?t|do\s+not)\s+need|cancel|remove|drop|skip|forget|without)\s+(?:the\s+|a\s+)?(?:laundry|washer|dryer)\b/i.test(lower) ||
+      /\bkitchen\s+and\s+laundry\s+(?:are\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower) ||
+      /\blaundry\s+(?:is\s+|are\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower)) {
     signals.push({
       changeType: 'REMOVAL',
       field: 'laundry',
@@ -1315,12 +1321,12 @@ export function classifyContextChange(
   // Scope is determined only by explicit wording, never by the amount.
   let budgetAmount: number | null = null;
   const budgetCorrectionMatch =
-    lower.match(/(?:from\s+\$?([0-9,]+)\s+to\s+\$?([0-9,]+))|(?:to\s+\$?([0-9,]+)\s+from\s+\$?([0-9,]+))/i);
-  const updateBudgetMatch = lower.match(/(?:update|change|increase|decrease|raise|make)\s+(?:the\s+)?budget\s+to\s+\$?([0-9,]+)/i);
-  const budgetAmountMatch = lower.match(/\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\b(?:budget|cap|limit)\s*(?:is|of|at|to|:|=)?\s*\$?([0-9][0-9,]*(?:\.\d{1,2})?)|([0-9][0-9,]*(?:\.\d{1,2})?)\s*(?:dollars?|usd|ডলার)/i);
+    lower.match(/(?:from\s+(?:(?:₹|inr|\$)\s*)?([0-9,]+)\s+to\s+(?:(?:₹|inr|\$)\s*)?([0-9,]+))|(?:to\s+(?:(?:₹|inr|\$)\s*)?([0-9,]+)\s+from\s+(?:(?:₹|inr|\$)\s*)?([0-9,]+))/i);
+  const updateBudgetMatch = lower.match(/(?:update|change|increase|decrease|raise|make)\s+(?:the\s+)?budget\s+to\s+(?:(?:₹|inr|\$)\s*)?([0-9,]+)/i);
+  const budgetAmountMatch = lower.match(/₹\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\binr\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\b(?:budget|cap|limit)\s*(?:is|of|at|to|:|=)?\s*(?:₹|inr\s*|\$)?([0-9][0-9,]*(?:\.\d{1,2})?)|([0-9][0-9,]*(?:\.\d{1,2})?)\s*(?:dollars?|usd|inr|rupees?|ডলার|রুপি|টাকা)/i);
   const rawBudgetAmount = budgetCorrectionMatch
     ? (budgetCorrectionMatch[2] || budgetCorrectionMatch[3])
-    : updateBudgetMatch?.[1] || budgetAmountMatch?.[1] || budgetAmountMatch?.[2] || budgetAmountMatch?.[3];
+    : updateBudgetMatch?.[1] || budgetAmountMatch?.[1] || budgetAmountMatch?.[2] || budgetAmountMatch?.[3] || budgetAmountMatch?.[4] || budgetAmountMatch?.[5];
   if (rawBudgetAmount) budgetAmount = Number(rawBudgetAmount.replace(/,/g, ''));
 
   const isBudgetRetracted = signals.some((signal) => signal.field === 'budget' && signal.isRemoval);
@@ -1330,10 +1336,11 @@ export function classifyContextChange(
     const scope: 'PER_NIGHT' | 'TOTAL_STAY' | 'UNSPECIFIED' =
       explicitlyPerNight ? 'PER_NIGHT' : explicitlyTotalStay ? 'TOTAL_STAY' : 'UNSPECIFIED';
     const value = budgetAmount;
+    const budgetCurrency = /₹|\binr\b|\brupees?\b|\brs\.?\b|রুপি|টাকা/i.test(lower) ? 'INR' : /€|\beur\b/i.test(lower) ? 'EUR' : /£|\bgbp\b/i.test(lower) ? 'GBP' : 'USD';
     const budget_metadata: TravelRequirement['budget_metadata'] =
       scope === 'UNSPECIFIED'
         ? undefined
-        : { amount: budgetAmount, currency: 'USD', scope };
+        : { amount: budgetAmount, currency: budgetCurrency, scope };
     const existingBudget = getActiveRequirementForField(state, 'budget');
     const oldAmount = typeof existingBudget?.value === 'number' ? existingBudget.value : existingBudget?.value?.amount;
     const oldScope = existingBudget?.budget_metadata?.scope || existingBudget?.value?.scope || 'UNSPECIFIED';

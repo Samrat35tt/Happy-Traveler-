@@ -42,6 +42,7 @@ const KNOWN_DESTINATIONS: Record<string, string> = {
   sandiego: 'San Diego',
   honolulu: 'Honolulu',
   tampa: 'Tampa',
+  goa: 'Goa',
   cancun: 'Cancun',
   'new york': 'New York',
   'cox bazar': "Cox's Bazar",
@@ -385,16 +386,16 @@ export function extractTripEntities(
     if (updateMatch) {
       rawVal = updateMatch[1];
     } else {
-      const budgetRegex = /\$([0-9,]+)(?:\s*(?:\/|per)\s*night|\s*(?:a\s*night|nightly))?|\b(?:budget\s*(?:is|of)?\s*\$?([0-9,]+))\b|(?:বাজেট|টাকা|ডলার)\s*(?:হলো|হবে|হচ্ছে|is)?\s*\$?([0-9,]+)|([0-9,]+)\s*(?:ডলার|বাজেট)/i;
+      const budgetRegex = /₹\s*([0-9,]+(?:\.\d{1,2})?)|\bINR\s*([0-9,]+(?:\.\d{1,2})?)|\$([0-9,]+(?:\.\d{1,2})?)(?:\s*(?:\/|per)\s*night|\s*(?:a\s*night|nightly))?|\b(?:budget\s*(?:is|of)?\s*(?:₹|INR\s*|\$)?([0-9,]+(?:\.\d{1,2})?))\b|(?:বাজেট|টাকা|ডলার)\s*(?:হলো|হবে|হচ্ছে|is)?\s*(?:₹|INR\s*|\$)?([0-9,]+(?:\.\d{1,2})?)|([0-9,]+(?:\.\d{1,2})?)\s*(?:ডলার|বাজেট|রুপি|টাকা)/i;
       const budgetMatch = normalized.match(budgetRegex);
       if (budgetMatch) {
-        rawVal = budgetMatch[1] || budgetMatch[2] || budgetMatch[3] || budgetMatch[4];
+        rawVal = budgetMatch[1] || budgetMatch[2] || budgetMatch[3] || budgetMatch[4] || budgetMatch[5] || budgetMatch[6];
       }
     }
   }
 
   if (rawVal) {
-    const amount = parseInt(rawVal.replace(/,/g, ''), 10);
+    const amount = Number.parseFloat(rawVal.replace(/,/g, ''));
 
     // Determine scope
     const isPerNight = /\b(?:per\s*night|\/night|a\s*night|nightly)\b/i.test(normalized) || /(?:প্রতি\s*রাত|\/রাত)/.test(raw);
@@ -404,7 +405,7 @@ export function extractTripEntities(
     result.budget = {
       value: {
         amount,
-        currency: 'USD',
+        currency: /₹|\bINR\b|\brupees?\b|\bRs\.?\b|রুপি|টাকা/i.test(normalized) ? 'INR' : /€|\bEUR\b/i.test(normalized) ? 'EUR' : /£|\bGBP\b/i.test(normalized) ? 'GBP' : 'USD',
         scope,
       },
       source_message_id: sourceMessageId,

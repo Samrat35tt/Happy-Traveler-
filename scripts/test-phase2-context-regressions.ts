@@ -10,6 +10,7 @@ import { classifyContextChange } from '../lib/engine/canonical-state/change-clas
 import { createEmptyCanonicalState, getActiveRequirementForField } from '../lib/engine/canonical-state/lifecycle-engine';
 import { processCanonicalConversationTurn, mapCanonicalStateToParsedIntent } from '../lib/engine/canonical-state/canonical-state-engine';
 import { ensureCanonicalContext, adaptContextToCanonicalState } from '../lib/conversation-intelligence';
+import { resolveConversationTurn, shouldIgnoreSavedFamilyContext, explicitlyExcludesChildren } from '../lib/conversation-intelligence/context/context-resolver';
 
 const history = [{ sender: 'user' as const, text: 'We are planning a family trip to Miami.' }];
 
@@ -17,6 +18,15 @@ function test(name: string, fn: () => void) {
   fn();
   console.log(`PASS ${name}`);
 }
+
+
+test('explicit opt-out prevents saved family preferences from being reused', () => {
+  const message = 'Do not use any previous family preferences unless I explicitly confirm them.';
+  assert.equal(shouldIgnoreSavedFamilyContext(message), true);
+  assert.equal(explicitlyExcludesChildren(message), true);
+  assert.equal(explicitlyExcludesChildren('There are exactly 2 adults and 0 children.'), true);
+  assert.equal(explicitlyExcludesChildren('We are travelling with two children.'), false);
+});
 
 // The Review Panel and retrieval engine must use the same explicit authorization policy.
 const validDestinationTravelIntent = { destination: { resolvedDestination: 'Orlando, FL' } } as any;
@@ -146,6 +156,49 @@ test('total accommodation budget preserves total-stay scope', () => {
 test('breakfast removal is not re-extracted as an active requirement', () => {
   const items = extractRequirementsFromMessage("We don't need breakfast anymore.");
   assert.equal(items.some(item => item.field === 'breakfast'), false);
+});
+
+
+test('Goa and INR total-stay budget are extracted without USD coercion', () => {
+  const extracted = extractTripEntities('Destination is Goa, India. My total accommodation budget is ₹30,000 INR for the entire stay.');
+  assert.equal(extracted.destination?.value, 'Goa');
+  assert.equal(extracted.budget?.value.amount, 30000);
+  assert.equal(extracted.budget?.value.currency, 'INR');
+  assert.equal(extracted.budget?.value.scope, 'total_stay');
+});
+
+test('negative kitchen and laundry instructions do not create active requirements', () => {
+  for (const message of [
+    'Do not add kitchen or laundry as requirements.',
+    'Kitchen and laundry are not required.',
+  ]) {
+    const extracted = extractRequirementsFromMessage(message);
+    assert.equal(extracted.some(item => item.field === 'kitchen'), false, message);
+    assert.equal(extracted.some(item => item.field === 'laundry'), false, message);
+  }
+});
+
+test('explicit kitchen and laundry rejection creates removal tombstones in conversation context', () => {
+  for (const [turnId, message] of [
+    ['not-required', 'Kitchen and laundry are not required.'],
+    ['do-not-add', 'Do not add kitchen or laundry as requirements.'],
+  ]) {
+    const initial = resolveConversationTurn({
+      conversationId: 'negative-amenity-regression-' + turnId,
+      turnId: 'turn-1',
+      userMessage: 'We need a kitchen and laundry facilities.',
+    });
+    const corrected = resolveConversationTurn({
+      conversationId: 'negative-amenity-regression-' + turnId,
+      turnId: 'turn-2',
+      userMessage: message,
+      existingContext: initial,
+    });
+    assert.equal(corrected.requirements.some(item => item.field === 'kitchen' && item.status !== 'REMOVED'), false, message);
+    assert.equal(corrected.requirements.some(item => item.field === 'laundry' && item.status !== 'REMOVED'), false, message);
+    assert.equal(corrected.requirements.some(item => item.field === 'kitchen' && item.status === 'REMOVED'), true, message);
+    assert.equal(corrected.requirements.some(item => item.field === 'laundry' && item.status === 'REMOVED'), true, message);
+  }
 });
 
 // Bengali numerals and connectors must preserve both children and their ages.

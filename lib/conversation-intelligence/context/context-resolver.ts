@@ -20,6 +20,18 @@ import { extractRequirementsFromMessage } from '../extraction/requirement-extrac
 import { mergeContextEntities } from './context-merger';
 import { mergeRequirementsWithLifecycle, removeRequirementWithTombstone } from '../requirements/requirement-lifecycle';
 
+export function shouldIgnoreSavedFamilyContext(message: string): boolean {
+  const lower = (message || '').toLowerCase();
+  return /\b(?:do not|don't|dont)\s+use\s+(?:any\s+)?(?:previous|saved|existing)\s+family\s+preferences\b/i.test(lower) ||
+    /\bignore\s+(?:my\s+)?(?:previous|saved|existing)\s+family\s+preferences\b/i.test(lower);
+}
+
+export function explicitlyExcludesChildren(message: string): boolean {
+  const lower = (message || '').toLowerCase();
+  return shouldIgnoreSavedFamilyContext(message) ||
+    /\b(?:no\s+(?:kids?|children)|zero\s+(?:kids?|children)|0\s*(?:kids?|children)|(?:kids?|children)\s*[:=]\s*0|just\s+(?:the\s+)?adults?|without\s+(?:kids?|children)|only\s+adults?|just\s+(?:my\s+)?partner\s+and\s+(?:me|i)|just\s+(?:the\s+)?two\s+of\s+us)\b/i.test(lower);
+}
+
 export interface ResolveTurnInput {
   conversationId: string;
   turnId: string;
@@ -81,8 +93,9 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
 
   // Kitchen removal
   if (
-    /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required)\s+(?:a\s+|an\s+|the\s+)?(?:full\s+|cooking\s+)?(?:kitchen|cooking(?: facilities)?|kitchenette)\b/i.test(lower) ||
+    /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required|do\s+not\s+add|don't\s+add|do\s+not\s+include|don't\s+include)\s+(?:a\s+|an\s+|the\s+)?(?:full\s+|cooking\s+)?(?:kitchen|cooking(?: facilities)?|kitchenette)\b/i.test(lower) ||
     /\b(?:a\s+|an\s+|the\s+)?(?:full\s+)?kitchen\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
+    /\bkitchen\s+and\s+laundry\s+(?:are\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower) ||
     /(?:কিচেন|রান্নাঘর)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw)
   ) {
     updatedRequirementsResult = removeRequirementWithTombstone(
@@ -145,8 +158,10 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
 
   // Laundry removal
   if (
+    /\b(?:do\s+not|don't)\s+(?:add|include)\b[^.!?]{0,100}\blaundry\b/i.test(lower) ||
     /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required)\s+(?:a\s+|an\s+|the\s+)?(?:in[- ]suite\s+|guest\s+)?(?:laundry|washer|dryer)\b/i.test(lower) ||
-    /\b(?:a\s+|an\s+|the\s+)?laundry\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
+    /\b(?:a\s+|an\s+|the\s+)?laundry\s+(?:is\s+|are\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required|not\s+necessary)\b/i.test(lower) ||
+    /\bkitchen\s+and\s+laundry\s+(?:are\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower) ||
     /(?:লন্ড্রি|লন্ড্রী)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw)
   ) {
     updatedRequirementsResult = removeRequirementWithTombstone(

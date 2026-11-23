@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createEmptyCanonicalState, applyRequirementTransition } from '../lib/engine/canonical-state/lifecycle-engine';
-import { processCanonicalConversationTurn } from '../lib/engine/canonical-state/canonical-state-engine';
+import { processCanonicalConversationTurn, mapCanonicalStateToParsedIntent } from '../lib/engine/canonical-state/canonical-state-engine';
 import { CanonicalConversationState, TravelRequirement } from '../lib/engine/canonical-state/types';
 
 function test(name: string, fn: () => void) {
@@ -116,6 +116,37 @@ test('explicit kitchen removal creates a tombstone and explicit re-addition rest
   assert.equal(Object.values(readded.updatedState.removed_requirements).some((r) => r.field === 'kitchen'), false);
 });
 
+
+test('Goa destination and INR total-stay budget are classified correctly', () => {
+  const result = processCanonicalConversationTurn(createEmptyCanonicalState('goa-inr-test'), {
+    userMessage: 'I am planning a trip to Goa, India with a total accommodation budget of ₹30,000 INR for the entire stay.',
+    targetOperation: 'HOTEL_DISCOVERY',
+  });
+  const destination = Object.values(result.updatedState.active_requirements).find(r => r.field === 'destination');
+  const budget = Object.values(result.updatedState.active_requirements).find(r => r.field === 'budget');
+  assert.equal(destination?.value, 'Goa, India');
+  assert.equal(budget?.value, 30000);
+  assert.equal(budget?.budget_metadata?.currency, 'INR');
+  assert.equal(budget?.budget_metadata?.scope, 'TOTAL_STAY');
+});
+
+test('combined negative kitchen and laundry wording removes both active requirements', () => {
+  for (const message of [
+    'Kitchen and laundry are not required.',
+    'Do not add kitchen or laundry as requirements.',
+  ]) {
+    const initial = stateWith(requirement('destination', 'Goa, India'), requirement('kitchen', 'COOKING_FACILITIES'), requirement('laundry', 'UNKNOWN_LAUNDRY_TYPE'));
+    const result = processCanonicalConversationTurn(initial, {
+      userMessage: message,
+      targetOperation: 'HOTEL_DISCOVERY',
+    });
+    assert.equal(Object.values(result.updatedState.active_requirements).some(r => r.field === 'kitchen'), false, message);
+    assert.equal(Object.values(result.updatedState.active_requirements).some(r => r.field === 'laundry'), false, message);
+    assert.equal(Object.values(result.updatedState.removed_requirements).some(r => r.field === 'kitchen' && r.status === 'REMOVED'), true, message);
+    assert.equal(Object.values(result.updatedState.removed_requirements).some(r => r.field === 'laundry' && r.status === 'REMOVED'), true, message);
+  }
+});
+
 test('low-confidence inferred requirements cannot become active', () => {
   const initial = createEmptyCanonicalState('wp2-low-confidence');
   const result = applyRequirementTransition(initial, {
@@ -142,6 +173,31 @@ test('party-composition conflicts block hotel discovery', () => {
   });
   assert.equal(result.readiness.status, 'CONFLICTED');
   assert.equal(result.shouldProceedWithSearch, false);
+});
+
+
+test('total-stay budget derives average nightly budget from confirmed date range without changing total', () => {
+  const state = stateWith(
+    requirement('budget', { amount: 1500, currency: 'USD', scope: 'TOTAL_STAY' }),
+    requirement('dates', { checkIn: '2026-12-15', checkOut: '2026-12-22', formatted: '2026-12-15 to 2026-12-22' }),
+  );
+  const intent = mapCanonicalStateToParsedIntent(state);
+  assert.equal(intent.stayDurationNights, 7);
+  assert.equal(intent.totalStayBudget, 1500);
+  assert.equal(intent.maxBudgetPerNight, null);
+  assert.equal(intent.averageNightlyBudget, 214.29);
+});
+
+test('five-night INR total budget derives INR nightly average without overwriting total', () => {
+  const state = stateWith(
+    requirement('budget', { amount: 30000, currency: 'INR', scope: 'TOTAL_STAY' }),
+    requirement('stay_duration', { nights: 5, days: null, source: 'user_explicit', status: 'CONFIRMED' }),
+  );
+  const intent = mapCanonicalStateToParsedIntent(state);
+  assert.equal(intent.stayDurationNights, 5);
+  assert.equal(intent.totalStayBudget, 30000);
+  assert.equal(intent.maxBudgetPerNight, null);
+  assert.equal(intent.averageNightlyBudget, 6000);
 });
 
 test('total-stay and per-night budget scopes are retained as separate compatible constraints', () => {

@@ -40,6 +40,7 @@ import { createEmptyCanonicalState, getActiveRequirementForField } from './canon
 import { classifyContextChange } from './canonical-state/change-classifier';
 import { manageClarificationForReadiness } from './canonical-state/clarification-manager';
 import { applyGenericTombstoneSuppression } from './canonical-state/tombstone-enforcer';
+import { explicitlyExcludesChildren } from '../conversation-intelligence/context/context-resolver';
 import type { CanonicalConversationState, OperationReadinessResult } from './canonical-state/types';
 
 function getSupabaseClient() {
@@ -416,24 +417,35 @@ function generateRequirementSummaryText(
     const isBudgetMandatory = budgetReq.priority === 'MUST_HAVE';
     const meta = (budgetReq as any)?.budget_metadata;
     const value = budgetReq.value;
+    const currency = (typeof value === 'object' && value !== null ? value.currency : null) || meta?.currency || 'USD';
+    const formatMoney = (amount: number, currencyCode: string) => {
+      const symbols: Record<string, string> = { INR: '₹', USD: String.fromCharCode(36), EUR: '€', GBP: '£', CAD: 'CA' + String.fromCharCode(36), AUD: 'A' + String.fromCharCode(36) };
+      const symbol = symbols[currencyCode] || `${currencyCode} `;
+      const locale = currencyCode === 'INR' ? 'en-IN' : 'en-US';
+      return symbol + amount.toLocaleString(locale);
+    };
     const amount = typeof value === 'object' && value !== null && typeof value.amount === 'number'
       ? value.amount
       : (typeof value === 'number' ? value : meta?.amount);
     const rawScope = typeof value === 'object' && value !== null ? value.scope : meta?.scope;
     const scope = String(rawScope || 'UNSPECIFIED').toUpperCase();
     const nightly = activeCanonicalState.nightly_budget;
+    const canonicalBudgetIntent = mapCanonicalStateToParsedIntent(activeCanonicalState);
+    const derivedNightlyAmount = nightly?.is_derived && typeof nightly.amount === 'number'
+      ? nightly.amount
+      : canonicalBudgetIntent.averageNightlyBudget;
     if (typeof amount === 'number') {
       if (scope === 'TOTAL_STAY') {
-        const average = nightly?.is_derived && typeof nightly.amount === 'number'
-          ? ' (approx. ' + String.fromCharCode(36) + Math.round(nightly.amount).toLocaleString() + '/night)'
+        const average = typeof derivedNightlyAmount === 'number'
+          ? ' (approx. ' + formatMoney(Math.round(derivedNightlyAmount), nightly?.currency || currency) + '/night)'
           : '';
-        budgetDisplay = '$' + amount.toLocaleString() + ' total stay' + average +
+        budgetDisplay = formatMoney(amount, currency) + ' total stay' + average +
           ' (' + (isBudgetMandatory ? 'Mandatory' : 'Preferred') + ')';
       } else if (scope === 'PER_NIGHT') {
-        budgetDisplay = '$' + amount.toLocaleString() + '/night (' +
+        budgetDisplay = formatMoney(amount, currency) + '/night (' +
           (isBudgetMandatory ? 'Mandatory' : 'Preferred') + ')';
       } else {
-        budgetDisplay = '$' + amount.toLocaleString() + ' (scope not specified; ' +
+        budgetDisplay = formatMoney(amount, currency) + ' (scope not specified; ' +
           (isBudgetMandatory ? 'Mandatory' : 'Preferred') + ')';
       }
     }
@@ -700,8 +712,7 @@ export async function runHappyTravelerEngine(
   }
 
   // Reconcile family profile members when query didn't explicitly override
-  const lowerMsgForFamily = userMessage.toLowerCase();
-  const hasNoKidsOverride = /\b(?:no\s+(?:kids?|children)|just\s+(?:the\s+)?adults?|without\s+(?:kids?|children)|only\s+adults?|just\s+(?:my\s+)?partner\s+and\s+(?:me|i)|just\s+(?:the\s+)?two\s+of\s+us)\b/i.test(lowerMsgForFamily);
+  const hasNoKidsOverride = explicitlyExcludesChildren(userMessage);
 
   if (!hasNoKidsOverride && Array.isArray(familyContext?.familyMembers) && familyContext.familyMembers.length > 0) {
     if (parsedIntent.kidsAges.length === 0) {
@@ -784,7 +795,12 @@ export async function runHappyTravelerEngine(
   if (canonicalIntent.childrenCount !== null && canonicalIntent.childrenCount !== undefined) {
     parsedIntent.childrenCount = canonicalIntent.childrenCount;
   }
-  if (canonicalIntent.kidsAges && canonicalIntent.kidsAges.length > 0) {
+  const canonicalChildrenRequirement = getActiveRequirementForField(activeCanonicalState, 'children_count');
+  if (canonicalChildrenRequirement?.provenance === 'EXPLICIT' && canonicalChildrenRequirement.value === 0) {
+    parsedIntent.childrenCount = 0;
+    parsedIntent.kidsAges = [];
+    parsedIntent.totalGuests = canonicalIntent.adultsCount ?? parsedIntent.adultsCount ?? 2;
+  } else if (canonicalIntent.kidsAges && canonicalIntent.kidsAges.length > 0) {
     parsedIntent.kidsAges = canonicalIntent.kidsAges;
   }
   // Canonical budget scope is authoritative, including an explicit null nightly limit.

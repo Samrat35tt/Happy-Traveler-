@@ -7,6 +7,7 @@ import { isIpBlacklisted, blacklistIp } from '@/lib/security/ip-jail';
 import { inspectSecurityThreat } from '@/lib/engine/security-guard';
 import { getAuthenticatedUser, isUserSuspended } from '@/lib/auth/server-auth';
 import { buildTravelerUnderstanding, buildPersonalizationContext } from '@/lib/intelligence';
+import { shouldIgnoreSavedFamilyContext } from '@/lib/conversation-intelligence/context/context-resolver';
 import { generateCanonicalRequestHash } from '@/lib/engine/chat-canonical-hash';
 import {
   resolveConversationTurn,
@@ -199,12 +200,14 @@ export async function POST(req: NextRequest) {
       : crypto.randomUUID();
 
     // 8. Traveler Understanding & Personalization Context
-    let resolvedFamilyMembers = Array.isArray(familyMembers) ? familyMembers : [];
+    // Explicit user opt-out takes precedence over saved family profile/preferences for this turn.
+    const ignoreSavedFamilyContext = shouldIgnoreSavedFamilyContext(trimmedMessage);
+    let resolvedFamilyMembers = ignoreSavedFamilyContext ? [] : (Array.isArray(familyMembers) ? familyMembers : []);
     let resolvedTravelStyle = travelStyle;
     let resolvedHomeLocation = homeLocation;
     let personalizationContext: any = undefined;
 
-    if (authenticatedUser?.id) {
+    if (authenticatedUser?.id && !ignoreSavedFamilyContext) {
       try {
         const travelerUnderstanding = await buildTravelerUnderstanding(authenticatedUser.id, userSupabase);
         if (travelerUnderstanding) {
@@ -350,7 +353,7 @@ export async function POST(req: NextRequest) {
       userId: authenticatedUser?.id,
       canonicalState: authoritativeCanonicalState,
       sessionId,
-      userPreferences,
+      userPreferences: ignoreSavedFamilyContext ? undefined : userPreferences,
       savedHotels,
       upcomingTrips,
     });
