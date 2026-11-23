@@ -1,4 +1,4 @@
-import { resolveCurrencyCode } from '../../utils/currency';
+import { parseMoneyAmount, resolveCurrencyCode } from '../../utils/currency';
 /**
  * HappyTraveler — Canonical Conversation State & Requirement Lifecycle Engine
  * Module: Context Change Classifier
@@ -1328,6 +1328,10 @@ export function classifyContextChange(
     ? (budgetCorrectionMatch[2] || budgetCorrectionMatch[3])
     : updateBudgetMatch?.[1] || budgetAmountMatch?.[1] || budgetAmountMatch?.[2] || budgetAmountMatch?.[3] || budgetAmountMatch?.[4] || budgetAmountMatch?.[5];
   if (rawBudgetAmount) budgetAmount = Number(rawBudgetAmount.replace(/,/g, ''));
+  if (budgetAmount === null) {
+    const parsedMoney = parseMoneyAmount(userMessage);
+    if (parsedMoney) budgetAmount = parsedMoney.amount;
+  }
 
   const isBudgetRetracted = signals.some((signal) => signal.field === 'budget' && signal.isRemoval);
   if (budgetAmount !== null && Number.isFinite(budgetAmount) && budgetAmount > 0 && !isBudgetRetracted) {
