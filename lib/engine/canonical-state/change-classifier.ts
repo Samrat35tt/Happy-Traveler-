@@ -1329,7 +1329,7 @@ export function classifyContextChange(
     : updateBudgetMatch?.[1] || budgetAmountMatch?.[1] || budgetAmountMatch?.[2] || budgetAmountMatch?.[3] || budgetAmountMatch?.[4] || budgetAmountMatch?.[5];
   if (rawBudgetAmount) budgetAmount = Number(rawBudgetAmount.replace(/,/g, ''));
   if (budgetAmount === null) {
-    const parsedMoney = parseMoneyAmount(userMessage);
+    const parsedMoney = parseMoneyAmount(message);
     if (parsedMoney) budgetAmount = parsedMoney.amount;
   }
 
@@ -1342,7 +1342,7 @@ export function classifyContextChange(
     const value = budgetAmount;
     const existingBudget = getActiveRequirementForField(state, 'budget');
     const budgetCurrency =
-      resolveCurrencyCode(userMessage) ||
+      resolveCurrencyCode(message) ||
       existingBudget?.budget_metadata?.currency ||
       (typeof existingBudget?.value?.currency === 'string' ? existingBudget.value.currency : null) ||
       'UNKNOWN';
