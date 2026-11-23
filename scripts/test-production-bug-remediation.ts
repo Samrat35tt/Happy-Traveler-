@@ -145,6 +145,7 @@ async function runRemediationTests() {
     name: 'Over Budget Luxury Resort',
     destination: 'Orlando, FL',
     starting_price: 350,
+    currency: 'USD',
     room_setup: 'Two-bedroom family suite; sleeps 4',
     connecting_rooms_status: 'Guaranteed connecting rooms available upon booking',
     status: 'Active',
