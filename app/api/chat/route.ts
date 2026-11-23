@@ -100,7 +100,7 @@ export async function POST(req: NextRequest) {
       homeLocation,
       travelStyle,
       canonicalState,
-      userPreferences: ignoreSavedFamilyContext ? undefined : userPreferences,
+      userPreferences,
       savedHotels,
       upcomingTrips,
     } = body;
@@ -353,7 +353,7 @@ export async function POST(req: NextRequest) {
       userId: authenticatedUser?.id,
       canonicalState: authoritativeCanonicalState,
       sessionId,
-      userPreferences,
+      userPreferences: ignoreSavedFamilyContext ? undefined : userPreferences,
       savedHotels,
       upcomingTrips,
     });
