@@ -170,6 +170,7 @@ export interface ParsedTripIntent {
   checkOutDate?: string | null;
   maxBudgetPerNight: number | null;
   budgetAmount?: number | null;
+  budgetCurrency?: string | null;
   budgetScope?: 'TOTAL_STAY' | 'PER_NIGHT' | 'UNSPECIFIED' | null;
   totalStayBudget?: number | null;
   stayDurationNights?: number | null;
