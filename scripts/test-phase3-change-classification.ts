@@ -131,15 +131,20 @@ test('Goa destination and INR total-stay budget are classified correctly', () =>
 });
 
 test('combined negative kitchen and laundry wording removes both active requirements', () => {
-  const initial = stateWith(requirement('destination', 'Goa, India'), requirement('kitchen', 'COOKING_FACILITIES'), requirement('laundry', 'UNKNOWN_LAUNDRY_TYPE'));
-  const result = processCanonicalConversationTurn(initial, {
-    userMessage: 'Kitchen and laundry are not required.',
-    targetOperation: 'HOTEL_DISCOVERY',
-  });
-  assert.equal(Object.values(result.updatedState.active_requirements).some(r => r.field === 'kitchen'), false);
-  assert.equal(Object.values(result.updatedState.active_requirements).some(r => r.field === 'laundry'), false);
-  assert.equal(Object.values(result.updatedState.removed_requirements).some(r => r.field === 'kitchen' && r.status === 'REMOVED'), true);
-  assert.equal(Object.values(result.updatedState.removed_requirements).some(r => r.field === 'laundry' && r.status === 'REMOVED'), true);
+  for (const message of [
+    'Kitchen and laundry are not required.',
+    'Do not add kitchen or laundry as requirements.',
+  ]) {
+    const initial = stateWith(requirement('destination', 'Goa, India'), requirement('kitchen', 'COOKING_FACILITIES'), requirement('laundry', 'UNKNOWN_LAUNDRY_TYPE'));
+    const result = processCanonicalConversationTurn(initial, {
+      userMessage: message,
+      targetOperation: 'HOTEL_DISCOVERY',
+    });
+    assert.equal(Object.values(result.updatedState.active_requirements).some(r => r.field === 'kitchen'), false, message);
+    assert.equal(Object.values(result.updatedState.active_requirements).some(r => r.field === 'laundry'), false, message);
+    assert.equal(Object.values(result.updatedState.removed_requirements).some(r => r.field === 'kitchen' && r.status === 'REMOVED'), true, message);
+    assert.equal(Object.values(result.updatedState.removed_requirements).some(r => r.field === 'laundry' && r.status === 'REMOVED'), true, message);
+  }
 });
 
 test('low-confidence inferred requirements cannot become active', () => {
