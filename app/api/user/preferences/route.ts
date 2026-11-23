@@ -155,9 +155,6 @@ export async function PATCH(req: NextRequest) {
 
     const saved = updateExplicitUserPreferences(user.id, updates);
     const adminClient = createAdminClient();
-    const { data: existingProfile, error: profileReadError } = await adminClient
-      .from('profiles').select('id').eq('id', user.id).maybeSingle();
-    if (profileReadError) throw profileReadError;
     const { error: preferencesWriteError } = await adminClient.from('profiles').upsert({
       id: user.id,
       email: user.email,
