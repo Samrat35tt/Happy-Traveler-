@@ -26,6 +26,8 @@ test('explicit opt-out prevents saved family preferences from being reused', () 
   assert.equal(explicitlyExcludesChildren(message), true);
   assert.equal(explicitlyExcludesChildren('There are exactly 2 adults and 0 children.'), true);
   assert.equal(explicitlyExcludesChildren('We are travelling with two children.'), false);
+  assert.equal(shouldIgnoreSavedFamilyContext('Do not import previous conversation requirements or family preferences.'), true);
+  assert.equal(explicitlyExcludesChildren('Do not import previous conversation requirements or family preferences.'), true);
 });
 
 // The Review Panel and retrieval engine must use the same explicit authorization policy.
