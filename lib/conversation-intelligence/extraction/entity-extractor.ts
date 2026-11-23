@@ -6,7 +6,7 @@
  * Attaches explicit metadata (source, confidence, confirmation status, timestamp).
  */
 
-import { resolveCurrencyCode } from '../../utils/currency';
+import { parseMoneyAmount, resolveCurrencyCode } from '../../utils/currency';
 
 import {
   EntityMetadata,
@@ -395,6 +395,9 @@ export function extractTripEntities(
       }
     }
   }
+
+  const parsedMoney = parseMoneyAmount(normalized);
+  if (!rawVal && parsedMoney) rawVal = String(parsedMoney.amount);
 
   if (rawVal) {
     const amount = Number.parseFloat(rawVal.replace(/,/g, ''));
