@@ -87,5 +87,6 @@ export function formatMoney(amount: number, currency: string, locale = 'en'): st
     style: 'currency',
     currency,
     currencyDisplay: 'symbol',
+    minimumFractionDigits: 0,
   }).format(amount);
 }
