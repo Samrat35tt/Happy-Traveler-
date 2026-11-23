@@ -388,7 +388,7 @@ export function extractTripEntities(
     if (updateMatch) {
       rawVal = updateMatch[1];
     } else {
-      const budgetRegex = /₹\s*([0-9,]+(?:\.\d{1,2})?)|\bINR\s*([0-9,]+(?:\.\d{1,2})?)|\$([0-9,]+(?:\.\d{1,2})?)(?:\s*(?:\/|per)\s*night|\s*(?:a\s*night|nightly))?|\b(?:budget\s*(?:is|of)?\s*(?:₹|INR\s*|\$)?([0-9,]+(?:\.\d{1,2})?))\b|(?:বাজেট|টাকা|ডলার)\s*(?:হলো|হবে|হচ্ছে|is)?\s*(?:₹|INR\s*|\$)?([0-9,]+(?:\.\d{1,2})?)|([0-9,]+(?:\.\d{1,2})?)\s*(?:[A-Z]{3}|ডলার|বাজেট|রুপি|টাকা)/i;
+      const budgetRegex = /₹\s*([0-9,]+(?:\.\d{1,2})?)|\bINR\s*([0-9,]+(?:\.\d{1,2})?)|\$([0-9,]+(?:\.\d{1,2})?)(?:\s*(?:\/|per)\s*night|\s*(?:a\s*night|nightly))?|\b(?:budget\s*(?:is|of)?\s*(?:₹|INR\s*|\$)?([0-9,]+(?:\.\d{1,2})?))\b|(?:বাজেট|টাকা|ডলার)\s*(?:হলো|হবে|হচ্ছে|is)?\s*(?:₹|INR\s*|\$)?([0-9,]+(?:\.\d{1,2})?)|([0-9,]+(?:\.\d{1,2})?)\s*(?:(?:USD|INR|AUD|CAD|NZD|SGD|HKD|EUR|GBP|AED|JPY|CNY|RMB|CHF|MXN|BRL|ZAR|THB|KRW|TRY|IDR|MYR|PHP|VND|SAR|QAR|KWD|BHD|OMR|BDT|PKR|LKR|NPR|AFN|ALL|AMD|ANG|AOA|ARS|AWG|AZN|BAM|BBD|BIF|BMD|BND|BOB|BSD|BTN|BWP|BYN|BZD|CDF|CLP|COP|CRC|CUP|CVE|CZK|DJF|DKK|DOP|DZD|EGP|ERN|ETB|FJD|FKP|GEL|GHS|GIP|GMD|GNF|GTQ|GYD|HNL|HTG|HUF|ILS|IQD|IRR|ISK|JMD|JOD|KES|KGS|KHR|KMF|KPW|KYD|KZT|LAK|LBP|LRD|LSL|LYD|MAD|MDL|MGA|MKD|MMK|MNT|MOP|MRU|MUR|MVR|MWK|MZN|NAD|NGN|NIO|NOK|PAB|PEN|PGK|PLN|PYG|RON|RSD|RUB|RWF|SBD|SCR|SDG|SEK|SHP|SLE|SOS|SRD|SSP|STN|SVC|SYP|SZL|TJS|TMT|TND|TOP|TTD|TWD|TZS|UAH|UGX|UYU|UZS|VES|WST|XAF|XCD|XOF|XPF|YER|ZMW|ZWL)|ডলার|বাজেট|রুপি|টাকা)/i;
       const budgetMatch = normalized.match(budgetRegex);
       if (budgetMatch) {
         rawVal = budgetMatch[1] || budgetMatch[2] || budgetMatch[3] || budgetMatch[4] || budgetMatch[5] || budgetMatch[6];
