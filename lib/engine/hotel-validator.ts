@@ -195,7 +195,9 @@ export function validateHotelCardData(hotel: any): ValidatedHotelDisplay {
       startingPrice = parsedPrice;
       const priceType = hotel.price_type || (hotel as any).priceType || (hotel.evaluationDetail?.priceClassification);
       const isVerified = priceType === 'VERIFIED_APPLICABLE' || priceType === 'LIVE_BOOKABLE' || hotel.is_verified_rate || (hotel as any).isVerifiedRate;
-      priceFormatted = isVerified ? `$${Math.round(parsedPrice)}` : `~$${Math.round(parsedPrice)} (indicative)`;
+      const currency = hotel.currency || 'UNKNOWN';
+      const formatted = formatCurrencyAmount(Math.round(parsedPrice), currency);
+      priceFormatted = isVerified ? formatted : `~${formatted} (indicative)`;
     }
   }
 
@@ -430,7 +432,7 @@ export function validateGeneratedResponse(
     }
 
     // 3f. Price limits: starting price must match database
-    if (intent.maxBudgetPerNight && typeof topHotel.starting_price === 'number' && topHotel.starting_price > intent.maxBudgetPerNight) {
+    if (intent.maxBudgetPerNight && intent.budgetCurrency && intent.budgetCurrency !== 'UNKNOWN' && topHotel.currency === intent.budgetCurrency && typeof topHotel.starting_price === 'number' && topHotel.starting_price > intent.maxBudgetPerNight) {
       errors.push(`Price limit violated: ${topHotel.name} starting price $${topHotel.starting_price} exceeds budget $${intent.maxBudgetPerNight}.`);
     }
 
