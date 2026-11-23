@@ -316,6 +316,7 @@ export function extractTripEntities(
       else if (/^five$/i.test(countToken) || /\bfive\b/.test(childrenMatch[0])) childCount = 5;
       else if (countToken) childCount = parseInt(countToken, 10);
     }
+  }
 
   // Ages e.g. "ages 4 and 9", "age 5, 8", "4 and 9 years old", "the kids are 4 and 9", "they are 4 and 9"
   const indexedChildAgeMatch = lower.match(/\b(?:first|older|eldest|oldest|second|younger|youngest)\s+child\s+(?:is\s+(?:actually\s+)?|age(?:d)?\s*)([0-9]+)\b/i);
