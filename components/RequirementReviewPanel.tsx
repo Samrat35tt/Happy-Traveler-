@@ -139,6 +139,7 @@ export function RequirementReviewPanel({
     ? (effAdults + effChildren)
     : (travelIntent?.familyComposition?.totalGuests ?? (effAdults + effChildren));
 
+  const canonBudgetMeta = (canonBudget as any)?.budget_metadata;
   const canonicalBudgetValue = canonBudget?.value;
   const effBudgetAmount = wasRemoved('budget') ? null : (
     (typeof canonicalBudgetValue === 'number' ? canonicalBudgetValue : canonicalBudgetValue?.amount)
