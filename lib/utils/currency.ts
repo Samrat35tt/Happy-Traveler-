@@ -48,7 +48,7 @@ function isValidCurrencyCode(code: string): boolean {
 export function resolveCurrencyCode(input: string): string | null {
   const text = String(input || '');
   // Explicit ISO codes are the least ambiguous form and cover all ISO-4217 currencies.
-  const codeWithAmount = text.match(/\b([A-Z]{3})\s*(?=[0-9])|([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*([A-Z]{3})\b/i);
+  const codeWithAmount = text.match(/\b([A-Z]{3})\s*(?=[0-9])|([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*([A-Z]{3})\b/);
   const explicitCode = codeWithAmount?.[1] || codeWithAmount?.[3];
   if (explicitCode) {
     const code = explicitCode.toUpperCase();
@@ -68,11 +68,14 @@ export function resolveCurrencyCode(input: string): string | null {
 export function parseMoneyAmount(input: string): { amount: number; currency: string | null } | null {
   const text = String(input || '');
   const amountPattern = '[0-9][0-9,]*(?:\\.[0-9]{1,2})?';
-  const prefix = new RegExp('(?:\\b[A-Z]{3}\\s*|₹\\s*|€\\s*|£\\s*|¥\\s*|₩\\s*|₱\\s*|฿\\s*|\\$\\s*)(' + amountPattern + ')', 'i');
-  const suffix = new RegExp('(' + amountPattern + ')\\s*(?:\\b[A-Z]{3}\\b|rupees?|dollars?|euros?|pounds?|yen|yuan|dirhams?|রুপি|টাকা)', 'i');
-  const match = text.match(prefix) || text.match(suffix);
+  const prefixCode = new RegExp('\\b[A-Z]{3}\\s*(' + amountPattern + ')');
+  const prefixSymbol = new RegExp('(?:₹\\s*|€\\s*|£\\s*|¥\\s*|₩\\s*|₱\\s*|฿\\s*|\\$\\s*|د\\.إ\\s*)(' + amountPattern + ')');
+  const suffixCode = new RegExp('(' + amountPattern + ')\\s*([A-Z]{3})\\b');
+  const suffixName = new RegExp('(' + amountPattern + ')\\s*(?:rupees?|dollars?|euros?|pounds?|yen|yuan|dirhams?|রুপি|টাকা)', 'i');
+  const match = text.match(prefixCode) || text.match(prefixSymbol) || text.match(suffixCode) || text.match(suffixName);
   if (!match) return null;
-  const amount = Number.parseFloat(match[1].replace(/,/g, ''));
+  const amountText = match[1];
+  const amount = Number.parseFloat(amountText.replace(/,/g, ''));
   if (!Number.isFinite(amount)) return null;
   return { amount, currency: resolveCurrencyCode(text) };
 }
