@@ -1,3 +1,4 @@
+import { resolveCurrencyCode } from '../../utils/currency';
 /**
  * HappyTraveler — Canonical Conversation State & Requirement Lifecycle Engine
  * Module: Context Change Classifier
@@ -1322,7 +1323,7 @@ export function classifyContextChange(
   const budgetCorrectionMatch =
     lower.match(/(?:from\s+(?:(?:₹|inr|\$)\s*)?([0-9,]+)\s+to\s+(?:(?:₹|inr|\$)\s*)?([0-9,]+))|(?:to\s+(?:(?:₹|inr|\$)\s*)?([0-9,]+)\s+from\s+(?:(?:₹|inr|\$)\s*)?([0-9,]+))/i);
   const updateBudgetMatch = lower.match(/(?:update|change|increase|decrease|raise|make)\s+(?:the\s+)?budget\s+to\s+(?:(?:₹|inr|\$)\s*)?([0-9,]+)/i);
-  const budgetAmountMatch = lower.match(/₹\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\binr\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\b(?:budget|cap|limit)\s*(?:is|of|at|to|:|=)?\s*(?:₹|inr\s*|\$)?([0-9][0-9,]*(?:\.\d{1,2})?)|([0-9][0-9,]*(?:\.\d{1,2})?)\s*(?:dollars?|usd|inr|rupees?|ডলার|রুপি|টাকা)/i);
+  const budgetAmountMatch = lower.match(/₹\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\binr\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\$\s*([0-9][0-9,]*(?:\.\d{1,2})?)|\b(?:budget|cap|limit)\s*(?:is|of|at|to|:|=)?\s*(?:₹|inr\s*|\$)?([0-9][0-9,]*(?:\.\d{1,2})?)|([0-9][0-9,]*(?:\.\d{1,2})?)\s*(?:[A-Z]{3}|dollars?|rupees?|euros?|pounds?|yen|yuan|dirhams?|ডলার|রুপি|টাকা)/i);
   const rawBudgetAmount = budgetCorrectionMatch
     ? (budgetCorrectionMatch[2] || budgetCorrectionMatch[3])
     : updateBudgetMatch?.[1] || budgetAmountMatch?.[1] || budgetAmountMatch?.[2] || budgetAmountMatch?.[3] || budgetAmountMatch?.[4] || budgetAmountMatch?.[5];
@@ -1335,12 +1336,16 @@ export function classifyContextChange(
     const scope: 'PER_NIGHT' | 'TOTAL_STAY' | 'UNSPECIFIED' =
       explicitlyTotalStay ? 'TOTAL_STAY' : explicitlyPerNight ? 'PER_NIGHT' : 'UNSPECIFIED';
     const value = budgetAmount;
-    const budgetCurrency = /₹|\binr\b|\brupees?\b|\brs\.?\b|রুপি|টাকা/i.test(lower) ? 'INR' : /€|\beur\b/i.test(lower) ? 'EUR' : /£|\bgbp\b/i.test(lower) ? 'GBP' : 'USD';
+    const existingBudget = getActiveRequirementForField(state, 'budget');
+    const budgetCurrency =
+      resolveCurrencyCode(userMessage) ||
+      existingBudget?.budget_metadata?.currency ||
+      (typeof existingBudget?.value?.currency === 'string' ? existingBudget.value.currency : null) ||
+      'UNKNOWN';
     const budget_metadata: TravelRequirement['budget_metadata'] =
       scope === 'UNSPECIFIED'
         ? undefined
         : { amount: budgetAmount, currency: budgetCurrency, scope };
-    const existingBudget = getActiveRequirementForField(state, 'budget');
     const oldAmount = typeof existingBudget?.value === 'number' ? existingBudget.value : existingBudget?.value?.amount;
     const oldScope = existingBudget?.budget_metadata?.scope || existingBudget?.value?.scope || 'UNSPECIFIED';
     const sameBudget = Boolean(existingBudget && oldAmount === budgetAmount && oldScope === scope);
