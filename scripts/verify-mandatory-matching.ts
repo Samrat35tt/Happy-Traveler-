@@ -18,6 +18,7 @@ import {
   classifyKitchen,
   classifyLaundry,
   parseCapacity,
+  parseRoomCapacities,
   evaluateMandatoryRequirements,
   isSyntheticHotel
 } from '../lib/engine/rag-engine';
@@ -444,6 +445,48 @@ async function runRegressionSuite() {
   assert('Unknown kitchen evaluated as UNKNOWN', evalUnknown.kitchenStatus === 'UNKNOWN');
   assert('Unknown laundry evaluated as UNKNOWN', evalUnknown.laundryStatus === 'UNKNOWN');
   assert('UNKNOWN must NEVER qualify as PASS (overallQualified = false)', evalUnknown.overallQualified === false);
+
+  // Regression: occupancy must remain a hard gate even if the extracted mandatory list is incomplete.
+  const evalCapacityWithIncompleteList = evaluateMandatoryRequirements({
+    id: 'HT-CAPACITY-LIST-GAP',
+    name: 'Capacity List Gap Hotel',
+    destination: 'San Diego, CA',
+    location: 'San Diego',
+    category: 'Hotel',
+    rating: 4.5,
+    review_count: 0,
+    starting_price: 200,
+    image_url: '',
+    room_setup: 'Family suite; capacity 4',
+    kitchen_type: 'Full kitchen',
+    laundry_type: 'Guest laundry room'
+  }, { ...mockIntent, mandatoryRequirements: ['kitchen'] });
+  assert('Mandatory capacity cannot be bypassed by an incomplete mandatoryRequirements list',
+    evalCapacityWithIncompleteList.capacityStatus === 'FAIL' && evalCapacityWithIncompleteList.overallQualified === false);
+
+  const evalConflictingCapacity = evaluateMandatoryRequirements({
+    id: 'HT-CAPACITY-CONFLICT',
+    name: 'Conflicting Capacity Hotel',
+    destination: 'San Diego, CA',
+    location: 'San Diego',
+    category: 'Hotel',
+    rating: 4.5,
+    review_count: 0,
+    starting_price: 200,
+    image_url: '',
+    room_setup: 'Family suite; capacity 8; conflicting sources disagree about occupancy',
+    kitchen_type: 'Full kitchen',
+    laundry_type: 'Guest laundry room'
+  }, mockIntent);
+  assert('Conflicting capacity sources are marked CONFLICT and cannot qualify',
+    evalConflictingCapacity.capacityStatus === 'CONFLICT' && evalConflictingCapacity.overallQualified === false);
+
+  const multiRoomCapacities = parseRoomCapacities('Standard room sleeps 2; Family suite sleeps 6; Villa sleeps 8');
+  assert('Multiple documented room configurations are parsed independently',
+    multiRoomCapacities.roomTypes.length === 3 && multiRoomCapacities.roomTypes[0].capacity === 2 &&
+    multiRoomCapacities.roomTypes[1].capacity === 6 && multiRoomCapacities.roomTypes[2].capacity === 8);
+  assert('Maximum documented room capacity uses the largest explicit room configuration',
+    multiRoomCapacities.maxOccupancy === 8);
 
   // ---------------------------------------------------------------------------
   // SCENARIO 10: Synthetic Data Protection Check
