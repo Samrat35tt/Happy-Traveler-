@@ -1839,7 +1839,9 @@ export function evaluateMandatoryRequirements(
   };
 
   const activeChecks: { name: string; status: RequirementStatus }[] = [];
-  if (hasMandatoryCapacity && isMandatory('occupancy')) activeChecks.push({ name: 'Room Capacity', status: capacityStatus });
+  // Mandatory occupancy is a hard gate whenever capacity is explicitly required.
+  // Do not let an incomplete mandatoryRequirements list silently bypass this safety check.
+  if (hasMandatoryCapacity) activeChecks.push({ name: 'Room Capacity', status: capacityStatus });
 
   // Kitchen Checks (Only enforced as hard gate if mandatory)
   const isKitchenMand = isMandatory('kitchen') || isMandatory('full_kitchen') || isMandatory('kitchenette') || isMandatory('mini_fridge') || isMandatory('microwave');
