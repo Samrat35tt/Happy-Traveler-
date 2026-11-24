@@ -11,7 +11,7 @@
  */
 
 import assert from 'assert';
-import { classifyUserMessage } from '../lib/engine/input-classifier';
+import { classifyUserMessage, hasExplicitSearchIntent } from '../lib/engine/input-classifier';
 import { runHappyTravelerEngine } from '../lib/engine/decision-engine';
 import { processCanonicalConversationTurn, mapCanonicalStateToParsedIntent } from '../lib/engine/canonical-state/canonical-state-engine';
 import { createEmptyCanonicalState, getActiveRequirementForField } from '../lib/engine/canonical-state/lifecycle-engine';
@@ -779,17 +779,24 @@ async function runRemediationTests() {
   // ---------------------------------------------------------------------------
   console.log('\n--- 9. Turn 1 Hotel Cards, State Rehydration & Typing Isolation ---');
 
-  // 9.1 Explicit hotel search query qualification
+  // 9.1 Explicitly deferred hotel search must never authorize retrieval.
+  const goaNoSearchPrompt = "I'm planning a 5-night trip to Goa, India, for 2 adults and no children. My total accommodation budget is ₹30,000 INR for all 5 nights, which means approximately ₹6,000 per night. Kitchen and laundry are not required. Parking is preferred but not mandatory. Please record these requirements, show me a structured summary, and wait for my confirmation. Do not search hotels yet.";
+  const deferredSearchClassification = classifyUserMessage(goaNoSearchPrompt, { history: [] });
+  testAssert('9.1 Explicit "Do not search hotels yet" overrides search keywords', hasExplicitSearchIntent(goaNoSearchPrompt) === false);
+  testAssert('9.2 Deferred-search Goa prompt is not authorized for hotel retrieval', deferredSearchClassification.isSearchAuthorized === false);
+  testAssert('9.3 Deferred-search prompt is classified as context/requirements, not an authorized search', deferredSearchClassification.decision !== 'SEARCH' && deferredSearchClassification.isSearchAuthorized === false);
+
+  // 9.2 Explicit hotel search query qualification
   const turn1ClassifierResult = classifyUserMessage('Find hotels in Orlando for 2 adults and 2 kids', { history: [] });
-  testAssert('9.1 Turn 1 destination + occupancy classified as HOTEL_SEARCH', turn1ClassifierResult.category === 'HOTEL_SEARCH');
-  testAssert('9.2 Turn 1 destination + occupancy decision is SEARCH', turn1ClassifierResult.decision === 'SEARCH');
-  testAssert('9.3 Turn 1 destination + occupancy isSearchAuthorized is true', turn1ClassifierResult.isSearchAuthorized === true);
+  testAssert('9.4 Turn 1 destination + occupancy classified as HOTEL_SEARCH', turn1ClassifierResult.category === 'HOTEL_SEARCH');
+  testAssert('9.5 Turn 1 destination + occupancy decision is SEARCH', turn1ClassifierResult.decision === 'SEARCH');
+  testAssert('9.6 Turn 1 destination + occupancy isSearchAuthorized is true', turn1ClassifierResult.isSearchAuthorized === true);
 
   // 9.2 Bengali Turn 1 explicit query
   const turn1BengaliResult = classifyUserMessage('অরল্যান্ডোতে হোটেল খুঁজুন ২ জন প্রাপ্তবয়স্ক এবং ২ জন শিশু', { history: [] });
-  testAssert('9.4 Bengali Turn 1 destination + occupancy classified as HOTEL_SEARCH', turn1BengaliResult.category === 'HOTEL_SEARCH');
-  testAssert('9.5 Bengali Turn 1 destination + occupancy decision is SEARCH', turn1BengaliResult.decision === 'SEARCH');
-  testAssert('9.6 Bengali Turn 1 destination + occupancy isSearchAuthorized is true', turn1BengaliResult.isSearchAuthorized === true);
+  testAssert('9.7 Bengali Turn 1 destination + occupancy classified as HOTEL_SEARCH', turn1BengaliResult.category === 'HOTEL_SEARCH');
+  testAssert('9.8 Bengali Turn 1 destination + occupancy decision is SEARCH', turn1BengaliResult.decision === 'SEARCH');
+  testAssert('9.9 Bengali Turn 1 destination + occupancy isSearchAuthorized is true', turn1BengaliResult.isSearchAuthorized === true);
 
   // 9.3 Turn 1 execution produces recommended hotel cards immediately.
   // Seed a deterministic local fixture so CI does not depend on external Supabase availability.
@@ -812,8 +819,8 @@ async function runRemediationTests() {
     conversationHistory: [],
     sessionId: 'session-turn1-cards-test',
   });
-  testAssert('9.7 Turn 1 engine returns recommended hotels on first query', Array.isArray(turn1EngineResult.recommendedHotels) && turn1EngineResult.recommendedHotels.length > 0);
-  testAssert('9.8 Turn 1 engine responseType is HOTEL_SEARCH_RESULTS or GENERAL_MESSAGE with recommendations', Boolean(turn1EngineResult.recommendedHotels && turn1EngineResult.recommendedHotels.length > 0));
+  testAssert('9.10 Turn 1 engine returns recommended hotels on first query', Array.isArray(turn1EngineResult.recommendedHotels) && turn1EngineResult.recommendedHotels.length > 0);
+  testAssert('9.11 Turn 1 engine responseType is HOTEL_SEARCH_RESULTS or GENERAL_MESSAGE with recommendations', Boolean(turn1EngineResult.recommendedHotels && turn1EngineResult.recommendedHotels.length > 0));
 
   // 9.4 State rehydration simulation: payload has canonicalState and parsedIntent
   const simulatedHotelsPayload = {
@@ -827,8 +834,8 @@ async function runRemediationTests() {
     canonicalState: turn1EngineResult.canonicalState || null,
     parsedIntent: turn1EngineResult.parsedIntent || null,
   };
-  testAssert('9.9 Hotels payload preserves canonicalState for DB message persistence', simulatedHotelsPayload.canonicalState !== undefined && simulatedHotelsPayload.canonicalState !== null);
-  testAssert('9.10 Hotels payload preserves parsedIntent for DB message persistence', simulatedHotelsPayload.parsedIntent !== undefined && simulatedHotelsPayload.parsedIntent !== null);
+  testAssert('9.12 Hotels payload preserves canonicalState for DB message persistence', simulatedHotelsPayload.canonicalState !== undefined && simulatedHotelsPayload.canonicalState !== null);
+  testAssert('9.13 Hotels payload preserves parsedIntent for DB message persistence', simulatedHotelsPayload.parsedIntent !== undefined && simulatedHotelsPayload.parsedIntent !== null);
 
   // 9.5 Typing animation isolation simulation across sessions
   const sessionAId = '00000000-0000-0000-0000-00000000000a';
@@ -841,15 +848,15 @@ async function runRemediationTests() {
     return Boolean(typing && typingSession && activeSession && typingSession === activeSession);
   };
 
-  testAssert('9.11 Typing indicator visible in Session A while active', isTypingVisibleInActiveSession(isTypingSim, typingSessionIdSim, activeSessionIdSim) === true);
+  testAssert('9.17 Typing indicator visible in Session A while active', isTypingVisibleInActiveSession(isTypingSim, typingSessionIdSim, activeSessionIdSim) === true);
 
   // User opens Session B while Session A is in-flight
   activeSessionIdSim = sessionBId;
-  testAssert('9.12 Typing indicator strictly HIDDEN in Session B while Session A is generating', isTypingVisibleInActiveSession(isTypingSim, typingSessionIdSim, activeSessionIdSim) === false);
+  testAssert('9.18 Typing indicator strictly HIDDEN in Session B while Session A is generating', isTypingVisibleInActiveSession(isTypingSim, typingSessionIdSim, activeSessionIdSim) === false);
 
   // User opens New Chat (activeSessionId is null) while Session A is in-flight
   activeSessionIdSim = null;
-  testAssert('9.13 Typing indicator strictly HIDDEN in New Chat while Session A is generating', isTypingVisibleInActiveSession(isTypingSim, typingSessionIdSim, activeSessionIdSim) === false);
+  testAssert('9.16 Typing indicator strictly HIDDEN in New Chat while Session A is generating', isTypingVisibleInActiveSession(isTypingSim, typingSessionIdSim, activeSessionIdSim) === false);
 
   // User returns to Session A
   activeSessionIdSim = sessionAId;
