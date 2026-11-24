@@ -262,6 +262,17 @@ export function hasExplicitSearchIntent(text: string): boolean {
   const raw = text.trim();
   const lower = raw.toLowerCase();
 
+  // A negative instruction or an explicit request to wait for confirmation
+  // must override search-keyword detection elsewhere in the classifier.
+  // This prevents phrases such as "Do not search hotels yet" from being
+  // interpreted as authorization merely because they contain "search hotels".
+  const explicitlyDefersSearch =
+    /\\b(?:do\\s+not|don't|dont|never)\\s+(?:search|find|look\\s+for|browse|recommend)\\b/i.test(lower) ||
+    /\\bwait\\s+for\\s+(?:my\\s+)?confirmation\\b/i.test(lower) ||
+    /\\b(?:until|before)\\s+i\\s+confirm\\b/i.test(lower);
+
+  if (explicitlyDefersSearch) return false;
+
   // Explicit English search verbs / instructions
   const englishExplicitSearch =
     /\b(?:search\s+(?:for\s+)?(?:[a-z0-9-]+\s+)*(?:hotels?|resorts?|accommodations?|places?\s+to\s+stay|stays?)|find\s+(?:me\s+)?(?:[a-z0-9-]+\s+)*(?:hotels?|resorts?|accommodations?|places?\s+to\s+stay|stays?)|show\s+(?:me\s+)?(?:available\s+)?(?:[a-z0-9-]+\s+)*(?:hotels?|resorts?|accommodations?|places?\s+to\s+stay)|recommend\s+(?:some\s+)?(?:[a-z0-9-]+\s+)*(?:hotels?|resorts?|places?\s+to\s+stay)|look(?:ing)?\s+(?:for\s+)?(?:an?\s+)?(?:[a-z0-9-]+\s+)*(?:hotels?|resorts?|accommodations?|places?\s+to\s+stay|stays?|villas?|suites?)|browse\s+(?:hotels?|resorts?)|where\s+should\s+we\s+stay|where\s+can\s+we\s+stay|where\s+to\s+stay)\b/i.test(lower) ||
