@@ -267,9 +267,9 @@ export function hasExplicitSearchIntent(text: string): boolean {
   // This prevents phrases such as "Do not search hotels yet" from being
   // interpreted as authorization merely because they contain "search hotels".
   const explicitlyDefersSearch =
-    /\\b(?:do\\s+not|don't|dont|never)\\s+(?:search|find|look\\s+for|browse|recommend)\\b/i.test(lower) ||
-    /\\bwait\\s+for\\s+(?:my\\s+)?confirmation\\b/i.test(lower) ||
-    /\\b(?:until|before)\\s+i\\s+confirm\\b/i.test(lower);
+    /\b(?:do\s+not|don't|dont|never)\s+(?:search|find|look\s+for|browse|recommend)\b/i.test(lower) ||
+    /\bwait\s+for\s+(?:my\s+)?confirmation\b/i.test(lower) ||
+    /\b(?:until|before)\s+i\s+confirm\b/i.test(lower);
 
   if (explicitlyDefersSearch) return false;
 
