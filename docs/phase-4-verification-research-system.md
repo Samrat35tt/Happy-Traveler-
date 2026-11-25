@@ -111,3 +111,16 @@ The API uses a dedicated guard that requires a verified Supabase session, an act
 The migration now defines `record_hotel_verification_decision`, an atomic database function that writes current verification state, append-only decision history, and evidence links in one transaction. It rejects a VERIFIED decision without supporting evidence, blocks VERIFIED when linked contradictory evidence exists, and requires both supporting and contradicting evidence for CONFLICT. Execution is granted only to `service_role`.
 
 These endpoints depend on the Phase 4 migration being applied. Until then, database calls will fail closed; no production migration or deployment has been performed.
+
+
+## Admin portal integration
+
+The existing Admin Portal now includes a **Research & Verification** section with:
+- Research queue and task status/priority updates.
+- Evidence ledger and evidence submission form.
+- Attribute verification list and decision form with linked evidence selection.
+- Hotel selection from the existing admin catalog.
+
+The existing root-admin login issues an additional eight-hour HMAC-signed `admin_research_session` cookie. Research APIs verify this signature and expiry; they do not trust the legacy unsigned `admin_session` cookie. Configure `ADMIN_SESSION_SECRET` (recommended, at least 16 characters) in the deployment environment. For compatibility, the signing helper can fall back to `ADMIN_PASSWORD` only when it is at least 16 characters.
+
+Root-admin decisions store the reviewer email even when the root account has no Supabase profile UUID. Supabase-profile admins store both the profile UUID and email. Previous verification timestamp/reviewer metadata is preserved when a verified attribute transitions to EXPIRED, CONFLICT, or another non-verified state.
