@@ -150,6 +150,7 @@ export async function POST(req: NextRequest) {
       p_attribute_key: attributeKey,
       p_new_status: status,
       p_reviewer_id: identity.userId,
+      p_reviewer_email: identity.email,
       p_verification_method: method,
       p_decision_rationale: rationale,
       p_evidence_ids: evidenceIds,
