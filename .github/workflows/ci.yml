@@ -58,3 +58,45 @@ jobs:
 
       - name: Run Real Browser Automation Test
         run: npm run test:browser
+
+  phase4-postgres:
+    name: Phase 4 PostgreSQL Migration & Integration Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: phase4_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d phase4_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+
+      - name: Bootstrap disposable baseline
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d phase4_test -v ON_ERROR_STOP=1 -f supabase/tests/fixtures/phase4_baseline.sql
+
+      - name: Apply Phase 4 migration
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d phase4_test -v ON_ERROR_STOP=1 -f supabase/migrations/20261125170000_phase4_hotel_verification_research.sql
+
+      - name: Run Phase 4 SQL integration suite
+        env:
+          PGPASSWORD: postgres
+        run: psql -h localhost -U postgres -d phase4_test -v ON_ERROR_STOP=1 -f supabase/tests/phase4_verification_research.sql
