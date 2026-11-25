@@ -45,10 +45,12 @@ export async function GET(req: NextRequest) {
 
   try {
     const supabase = createAdminClient();
-    let query = supabase.from(table).select('*').range(offset, offset + limit - 1);
+    let query = supabase.from(table).select('*');
     if (hotelId) query = query.eq('hotel_id', hotelId);
     if (attributeKey) query = query.eq('attribute_key', attributeKey);
 
+    // Offset pagination requires a total ordering. Timestamp columns can tie,
+    // so append a unique/stable key before applying the requested range.
     if (resource === 'tasks') {
       const status = params.get('status');
       const priority = params.get('priority');
@@ -60,15 +62,18 @@ export async function GET(req: NextRequest) {
         if (!TASK_PRIORITIES.includes(priority as ResearchTaskPriority)) return badRequest('Invalid task priority filter.');
         query = query.eq('priority', priority);
       }
-      query = query.order('created_at', { ascending: false });
+      query = query.order('created_at', { ascending: false }).order('id', { ascending: true });
     } else if (resource === 'evidence') {
-      query = query.order('retrieved_at', { ascending: false });
+      query = query.order('retrieved_at', { ascending: false }).order('id', { ascending: true });
     } else if (resource === 'history') {
-      query = query.order('decided_at', { ascending: false });
+      query = query.order('decided_at', { ascending: false }).order('id', { ascending: true });
     } else {
-      query = query.order('updated_at', { ascending: false });
+      query = query.order('updated_at', { ascending: false })
+        .order('hotel_id', { ascending: true })
+        .order('attribute_key', { ascending: true });
     }
 
+    query = query.range(offset, offset + limit - 1);
     const { data, error } = await query;
     if (error) {
       console.error('[research GET]', error.message);
