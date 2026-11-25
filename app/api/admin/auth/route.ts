@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
     const researchSession = createResearchAdminSession(inputEmail);
     if (!researchSession) {
       return NextResponse.json(
-        { success: false, error: 'Admin session signing is not configured. Set ADMIN_SESSION_SECRET (at least 16 characters).' },
+        { success: false, error: 'Admin session signing is not configured. Set ADMIN_SESSION_SECRET (at least 32 characters).' },
         { status: 503 }
       );
     }
