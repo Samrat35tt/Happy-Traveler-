@@ -124,3 +124,13 @@ The existing Admin Portal now includes a **Research & Verification** section wit
 The existing root-admin login issues an additional eight-hour HMAC-signed `admin_research_session` cookie. Research APIs verify this signature and expiry; they do not trust the legacy unsigned `admin_session` cookie. Configure `ADMIN_SESSION_SECRET` (recommended, at least 16 characters) in the deployment environment. For compatibility, the signing helper can fall back to `ADMIN_PASSWORD` only when it is at least 16 characters.
 
 Root-admin decisions store the reviewer email even when the root account has no Supabase profile UUID. Supabase-profile admins store both the profile UUID and email. Previous verification timestamp/reviewer metadata is preserved when a verified attribute transitions to EXPIRED, CONFLICT, or another non-verified state.
+
+
+## Automated expiry processing
+
+The migration also adds `expire_due_hotel_verifications`, a bounded batch function that:
+- Selects due VERIFIED attributes using row locks and `SKIP LOCKED` to avoid duplicate processing by overlapping workers.
+- Changes the current status to EXPIRED while preserving the last-verified timestamp, reviewer, and review date.
+- Appends a system-attributed decision-history record for every expired attribute.
+
+A CRON_SECRET-protected endpoint is available at `/api/cron/hotel-verification-expiry`. `vercel.json` schedules it daily at 03:00 UTC. Configure a random `CRON_SECRET` of at least 32 characters in Vercel before enabling the schedule. The worker cannot operate until the Phase 4 migration is applied.
