@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createResearchAdminSession, verifyResearchAdminSession } from '../lib/security/research-admin-session';
 import {
   isSafeEvidenceSourceUrl,
   isVerificationPastDue,
@@ -46,5 +47,13 @@ assert.equal(isVerificationPastDue('2026-11-25T12:00:00.000Z', fixedNow), true);
 assert.equal(isVerificationPastDue('2026-11-25T12:00:01.000Z', fixedNow), false);
 assert.equal(isVerificationPastDue(null, fixedNow), false);
 assert.equal(isVerificationPastDue('not-a-date', fixedNow), false);
+
+process.env.ADMIN_SESSION_SECRET = 'phase4-test-session-secret-32-chars';
+const signedSession = createResearchAdminSession('admin@example.com');
+assert.ok(signedSession);
+assert.equal(verifyResearchAdminSession(signedSession)?.email, 'admin@example.com');
+assert.equal(verifyResearchAdminSession(`${signedSession}tampered`), null);
+assert.equal(verifyResearchAdminSession('authenticated_super_admin'), null);
+delete process.env.ADMIN_SESSION_SECRET;
 
 console.log('Phase 4 verification domain tests passed.');
