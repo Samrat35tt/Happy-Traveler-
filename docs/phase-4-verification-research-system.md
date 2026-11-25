@@ -94,7 +94,7 @@ A focused regression script is available through `npm run test:phase4` (`scripts
 
 ## Current implementation boundary
 
-This is code-level groundwork only. The migration remains un-applied, there are no Phase 4 API routes or admin UI yet, and no production deployment has occurred. Run the focused test and the repository build/CI before merging.
+This is code-level groundwork with authenticated API endpoints. The migration remains un-applied, the admin research UI is not yet built, and no production deployment has occurred. Run the focused test and repository build/CI before merging.
 
 
 ## Server-side research API foundation
