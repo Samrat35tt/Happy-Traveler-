@@ -9,8 +9,10 @@ export interface ResearchAdminSession {
 const SESSION_TTL_SECONDS = 60 * 60 * 8;
 
 function signingSecret(): string | null {
-  const secret = process.env.ADMIN_SESSION_SECRET || process.env.ADMIN_PASSWORD;
-  return secret && secret.length >= 16 ? secret : null;
+  // Session signing must use a dedicated secret, not the administrator's
+  // login password. Configure ADMIN_SESSION_SECRET independently.
+  const secret = process.env.ADMIN_SESSION_SECRET;
+  return secret && secret.length >= 32 ? secret : null;
 }
 
 function signatureFor(payload: string, secret: string): string {
