@@ -111,17 +111,17 @@ $$;
 
 drop trigger if exists hotel_evidence_append_only on public.hotel_evidence;
 create trigger hotel_evidence_append_only
-  before update or delete on public.hotel_evidence
+  before update or delete or truncate on public.hotel_evidence
   for each row execute function public.prevent_hotel_research_record_mutation();
 
 drop trigger if exists hotel_verification_history_append_only on public.hotel_verification_history;
 create trigger hotel_verification_history_append_only
-  before update or delete on public.hotel_verification_history
+  before update or delete or truncate on public.hotel_verification_history
   for each row execute function public.prevent_hotel_research_record_mutation();
 
 drop trigger if exists hotel_verification_history_evidence_append_only on public.hotel_verification_history_evidence;
 create trigger hotel_verification_history_evidence_append_only
-  before update or delete on public.hotel_verification_history_evidence
+  before update or delete or truncate on public.hotel_verification_history_evidence
   for each row execute function public.prevent_hotel_research_record_mutation();
 
 alter table public.hotel_evidence enable row level security;
