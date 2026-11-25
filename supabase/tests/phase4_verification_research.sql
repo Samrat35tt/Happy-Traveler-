@@ -73,6 +73,25 @@ BEGIN
     RAISE EXCEPTION 'service_role cannot execute the decision RPC';
   END IF;
 
+  -- SECURITY DEFINER RPCs must pin an empty search_path to prevent object shadowing.
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p
+    WHERE p.oid = 'public.record_hotel_verification_decision(text,text,text,uuid,text,text,text,uuid[],timestamp with time zone)'::regprocedure
+      AND p.prosecdef
+      AND coalesce(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=""']::text[]
+  ) THEN
+    RAISE EXCEPTION 'Decision RPC must be SECURITY DEFINER with an empty search_path';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc p
+    WHERE p.oid = 'public.expire_due_hotel_verifications(integer)'::regprocedure
+      AND p.prosecdef
+      AND coalesce(p.proconfig, ARRAY[]::text[]) @> ARRAY['search_path=""']::text[]
+  ) THEN
+    RAISE EXCEPTION 'Expiry RPC must be SECURITY DEFINER with an empty search_path';
+  END IF;
+
   -- A fully isolated fixture: no auth.users or profile row is required because
   -- the decision RPC accepts a reviewer email when reviewer_id is null.
   INSERT INTO public.hotels (id, name, destination, location)
