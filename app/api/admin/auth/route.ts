@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
+import { createResearchAdminSession, RESEARCH_ADMIN_SESSION_TTL_SECONDS } from '@/lib/security/research-admin-session';
 import { checkAuthAttemptAllowed, recordAuthFailure, recordAuthSuccess } from '@/lib/security/auth-limiter';
 import { isIpBlacklisted, blacklistIp } from '@/lib/security/ip-jail';
 
@@ -105,6 +106,22 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    const researchSession = createResearchAdminSession(inputEmail);
+    if (!researchSession) {
+      return NextResponse.json(
+        { success: false, error: 'Admin session signing is not configured. Set ADMIN_SESSION_SECRET (at least 16 characters).' },
+        { status: 503 }
+      );
+    }
+
+    response.cookies.set('admin_research_session', researchSession, {
+      httpOnly: true,
+      secure: isHttps,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: RESEARCH_ADMIN_SESSION_TTL_SECONDS,
+    });
+
     response.cookies.set('admin_session', 'authenticated_super_admin', {
       httpOnly: true,
       secure: isHttps,
@@ -140,6 +157,7 @@ export async function DELETE() {
   try {
     const cookieStore = cookies();
     cookieStore.delete('admin_session');
+    cookieStore.delete('admin_research_session');
     return NextResponse.json({
       success: true,
       message: 'Admin session terminated successfully.',
