@@ -31,7 +31,9 @@ export async function GET(req: NextRequest) {
   const hotelId = params.get('hotel_id');
   const attributeKey = params.get('attribute_key');
   const requestedLimit = Number(params.get('limit') || 50);
+  const requestedOffset = Number(params.get('offset') || 0);
   const limit = Number.isInteger(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), MAX_PAGE_SIZE) : 50;
+  const offset = Number.isInteger(requestedOffset) ? Math.min(Math.max(requestedOffset, 0), 1000000) : 0;
   const tables: Record<string, string> = {
     tasks: 'hotel_research_tasks',
     evidence: 'hotel_evidence',
@@ -43,7 +45,7 @@ export async function GET(req: NextRequest) {
 
   try {
     const supabase = createAdminClient();
-    let query = supabase.from(table).select('*').limit(limit);
+    let query = supabase.from(table).select('*').range(offset, offset + limit - 1);
     if (hotelId) query = query.eq('hotel_id', hotelId);
     if (attributeKey) query = query.eq('attribute_key', attributeKey);
 
@@ -72,7 +74,15 @@ export async function GET(req: NextRequest) {
       console.error('[research GET]', error.message);
       return NextResponse.json({ success: false, error: 'Unable to load research records.' }, { status: 500 });
     }
-    return NextResponse.json({ success: true, resource, records: data || [], limit }, { headers: { 'Cache-Control': 'no-store' } });
+    const records = data || [];
+    return NextResponse.json({
+      success: true,
+      resource,
+      records,
+      limit,
+      offset,
+      nextOffset: records.length === limit ? offset + limit : null,
+    }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('[research GET]', error);
     return NextResponse.json({ success: false, error: 'Unable to load research records.' }, { status: 500 });
