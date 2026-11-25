@@ -164,3 +164,126 @@ create policy "Admins read hotel research tasks" on public.hotel_research_tasks
 drop policy if exists "Service role full access on hotel research tasks" on public.hotel_research_tasks;
 create policy "Service role full access on hotel research tasks" on public.hotel_research_tasks
   for all to service_role using (true) with check (true);
+
+-- Atomic verification decision: the current state, append-only history, and
+-- evidence links are committed together. Only the service role may execute it.
+create or replace function public.record_hotel_verification_decision(
+  p_hotel_id text,
+  p_attribute_key text,
+  p_new_status text,
+  p_reviewer_id uuid,
+  p_verification_method text,
+  p_decision_rationale text,
+  p_evidence_ids uuid[] default '{}'::uuid[],
+  p_next_review_at timestamptz default null
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_prior_status text;
+  v_history_id uuid;
+  v_evidence_count integer;
+  v_support_count integer;
+  v_contradict_count integer;
+  v_ids uuid[] := coalesce(p_evidence_ids, '{}'::uuid[]);
+begin
+  if p_hotel_id is null or length(btrim(p_hotel_id)) = 0
+     or p_attribute_key is null or length(btrim(p_attribute_key)) = 0 then
+    raise exception 'hotel_id and attribute_key are required';
+  end if;
+
+  if p_new_status not in (
+    'UNVERIFIED', 'IN_RESEARCH', 'PENDING_REVIEW',
+    'VERIFIED', 'CONFLICT', 'EXPIRED', 'REJECTED'
+  ) then
+    raise exception 'Invalid verification status';
+  end if;
+
+  if p_reviewer_id is null then
+    raise exception 'A reviewer is required for every verification decision';
+  end if;
+
+  if p_decision_rationale is null or length(btrim(p_decision_rationale)) = 0 then
+    raise exception 'Decision rationale is required';
+  end if;
+
+  select count(distinct e.id),
+         count(distinct e.id) filter (where e.evidence_status = 'SUPPORTS'),
+         count(distinct e.id) filter (where e.evidence_status = 'CONTRADICTS')
+    into v_evidence_count, v_support_count, v_contradict_count
+    from public.hotel_evidence e
+   where e.id = any(v_ids)
+     and e.hotel_id = p_hotel_id
+     and e.attribute_key = p_attribute_key;
+
+  if v_evidence_count <> cardinality(v_ids) then
+    raise exception 'Every linked evidence record must exist and match this hotel and attribute';
+  end if;
+
+  if p_new_status = 'VERIFIED' then
+    if v_support_count = 0 then
+      raise exception 'VERIFIED requires at least one supporting evidence record';
+    end if;
+    if v_contradict_count > 0 then
+      raise exception 'Conflicting evidence prevents VERIFIED status';
+    end if;
+  end if;
+
+  if p_new_status = 'CONFLICT' and (v_support_count = 0 or v_contradict_count = 0) then
+    raise exception 'CONFLICT requires both supporting and contradicting evidence';
+  end if;
+
+  select status into v_prior_status
+    from public.hotel_attribute_verifications
+   where hotel_id = p_hotel_id and attribute_key = p_attribute_key
+   for update;
+
+  insert into public.hotel_verification_history (
+    hotel_id, attribute_key, prior_status, new_status, reviewer_id,
+    verification_method, decision_rationale
+  ) values (
+    p_hotel_id, p_attribute_key, v_prior_status, p_new_status, p_reviewer_id,
+    nullif(btrim(p_verification_method), ''), btrim(p_decision_rationale)
+  ) returning id into v_history_id;
+
+  if cardinality(v_ids) > 0 then
+    insert into public.hotel_verification_history_evidence (verification_history_id, evidence_id)
+    select v_history_id, evidence_id from unnest(v_ids) as evidence_id;
+  end if;
+
+  insert into public.hotel_attribute_verifications (
+    hotel_id, attribute_key, status, last_verified_at, next_review_at,
+    verified_by, verification_method, decision_rationale, updated_at
+  ) values (
+    p_hotel_id,
+    p_attribute_key,
+    p_new_status,
+    case when p_new_status = 'VERIFIED' then now() else null end,
+    case when p_new_status = 'VERIFIED' then p_next_review_at else null end,
+    case when p_new_status = 'VERIFIED' then p_reviewer_id else null end,
+    nullif(btrim(p_verification_method), ''),
+    btrim(p_decision_rationale),
+    now()
+  )
+  on conflict (hotel_id, attribute_key) do update set
+    status = excluded.status,
+    last_verified_at = excluded.last_verified_at,
+    next_review_at = excluded.next_review_at,
+    verified_by = excluded.verified_by,
+    verification_method = excluded.verification_method,
+    decision_rationale = excluded.decision_rationale,
+    updated_at = now();
+
+  return v_history_id;
+end;
+$$;
+
+revoke all on function public.record_hotel_verification_decision(
+  text, text, text, uuid, text, text, uuid[], timestamptz
+) from public, anon, authenticated;
+grant execute on function public.record_hotel_verification_decision(
+  text, text, text, uuid, text, text, uuid[], timestamptz
+) to service_role;
