@@ -60,6 +60,7 @@ export function recordConversationProgress(
   if (
     event === 'NO_MEANINGFUL_PROGRESS' &&
     input.operation &&
+    input.operation !== 'GENERAL_TRAVEL_QUESTION' &&
     state.last_operation &&
     input.operation !== state.last_operation
   ) {
