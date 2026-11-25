@@ -6,6 +6,7 @@ on:
       - main
       - 'fix/**'
       - 'feat/**'
+      - 'phase4/**'
   pull_request:
     branches:
       - main
@@ -51,6 +52,9 @@ jobs:
 
       - name: Run Regression & Quality Test Suites
         run: npm test
+
+      - name: Run Phase 4 Verification Tests
+        run: npm run test:phase4
 
       - name: Run Real Browser Automation Test
         run: npm run test:browser
