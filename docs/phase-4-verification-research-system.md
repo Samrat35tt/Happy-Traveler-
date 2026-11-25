@@ -121,7 +121,7 @@ The existing Admin Portal now includes a **Research & Verification** section wit
 - Attribute verification list and decision form with linked evidence selection.
 - Hotel selection from the existing admin catalog.
 
-The existing root-admin login issues an additional eight-hour HMAC-signed `admin_research_session` cookie. Research APIs verify this signature and expiry; they do not trust the legacy unsigned `admin_session` cookie. Configure `ADMIN_SESSION_SECRET` (recommended, at least 16 characters) in the deployment environment. For compatibility, the signing helper can fall back to `ADMIN_PASSWORD` only when it is at least 16 characters.
+The existing root-admin login issues an additional eight-hour HMAC-signed `admin_research_session` cookie. Research APIs verify this signature and expiry; they do not trust the legacy unsigned `admin_session` cookie. Configure a dedicated `ADMIN_SESSION_SECRET` of at least 32 characters in the deployment environment. The signing helper does not fall back to `ADMIN_PASSWORD`; keep the session-signing key independent from the login credential.
 
 Root-admin decisions store the reviewer email even when the root account has no Supabase profile UUID. Supabase-profile admins store both the profile UUID and email. Previous verification timestamp/reviewer metadata is preserved when a verified attribute transitions to EXPIRED, CONFLICT, or another non-verified state.
 
@@ -134,3 +134,12 @@ The migration also adds `expire_due_hotel_verifications`, a bounded batch functi
 - Appends a system-attributed decision-history record for every expired attribute.
 
 A CRON_SECRET-protected endpoint is available at `/api/cron/hotel-verification-expiry`. `vercel.json` schedules it daily at 03:00 UTC. Configure a random `CRON_SECRET` of at least 32 characters in Vercel before enabling the schedule. The worker cannot operate until the Phase 4 migration is applied.
+
+
+## Follow-up hardening
+
+- Research API offset pagination now uses a stable secondary key for every resource, preventing records with identical timestamps from having an undefined relative order. The verification resource uses its composite key (`hotel_id`, `attribute_key`); the other resources use `id`.
+- Research-admin session signing requires a dedicated `ADMIN_SESSION_SECRET` of at least 32 characters. It never reuses `ADMIN_PASSWORD`.
+- The focused regression script checks that an admin password alone cannot sign a research-admin session.
+- The review-date policy remains an explicit product decision: VERIFIED records with no `next_review_at` are currently not auto-expired. Set an attribute-specific freshness policy before making review dates mandatory.
+- Trusted proxy behavior for login IP rate limiting still requires deployment-level confirmation. Do not treat arbitrary client-supplied `x-forwarded-for` values as trusted unless the hosting proxy overwrites that header.
