@@ -254,6 +254,9 @@ begin
     raise exception 'CONFLICT requires both supporting and contradicting evidence';
   end if;
 
+  -- Serialize concurrent decisions for the same hotel/attribute, including first-time inserts.
+  perform pg_advisory_xact_lock(hashtext(p_hotel_id), hashtext(p_attribute_key));
+
   select status, last_verified_at, next_review_at, verified_by, verified_by_email
     into v_prior_status, v_prior_verified_at, v_prior_next_review_at,
          v_prior_verified_by, v_prior_verified_by_email
