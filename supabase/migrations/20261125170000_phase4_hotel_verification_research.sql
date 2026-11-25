@@ -6,7 +6,7 @@ create table if not exists public.hotel_evidence (
   hotel_id text not null references public.hotels(id) on delete restrict,
   attribute_key text not null check (length(btrim(attribute_key)) > 0),
   claim_value jsonb not null,
-  source_url text,
+  source_url text check (source_url is null or source_url ~* '^https?://'),
   source_name text,
   source_type text not null check (source_type in (
     'OFFICIAL_PROPERTY', 'OFFICIAL_BRAND', 'BOOKING_PARTNER',
@@ -83,7 +83,7 @@ create table if not exists public.hotel_research_tasks (
     'OPEN', 'IN_PROGRESS', 'BLOCKED', 'COMPLETED', 'CANCELLED'
   )),
   priority text not null default 'NORMAL' check (priority in ('LOW', 'NORMAL', 'HIGH', 'URGENT')),
-  reason text not null,
+  reason text not null check (length(btrim(reason)) > 0),
   assigned_to uuid references public.profiles(id) on delete set null,
   due_at timestamptz,
   completion_notes text,
