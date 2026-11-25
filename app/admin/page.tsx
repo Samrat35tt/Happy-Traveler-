@@ -5,6 +5,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { HappyTravelerLogo } from "@/components/HappyTravelerIcons";
 import { AdminHotelsView } from "@/components/AdminHotelsView";
+import { AdminResearchView } from "@/components/AdminResearchView";
 import { AdminDashboardView } from "@/components/AdminDashboardView";
 import { AdminReportsView } from "@/components/AdminReportsView";
 import { AdminIntelligenceView } from "@/components/AdminIntelligenceView";
@@ -28,11 +29,13 @@ import {
   Activity,
   ExternalLink,
   AlertTriangle,
+  ClipboardCheck,
 } from "lucide-react";
 
 export type AdminMenuOption =
   | "Dashboard"
   | "Hotels"
+  | "Research"
   | "Reports"
   | "Intelligence"
   | "Operations"
@@ -42,6 +45,7 @@ export type AdminMenuOption =
 const VALID_ADMIN_MENUS: AdminMenuOption[] = [
   "Dashboard",
   "Hotels",
+  "Research",
   "Reports",
   "Intelligence",
   "Operations",
@@ -220,6 +224,19 @@ export default function AdminPortalPage() {
               <span>Hotels</span>
             </button>
 
+            {/* Phase 4 Research & Verification */}
+            <button
+              onClick={() => handleSelectMenu("Research")}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-2xl text-left text-[13px] font-medium transition-all ${
+                activeMenu === "Research"
+                  ? "bg-[#4B5F9B] text-white shadow-xs font-semibold"
+                  : "text-white/80 hover:bg-[#253258] hover:text-white"
+              }`}
+            >
+              <ClipboardCheck className="w-4.5 h-4.5 shrink-0" />
+              <span>Research & Verification</span>
+            </button>
+
             {/* 3. Reports & Analytics */}
             <button
               onClick={() => handleSelectMenu("Reports")}
@@ -388,6 +405,10 @@ export default function AdminPortalPage() {
               onUploadCsv={() => setIsCsvModalOpen(true)}
               onShowToast={showToast}
             />
+          )}
+
+          {activeMenu === "Research" && (
+            <AdminResearchView onShowToast={showToast} />
           )}
 
           {activeMenu === "Reports" && (
