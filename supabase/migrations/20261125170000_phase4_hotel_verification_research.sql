@@ -309,3 +309,66 @@ revoke all on function public.record_hotel_verification_decision(
 grant execute on function public.record_hotel_verification_decision(
   text, text, text, uuid, text, text, text, uuid[], timestamptz
 ) to service_role;
+
+
+-- Batch expiry worker. The row lock prevents overlapping workers from
+-- recording duplicate expiry decisions for the same attribute.
+create or replace function public.expire_due_hotel_verifications(
+  p_batch_size integer default 100
+)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_expired_count integer;
+begin
+  with due_verifications as (
+    select hotel_id, attribute_key
+      from public.hotel_attribute_verifications
+     where status = 'VERIFIED'
+       and next_review_at is not null
+       and next_review_at <= now()
+     order by next_review_at asc
+     limit greatest(1, least(coalesce(p_batch_size, 100), 500))
+     for update skip locked
+  ),
+  expired_verifications as (
+    update public.hotel_attribute_verifications current_state
+       set status = 'EXPIRED',
+           updated_at = now()
+      from due_verifications due
+     where current_state.hotel_id = due.hotel_id
+       and current_state.attribute_key = due.attribute_key
+    returning current_state.hotel_id, current_state.attribute_key
+  ),
+  expiry_history as (
+    insert into public.hotel_verification_history (
+      hotel_id, attribute_key, prior_status, new_status,
+      reviewer_id, reviewer_email, verification_method,
+      decision_rationale, decided_at
+    )
+    select
+      expired.hotel_id,
+      expired.attribute_key,
+      'VERIFIED',
+      'EXPIRED',
+      null,
+      'system:verification-expiry',
+      'AUTOMATED_EXPIRY',
+      'Automatically expired because the next review date was reached.',
+      now()
+    from expired_verifications expired
+    returning id
+  )
+  select count(*)::integer into v_expired_count from expiry_history;
+
+  return coalesce(v_expired_count, 0);
+end;
+$$;
+
+revoke all on function public.expire_due_hotel_verifications(integer)
+  from public, anon, authenticated;
+grant execute on function public.expire_due_hotel_verifications(integer)
+  to service_role;
