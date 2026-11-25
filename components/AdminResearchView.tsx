@@ -50,18 +50,18 @@ export function AdminResearchView({ onShowToast }: { onShowToast: (message: stri
 
   const [evidenceHotelId, setEvidenceHotelId] = useState("");
   const [evidenceAttribute, setEvidenceAttribute] = useState("");
-  const [claimValue, setClaimValue] = useState("true");
-  const [sourceType, setSourceType] = useState("OFFICIAL_PROPERTY");
+  const [claimValue, setClaimValue] = useState("");
+  const [sourceType, setSourceType] = useState("OTHER");
   const [sourceUrl, setSourceUrl] = useState("");
   const [sourceName, setSourceName] = useState("");
   const [sourcePublishedAt, setSourcePublishedAt] = useState("");
   const [observation, setObservation] = useState("");
-  const [evidenceStatus, setEvidenceStatus] = useState("SUPPORTS");
-  const [confidence, setConfidence] = useState("80");
+  const [evidenceStatus, setEvidenceStatus] = useState("INCONCLUSIVE");
+  const [confidence, setConfidence] = useState("");
 
   const [decisionHotelId, setDecisionHotelId] = useState("");
   const [decisionAttribute, setDecisionAttribute] = useState("");
-  const [decisionStatus, setDecisionStatus] = useState("VERIFIED");
+  const [decisionStatus, setDecisionStatus] = useState("PENDING_REVIEW");
   const [decisionRationale, setDecisionRationale] = useState("");
   const [decisionMethod, setDecisionMethod] = useState("MANUAL_REVIEW");
   const [nextReviewAt, setNextReviewAt] = useState("");
@@ -358,7 +358,7 @@ export function AdminResearchView({ onShowToast }: { onShowToast: (message: stri
                 <label className="block text-xs font-semibold text-slate-600">Attribute key</label>
                 <input required value={evidenceAttribute} onChange={(e) => setEvidenceAttribute(e.target.value)} placeholder="e.g. parking" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
                 <label className="block text-xs font-semibold text-slate-600">Claim value (JSON)</label>
-                <input required value={claimValue} onChange={(e) => setClaimValue(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-mono" />
+                <input required value={claimValue} onChange={(e) => setClaimValue(e.target.value)} placeholder="true, 25, or a JSON object" className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm font-mono" />
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="mb-1 block text-xs font-semibold text-slate-600">Source type</label>
@@ -381,7 +381,7 @@ export function AdminResearchView({ onShowToast }: { onShowToast: (message: stri
                     <input type="date" value={sourcePublishedAt} onChange={(e) => setSourcePublishedAt(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
                   </div>
                   <div>
-                    <label className="mb-1 block text-xs font-semibold text-slate-600">Confidence (0–100)</label>
+                    <label className="mb-1 block text-xs font-semibold text-slate-600">Confidence (0–100, optional)</label>
                     <input type="number" min="0" max="100" value={confidence} onChange={(e) => setConfidence(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm" />
                   </div>
                 </div>
