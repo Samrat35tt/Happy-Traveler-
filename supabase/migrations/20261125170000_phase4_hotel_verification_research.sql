@@ -251,7 +251,7 @@ begin
 
   if cardinality(v_ids) > 0 then
     insert into public.hotel_verification_history_evidence (verification_history_id, evidence_id)
-    select v_history_id, evidence_id from unnest(v_ids) as evidence_id;
+    select v_history_id, linked.evidence_id from unnest(v_ids) as linked(evidence_id);
   end if;
 
   insert into public.hotel_attribute_verifications (
