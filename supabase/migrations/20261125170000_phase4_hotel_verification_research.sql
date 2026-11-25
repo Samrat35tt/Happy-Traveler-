@@ -128,6 +128,17 @@ alter table public.hotel_verification_history enable row level security;
 alter table public.hotel_verification_history_evidence enable row level security;
 alter table public.hotel_research_tasks enable row level security;
 
+-- Explicit table grants complement RLS; anon receives no access.
+revoke all on public.hotel_evidence, public.hotel_attribute_verifications,
+  public.hotel_verification_history, public.hotel_verification_history_evidence,
+  public.hotel_research_tasks from anon;
+grant select on public.hotel_evidence, public.hotel_attribute_verifications,
+  public.hotel_verification_history, public.hotel_verification_history_evidence,
+  public.hotel_research_tasks to authenticated;
+grant all on public.hotel_evidence, public.hotel_attribute_verifications,
+  public.hotel_verification_history, public.hotel_verification_history_evidence,
+  public.hotel_research_tasks to service_role;
+
 -- Admins can inspect research records. Writes are performed through authenticated
 -- server-side admin APIs using the Supabase service role.
 drop policy if exists "Admins read hotel evidence" on public.hotel_evidence;
@@ -195,7 +206,7 @@ begin
     raise exception 'hotel_id and attribute_key are required';
   end if;
 
-  if p_new_status not in (
+  if p_new_status is null or p_new_status not in (
     'UNVERIFIED', 'IN_RESEARCH', 'PENDING_REVIEW',
     'VERIFIED', 'CONFLICT', 'EXPIRED', 'REJECTED'
   ) then
