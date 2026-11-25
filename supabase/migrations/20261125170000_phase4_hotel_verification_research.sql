@@ -208,7 +208,7 @@ create or replace function public.record_hotel_verification_decision(
 returns uuid
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
   v_prior_status text;
@@ -336,7 +336,7 @@ create or replace function public.expire_due_hotel_verifications(
 returns integer
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
   v_expired_count integer;
