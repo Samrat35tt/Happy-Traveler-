@@ -197,6 +197,28 @@ export interface CanonicalNightlyBudget {
   source: 'calculated_average' | 'user_explicit';
 }
 
+export type ConversationProgressEvent =
+  | 'INFORMATION_ADDED'
+  | 'INFORMATION_CORRECTED'
+  | 'INTENT_CLARIFIED'
+  | 'REQUIREMENT_UPDATED'
+  | 'OPERATION_COMPLETED'
+  | 'DIRECTION_CHANGED'
+  | 'NO_MEANINGFUL_PROGRESS';
+
+export type ConversationRecoveryStage = 'NORMAL' | 'RECOVERING' | 'PAUSE_SUGGESTED';
+
+export interface ConversationProgressState {
+  turn_count: number;
+  consecutive_no_progress_turns: number;
+  last_event: ConversationProgressEvent;
+  last_input_fingerprint: string | null;
+  repeated_input_count: number;
+  recent_input_fingerprints: string[];
+  last_progress_at: string | null;
+  recovery_stage: ConversationRecoveryStage;
+}
+
 export interface CanonicalConversationState {
   version: number;
   session_id: string;
@@ -210,6 +232,7 @@ export interface CanonicalConversationState {
   readiness?: OperationReadinessResult;
   last_updated_at: string;
   turn_count: number;
+  progress?: ConversationProgressState;
   schema_version?: number; // Explicit JSONB versioning (defaults to 1)
   raw_context?: any; // Preserves complete Phase 2 structured entity metadata across DB round-trips
 }

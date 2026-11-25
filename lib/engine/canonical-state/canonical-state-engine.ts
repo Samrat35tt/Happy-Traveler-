@@ -22,6 +22,7 @@ import {
 import { classifyContextChange, ClassificationResult } from './change-classifier';
 import { evaluateOperationReadiness } from './readiness-evaluator';
 import { manageClarificationForReadiness } from './clarification-manager';
+import { recordConversationProgress } from './progress-tracker';
 import { ParsedTripIntent } from '../types';
 
 export interface ProcessTurnInput {
@@ -266,7 +267,11 @@ export function processCanonicalConversationTurn(
       signals: classification.signals,
     });
     return {
-      updatedState: clarificationResult.updatedState,
+      updatedState: recordConversationProgress(clarificationResult.updatedState, {
+        userMessage: input.userMessage,
+        signals: classification.signals,
+        operation,
+      }),
       readiness,
       classification,
       parsedIntent: mapCanonicalStateToParsedIntent(clarificationResult.updatedState, input.userMessage),
@@ -348,7 +353,11 @@ export function processCanonicalConversationTurn(
     sourceMessageId: input.sourceMessageId,
     signals: classification.signals,
   });
-  state = clarificationResult.updatedState;
+  state = recordConversationProgress(clarificationResult.updatedState, {
+    userMessage: input.userMessage,
+    signals: classification.signals,
+    operation: targetOp,
+  });
   const clarificationPrompt = clarificationResult.clarificationPrompt;
 
   const parsedIntent = mapCanonicalStateToParsedIntent(state, input.userMessage);
