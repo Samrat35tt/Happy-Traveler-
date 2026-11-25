@@ -95,3 +95,19 @@ A focused regression script is available through `npm run test:phase4` (`scripts
 ## Current implementation boundary
 
 This is code-level groundwork only. The migration remains un-applied, there are no Phase 4 API routes or admin UI yet, and no production deployment has occurred. Run the focused test and the repository build/CI before merging.
+
+
+## Server-side research API foundation
+
+Added `app/api/admin/research/route.ts` with:
+- Admin-only listing for tasks, evidence, current verifications, and decision history.
+- Filters for hotel, attribute, task status, and priority; response size is capped at 100.
+- Evidence submission through the domain validator.
+- Research task creation and updates (status, priority, assignee, due date, completion notes).
+- Verification decisions through a single database RPC call.
+
+The API uses a dedicated guard that requires a verified Supabase session, an active profile, and the `admin` or `super_admin` role. It does not accept the legacy unsigned `admin_session` JSON cookie fallback.
+
+The migration now defines `record_hotel_verification_decision`, an atomic database function that writes current verification state, append-only decision history, and evidence links in one transaction. It rejects a VERIFIED decision without supporting evidence, blocks VERIFIED when linked contradictory evidence exists, and requires both supporting and contradicting evidence for CONFLICT. Execution is granted only to `service_role`.
+
+These endpoints depend on the Phase 4 migration being applied. Until then, database calls will fail closed; no production migration or deployment has been performed.
