@@ -76,3 +76,22 @@ Hotel/attribute-linked task with OPEN | IN_PROGRESS | BLOCKED | COMPLETED | CANC
 ## Guardrails
 
 Do not infer live database schema from code alone. Do not create duplicate tables if equivalent durable structures exist. Do not treat in-memory fallbacks as persistence. Do not perform destructive cleanup or bulk-rewrite existing hotel attributes in Phase 4 foundation work.
+
+
+## Code-level foundation added
+
+The branch now includes `lib/hotels/verification-domain.ts`, a pure domain module that defines:
+- Evidence source/status types.
+- Attribute verification lifecycle types.
+- Research task status and priority types.
+- Typed evidence, verification, and task records.
+- Runtime validation for untrusted evidence drafts, including required fields, date validation, confidence bounds, and absolute HTTP(S) source URLs.
+- A deterministic due-date helper for expiry monitoring.
+
+The module deliberately does not write to Supabase, infer confidence, or promote evidence into a VERIFIED decision. Those actions require the reviewed persistence/API layer and explicit reviewer workflow.
+
+A focused regression script is available through `npm run test:phase4` (`scripts/test-phase4-verification-domain.ts`). The script covers valid/invalid evidence payloads, unsafe URLs, confidence bounds, and due-date boundaries.
+
+## Current implementation boundary
+
+This is code-level groundwork only. The migration remains un-applied, there are no Phase 4 API routes or admin UI yet, and no production deployment has occurred. Run the focused test and the repository build/CI before merging.
