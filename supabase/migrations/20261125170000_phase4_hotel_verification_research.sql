@@ -198,6 +198,10 @@ set search_path = public
 as $$
 declare
   v_prior_status text;
+  v_prior_verified_at timestamptz;
+  v_prior_next_review_at timestamptz;
+  v_prior_verified_by uuid;
+  v_prior_verified_by_email text;
   v_history_id uuid;
   v_evidence_count integer;
   v_support_count integer;
@@ -250,7 +254,9 @@ begin
     raise exception 'CONFLICT requires both supporting and contradicting evidence';
   end if;
 
-  select status into v_prior_status
+  select status, last_verified_at, next_review_at, verified_by, verified_by_email
+    into v_prior_status, v_prior_verified_at, v_prior_next_review_at,
+         v_prior_verified_by, v_prior_verified_by_email
     from public.hotel_attribute_verifications
    where hotel_id = p_hotel_id and attribute_key = p_attribute_key
    for update;
@@ -275,10 +281,10 @@ begin
     p_hotel_id,
     p_attribute_key,
     p_new_status,
-    case when p_new_status = 'VERIFIED' then now() else null end,
-    case when p_new_status = 'VERIFIED' then p_next_review_at else null end,
-    case when p_new_status = 'VERIFIED' then p_reviewer_id else null end,
-    case when p_new_status = 'VERIFIED' then lower(btrim(p_reviewer_email)) else null end,
+    case when p_new_status = 'VERIFIED' then now() else v_prior_verified_at end,
+    case when p_new_status = 'VERIFIED' then p_next_review_at else v_prior_next_review_at end,
+    case when p_new_status = 'VERIFIED' then p_reviewer_id else v_prior_verified_by end,
+    case when p_new_status = 'VERIFIED' then lower(btrim(p_reviewer_email)) else v_prior_verified_by_email end,
     nullif(btrim(p_verification_method), ''),
     btrim(p_decision_rationale),
     now()
