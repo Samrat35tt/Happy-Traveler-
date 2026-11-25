@@ -48,12 +48,24 @@ assert.equal(isVerificationPastDue('2026-11-25T12:00:01.000Z', fixedNow), false)
 assert.equal(isVerificationPastDue(null, fixedNow), false);
 assert.equal(isVerificationPastDue('not-a-date', fixedNow), false);
 
+// A login password must never become the session-signing key by fallback.
+const previousAdminPassword = process.env.ADMIN_PASSWORD;
+const previousSessionSecret = process.env.ADMIN_SESSION_SECRET;
+delete process.env.ADMIN_SESSION_SECRET;
+process.env.ADMIN_PASSWORD = 'this-is-a-long-admin-password';
+assert.equal(createResearchAdminSession('admin@example.com'), null);
+assert.equal(verifyResearchAdminSession('v1.invalid.invalid'), null);
+
 process.env.ADMIN_SESSION_SECRET = 'phase4-test-session-secret-32-chars';
 const signedSession = createResearchAdminSession('admin@example.com');
 assert.ok(signedSession);
 assert.equal(verifyResearchAdminSession(signedSession)?.email, 'admin@example.com');
 assert.equal(verifyResearchAdminSession(`${signedSession}tampered`), null);
 assert.equal(verifyResearchAdminSession('authenticated_super_admin'), null);
-delete process.env.ADMIN_SESSION_SECRET;
+
+if (previousAdminPassword === undefined) delete process.env.ADMIN_PASSWORD;
+else process.env.ADMIN_PASSWORD = previousAdminPassword;
+if (previousSessionSecret === undefined) delete process.env.ADMIN_SESSION_SECRET;
+else process.env.ADMIN_SESSION_SECRET = previousSessionSecret;
 
 console.log('Phase 4 verification domain tests passed.');
