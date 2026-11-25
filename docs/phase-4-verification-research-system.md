@@ -1,0 +1,78 @@
+# Phase 4 — Verification & Research System
+
+## Architecture audit
+
+Confirmed existing foundations:
+- `lib/engine/types.ts` exposes optional source and last-verified metadata on attribute evaluations.
+- `lib/hotels/hotel-enrichment.ts` updates hotel fields and attempts to append `hotel_change_history` records.
+- `app/api/admin/data/route.ts` reads hotel history, import batches/rows, and custom field definitions.
+- `lib/hotels/import-service.ts` supports duplicate detection, row-level review outcomes, and non-durable in-memory/disk fallbacks.
+- The admin portal already has Hotels, Intelligence, Operations, and Data Upload sections.
+
+## Gaps
+
+1. No normalized, attribute-specific evidence record is defined in the inspected app types.
+2. PASS/FAIL/UNKNOWN/CONFLICT are evaluation outcomes, not a research workflow lifecycle.
+3. Change history does not necessarily capture source excerpts, retrieval time, source authority, evidence direction, or a reviewer decision.
+4. Some history/import paths fall back to process memory or local disk; these are not a durable production system of record.
+5. No dedicated research queue/evidence-review workspace was found in the inspected admin views.
+
+## Proposed domain model
+
+### hotel_evidence
+- id, hotel_id, attribute_key, claim_value
+- source_url, source_name, source_type
+- source_published_at, retrieved_at, excerpt_or_observation
+- evidence_status: SUPPORTS | CONTRADICTS | INCONCLUSIVE
+- confidence_score (0–100), created_by, created_at
+
+### hotel_attribute_verifications
+Current state per hotel + canonical attribute:
+- status: UNVERIFIED | IN_RESEARCH | PENDING_REVIEW | VERIFIED | CONFLICT | EXPIRED | REJECTED
+- last_verified_at, next_review_at, verified_by, verification_method
+- linked evidence IDs and decision rationale
+
+### hotel_verification_history
+Append-only record of each verification decision, including prior/new status, reviewer, timestamp, rationale, and evidence references.
+
+### hotel_research_tasks
+Hotel/attribute-linked task with OPEN | IN_PROGRESS | BLOCKED | COMPLETED | CANCELLED status, priority, assignee, due date, and completion notes.
+
+## Rules
+
+1. Evidence is attribute-specific; one source does not verify every hotel attribute.
+2. Prefer primary/official sources. Secondary sources may corroborate but must not silently override official conflicts.
+3. VERIFIED requires admissible supporting evidence and an explicit reviewer decision.
+4. Contradictory admissible evidence sets CONFLICT; do not average scores to hide conflict.
+5. Missing evidence remains UNVERIFIED, not FAIL.
+6. Expiry policy is attribute-specific; do not use one universal TTL.
+7. Keep source publication time, retrieval time, and decision time distinct.
+8. Preserve evidence and verification history append-only.
+9. Confidence is explainable/advisory and cannot independently promote an attribute to VERIFIED.
+10. Search must continue to distinguish verified facts from indicative/unverified facts and preserve strict mandatory gates.
+
+## Delivery sequence
+
+1. Inspect the live Supabase schema, constraints, RLS, and existing audit tables.
+2. Approve canonical attribute keys and freshness policies.
+3. Add additive, non-destructive migrations only where equivalent durable structures do not already exist.
+4. Implement authenticated server-side APIs and validation.
+5. Build research queue and hotel/attribute evidence workspace in the existing admin portal.
+6. Add expiry/conflict monitoring.
+7. Test permissions, provenance, conflicts, expiry, and search non-regression.
+8. Deploy through reviewed PR; validate with non-destructive production test records.
+
+## Acceptance criteria
+
+- Each verified attribute links to evidence and a named reviewer.
+- Conflicts block silent promotion to VERIFIED.
+- Expiry updates current status without deleting historical evidence.
+- Decisions are auditable and append-only.
+- Authorized admins can assign and complete research tasks.
+- Unauthorized users cannot access research records.
+- Existing hotels, saved trips, and traveler data remain unchanged.
+- Search never presents unverified claims as verified.
+
+## Guardrails
+
+Do not infer live database schema from code alone. Do not create duplicate tables if equivalent durable structures exist. Do not treat in-memory fallbacks as persistence. Do not perform destructive cleanup or bulk-rewrite existing hotel attributes in Phase 4 foundation work.
