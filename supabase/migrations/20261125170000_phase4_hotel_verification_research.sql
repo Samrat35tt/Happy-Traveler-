@@ -36,11 +36,12 @@ create table if not exists public.hotel_attribute_verifications (
   last_verified_at timestamptz,
   next_review_at timestamptz,
   verified_by uuid references public.profiles(id) on delete set null,
+  verified_by_email text,
   verification_method text,
   decision_rationale text,
   updated_at timestamptz not null default now(),
   primary key (hotel_id, attribute_key),
-  check (status <> 'VERIFIED' or (last_verified_at is not null and verified_by is not null))
+  check (status <> 'VERIFIED' or (last_verified_at is not null and (verified_by is not null or verified_by_email is not null)))
 );
 
 create index if not exists hotel_attribute_verifications_status_idx
@@ -59,6 +60,7 @@ create table if not exists public.hotel_verification_history (
     'VERIFIED', 'CONFLICT', 'EXPIRED', 'REJECTED'
   )),
   reviewer_id uuid references public.profiles(id) on delete set null,
+  reviewer_email text not null,
   verification_method text,
   decision_rationale text not null,
   decided_at timestamptz not null default now()
@@ -183,6 +185,7 @@ create or replace function public.record_hotel_verification_decision(
   p_attribute_key text,
   p_new_status text,
   p_reviewer_id uuid,
+  p_reviewer_email text,
   p_verification_method text,
   p_decision_rationale text,
   p_evidence_ids uuid[] default '{}'::uuid[],
@@ -213,8 +216,8 @@ begin
     raise exception 'Invalid verification status';
   end if;
 
-  if p_reviewer_id is null then
-    raise exception 'A reviewer is required for every verification decision';
+  if p_reviewer_email is null or length(btrim(p_reviewer_email)) = 0 then
+    raise exception 'A reviewer identity is required for every verification decision';
   end if;
 
   if p_decision_rationale is null or length(btrim(p_decision_rationale)) = 0 then
@@ -253,10 +256,10 @@ begin
    for update;
 
   insert into public.hotel_verification_history (
-    hotel_id, attribute_key, prior_status, new_status, reviewer_id,
+    hotel_id, attribute_key, prior_status, new_status, reviewer_id, reviewer_email,
     verification_method, decision_rationale
   ) values (
-    p_hotel_id, p_attribute_key, v_prior_status, p_new_status, p_reviewer_id,
+    p_hotel_id, p_attribute_key, v_prior_status, p_new_status, p_reviewer_id, lower(btrim(p_reviewer_email)),
     nullif(btrim(p_verification_method), ''), btrim(p_decision_rationale)
   ) returning id into v_history_id;
 
@@ -267,7 +270,7 @@ begin
 
   insert into public.hotel_attribute_verifications (
     hotel_id, attribute_key, status, last_verified_at, next_review_at,
-    verified_by, verification_method, decision_rationale, updated_at
+    verified_by, verified_by_email, verification_method, decision_rationale, updated_at
   ) values (
     p_hotel_id,
     p_attribute_key,
@@ -275,6 +278,7 @@ begin
     case when p_new_status = 'VERIFIED' then now() else null end,
     case when p_new_status = 'VERIFIED' then p_next_review_at else null end,
     case when p_new_status = 'VERIFIED' then p_reviewer_id else null end,
+    case when p_new_status = 'VERIFIED' then lower(btrim(p_reviewer_email)) else null end,
     nullif(btrim(p_verification_method), ''),
     btrim(p_decision_rationale),
     now()
@@ -284,6 +288,7 @@ begin
     last_verified_at = excluded.last_verified_at,
     next_review_at = excluded.next_review_at,
     verified_by = excluded.verified_by,
+    verified_by_email = excluded.verified_by_email,
     verification_method = excluded.verification_method,
     decision_rationale = excluded.decision_rationale,
     updated_at = now();
@@ -293,8 +298,8 @@ end;
 $$;
 
 revoke all on function public.record_hotel_verification_decision(
-  text, text, text, uuid, text, text, uuid[], timestamptz
+  text, text, text, uuid, text, text, text, uuid[], timestamptz
 ) from public, anon, authenticated;
 grant execute on function public.record_hotel_verification_decision(
-  text, text, text, uuid, text, text, uuid[], timestamptz
+  text, text, text, uuid, text, text, text, uuid[], timestamptz
 ) to service_role;
