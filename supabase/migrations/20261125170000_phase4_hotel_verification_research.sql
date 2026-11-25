@@ -109,20 +109,34 @@ begin
 end;
 $$;
 
+-- PostgreSQL requires row-level triggers for UPDATE/DELETE and statement-level
+-- triggers for TRUNCATE; keep both paths protected.
 drop trigger if exists hotel_evidence_append_only on public.hotel_evidence;
+drop trigger if exists hotel_evidence_no_truncate on public.hotel_evidence;
 create trigger hotel_evidence_append_only
-  before update or delete or truncate on public.hotel_evidence
+  before update or delete on public.hotel_evidence
   for each row execute function public.prevent_hotel_research_record_mutation();
+create trigger hotel_evidence_no_truncate
+  before truncate on public.hotel_evidence
+  for each statement execute function public.prevent_hotel_research_record_mutation();
 
 drop trigger if exists hotel_verification_history_append_only on public.hotel_verification_history;
+drop trigger if exists hotel_verification_history_no_truncate on public.hotel_verification_history;
 create trigger hotel_verification_history_append_only
-  before update or delete or truncate on public.hotel_verification_history
+  before update or delete on public.hotel_verification_history
   for each row execute function public.prevent_hotel_research_record_mutation();
+create trigger hotel_verification_history_no_truncate
+  before truncate on public.hotel_verification_history
+  for each statement execute function public.prevent_hotel_research_record_mutation();
 
 drop trigger if exists hotel_verification_history_evidence_append_only on public.hotel_verification_history_evidence;
+drop trigger if exists hotel_verification_history_evidence_no_truncate on public.hotel_verification_history_evidence;
 create trigger hotel_verification_history_evidence_append_only
-  before update or delete or truncate on public.hotel_verification_history_evidence
+  before update or delete on public.hotel_verification_history_evidence
   for each row execute function public.prevent_hotel_research_record_mutation();
+create trigger hotel_verification_history_evidence_no_truncate
+  before truncate on public.hotel_verification_history_evidence
+  for each statement execute function public.prevent_hotel_research_record_mutation();
 
 alter table public.hotel_evidence enable row level security;
 alter table public.hotel_attribute_verifications enable row level security;
