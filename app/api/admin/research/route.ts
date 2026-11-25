@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
     const supabase = createAdminClient();
     let query = supabase.from(table).select('*').limit(limit);
     if (hotelId) query = query.eq('hotel_id', hotelId);
-    if (attributeKey && resource !== 'tasks') query = query.eq('attribute_key', attributeKey);
+    if (attributeKey) query = query.eq('attribute_key', attributeKey);
 
     if (resource === 'tasks') {
       const status = params.get('status');
