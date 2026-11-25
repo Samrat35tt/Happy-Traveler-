@@ -113,6 +113,51 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: true, evidence: data }, { status: 201 });
   }
 
+  if (body.action === 'decide_verification') {
+    const hotelId = typeof body.hotelId === 'string' ? body.hotelId.trim() : '';
+    const attributeKey = typeof body.attributeKey === 'string' ? body.attributeKey.trim() : '';
+    const status = typeof body.status === 'string' ? body.status : '';
+    const rationale = typeof body.rationale === 'string' ? body.rationale.trim() : '';
+    const method = body.method == null ? null : typeof body.method === 'string' ? body.method.trim() : undefined;
+    const evidenceIds = body.evidenceIds === undefined ? [] : body.evidenceIds;
+    const nextReviewAt = body.nextReviewAt === undefined ? null : body.nextReviewAt;
+    const verificationStatuses = ['UNVERIFIED', 'IN_RESEARCH', 'PENDING_REVIEW', 'VERIFIED', 'CONFLICT', 'EXPIRED', 'REJECTED'];
+
+    if (!hotelId || !attributeKey || !rationale) {
+      return badRequest('hotelId, attributeKey, and rationale are required.');
+    }
+    if (!verificationStatuses.includes(status)) return badRequest('Invalid verification status.');
+    if (method === undefined) return badRequest('method must be a string or null.');
+    if (!Array.isArray(evidenceIds) || evidenceIds.some((value) =>
+      typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+    )) {
+      return badRequest('evidenceIds must be an array of UUIDs.');
+    }
+    if (!validDateOrNull(nextReviewAt)) return badRequest('nextReviewAt must be a valid date or null.');
+
+    const { data, error } = await supabase.rpc('record_hotel_verification_decision', {
+      p_hotel_id: hotelId,
+      p_attribute_key: attributeKey,
+      p_new_status: status,
+      p_reviewer_id: identity.userId,
+      p_verification_method: method,
+      p_decision_rationale: rationale,
+      p_evidence_ids: evidenceIds,
+      p_next_review_at: nextReviewAt,
+    });
+
+    if (error) {
+      console.error('[research verification decision]', error.message);
+      return NextResponse.json(
+        { success: false, error: error.message.includes('requires') || error.message.includes('prevents') || error.message.includes('must exist')
+          ? error.message
+          : 'Unable to record verification decision.' },
+        { status: 400 }
+      );
+    }
+    return NextResponse.json({ success: true, historyId: data }, { status: 201 });
+  }
+
   if (body.action === 'create_task') {
     const hotelId = typeof body.hotelId === 'string' ? body.hotelId.trim() : '';
     const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
