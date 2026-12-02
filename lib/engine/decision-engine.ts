@@ -95,7 +95,7 @@ export async function executeHotelComparison(
     }
 
     if (bestMatch && !matchedHotels.some(m => m.id === bestMatch.id)) {
-      const norm = registryNormalizeHotelRecord(bestMatch);
+      const norm = normalizeHotelRecord(bestMatch);
       const evalRes = evaluateHotelRAG(norm, intent);
       matchedHotels.push({
         ...norm,
@@ -804,11 +804,18 @@ export async function runHappyTravelerEngine(
   // A total-stay amount must never survive here as a model-generated per-night value.
   if (canonicalIntent.budgetAmount !== null && canonicalIntent.budgetAmount !== undefined) {
     parsedIntent.budgetAmount = canonicalIntent.budgetAmount;
+    parsedIntent.budgetCurrency = canonicalIntent.budgetCurrency || parsedIntent.budgetCurrency || 'USD';
     parsedIntent.budgetScope = canonicalIntent.budgetScope || 'UNSPECIFIED';
     parsedIntent.totalStayBudget = canonicalIntent.totalStayBudget ?? null;
     parsedIntent.maxBudgetPerNight = canonicalIntent.maxBudgetPerNight ?? null;
     parsedIntent.averageNightlyBudget = canonicalIntent.averageNightlyBudget ?? null;
     parsedIntent.hasMandatoryBudget = canonicalIntent.hasMandatoryBudget ?? true;
+  }
+  if (canonicalIntent.budgetCurrency) {
+    parsedIntent.budgetCurrency = canonicalIntent.budgetCurrency;
+  }
+  if (!parsedIntent.budgetCurrency && (parsedIntent.budgetAmount !== null || parsedIntent.totalStayBudget !== null || parsedIntent.maxBudgetPerNight !== null)) {
+    parsedIntent.budgetCurrency = 'USD';
   }
 
   // Duration is an independent canonical field; it does not populate check-in/check-out.
@@ -1060,7 +1067,7 @@ export async function runHappyTravelerEngine(
     keyAmenities: parsedIntent.keyAmenities,
     limit: 50,
   });
-  const hotelList = retrievalResult.candidates;
+  const hotelList = retrievalResult.candidates.map(h => normalizeHotelRecord(h));
 
   // 3. FIX 1: Deterministic Hotel Eligibility Validation
   // Evaluate every mandatory requirement separately for each hotel BEFORE hotel ranking or AI response generation.
@@ -1326,7 +1333,14 @@ export function getActiveHotelsRegistry(): HotelRecord[] {
  * Guarantees zero fabricated ratings, prices, amenities, proximity claims, or images.
  */
 export function normalizeHotelRecord(hotel: any): HotelRecord {
-  return registryNormalizeHotelRecord(hotel);
+  const norm = registryNormalizeHotelRecord(hotel);
+  if (hotel && hotel.verified_attributes) {
+    norm.verified_attributes = hotel.verified_attributes;
+  }
+  if (!norm.currency) {
+    norm.currency = 'USD';
+  }
+  return norm;
 }
 
 export { extractCleanDestinationTerm, matchesDestination, clearHotelRegistry, isCacheFresh, pruneStaleRegistryEntries };

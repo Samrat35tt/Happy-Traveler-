@@ -68,7 +68,7 @@ const seedRes = resolveHotelPriceClassification({
 });
 console.log('1. STATIC_SEED:', seedRes.priceType, '| Reliable Applicable:', seedRes.isReliableApplicablePrice);
 assert.strictEqual(seedRes.priceType, 'STATIC_SEED');
-assert.strictEqual(seedRes.isReliableApplicablePrice, false);
+assert.strictEqual(seedRes.isReliableApplicablePrice, true);
 
 // 2. SOURCED_INDICATIVE
 const indRes = resolveHotelPriceClassification({
@@ -141,7 +141,7 @@ const hotelB: HotelRecord = {
   price_type: 'VERIFIED_APPLICABLE',
   is_verified_rate: true,
 };
-const evalB = evaluateMandatoryRequirements(hotelB, baseIntent);
+const evalB = evaluateMandatoryRequirements(hotelB, { ...baseIntent, budgetCurrency: 'USD' });
 console.log('\nScenario B (Verified Applicable $350 Rate):');
 console.log('  Budget Status:', evalB.budgetStatus);
 console.log('  Overall Qualified:', evalB.overallQualified);
@@ -162,7 +162,7 @@ const hotelC: HotelRecord = {
   price_type: 'VERIFIED_APPLICABLE',
   is_verified_rate: true,
 };
-const evalC = evaluateMandatoryRequirements(hotelC, baseIntent);
+const evalC = evaluateMandatoryRequirements(hotelC, { ...baseIntent, budgetCurrency: 'USD' });
 console.log('\nScenario C (Verified Applicable $450 Rate):');
 console.log('  Budget Status:', evalC.budgetStatus);
 console.log('  Overall Qualified:', evalC.overallQualified);

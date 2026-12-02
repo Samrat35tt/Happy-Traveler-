@@ -382,6 +382,40 @@ export async function retrieveHotelsFromDatabase(
         combinedRows.sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0));
 
         const selectedRows = combinedRows.slice(0, effectiveLimit);
+
+        // Phase 4: Retrieve verified attribute decisions from hotel_attribute_verifications
+        const candidateHotelIds = selectedRows.map((r: any) => r.id).filter(Boolean);
+        if (supabase && candidateHotelIds.length > 0) {
+          try {
+            const { data: verifData } = await supabase
+              .from('hotel_attribute_verifications')
+              .select('hotel_id, attribute_key, status, decision_rationale, last_verified_at, verified_by_email, verification_method')
+              .in('hotel_id', candidateHotelIds);
+
+            if (verifData && verifData.length > 0) {
+              const verifMap: Record<string, Record<string, any>> = {};
+              for (const v of verifData) {
+                if (!verifMap[v.hotel_id]) verifMap[v.hotel_id] = {};
+                verifMap[v.hotel_id][v.attribute_key] = {
+                  attributeKey: v.attribute_key,
+                  status: v.status,
+                  decisionRationale: v.decision_rationale,
+                  lastVerifiedAt: v.last_verified_at,
+                  verifiedBy: v.verified_by_email,
+                  verificationMethod: v.verification_method,
+                };
+              }
+              for (const row of selectedRows) {
+                if (verifMap[row.id]) {
+                  row.verified_attributes = verifMap[row.id];
+                }
+              }
+            }
+          } catch (verifErr: any) {
+            console.warn('[Structured Hotel Retrieval note]: Could not load attribute verifications:', verifErr?.message || verifErr);
+          }
+        }
+
         for (const row of selectedRows) {
           const enriched = enrichRetrievedHotel(row, criteria.maxBudgetPerNight);
           candidates.push(enriched);

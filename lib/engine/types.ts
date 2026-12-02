@@ -293,6 +293,16 @@ export interface HotelRecord {
   pool_details?: string;
   images?: string[];
   star_rating?: number;
+  verified_attributes?: Record<string, HotelAttributeVerificationSummary>;
+}
+
+export interface HotelAttributeVerificationSummary {
+  attributeKey: string;
+  status: 'VERIFIED' | 'CONFLICT' | 'EXPIRED' | 'REJECTED' | 'UNVERIFIED' | 'IN_RESEARCH' | 'PENDING_REVIEW';
+  decisionRationale?: string | null;
+  lastVerifiedAt?: string | null;
+  verifiedBy?: string | null;
+  verificationMethod?: string | null;
 }
 
 /**

@@ -40,6 +40,10 @@ if (!SUPABASE_URL || !SERVICE_KEY || !ANON_KEY) {
   console.error('🛑 Missing required Supabase credentials.');
   process.exit(1);
 }
+if (SERVICE_KEY === ANON_KEY) {
+  console.error('🛑 SUPABASE_SERVICE_ROLE_KEY must not be identical to NEXT_PUBLIC_SUPABASE_ANON_KEY.');
+  process.exit(1);
+}
 
 const serviceClient = createClient(SUPABASE_URL, SERVICE_KEY, {
   auth: { autoRefreshToken: false, persistSession: false },
@@ -86,8 +90,8 @@ async function runChatPersistenceTests() {
       password,
       email_confirm: true,
     });
-    if (errUA || !uA.user) throw new Error(`Failed to create User A: ${errUA?.message}`);
-    userAId = uA.user.id;
+    if (uA?.user?.id) userAId = uA.user.id;
+    if (errUA || !uA?.user) throw new Error(`Failed to create User A: ${errUA?.message}`);
     await serviceClient.from('profiles').upsert({ id: userAId, email: emailA, full_name: 'Traveler User A', role: 'traveler' });
 
     const { data: uB, error: errUB } = await serviceClient.auth.admin.createUser({
@@ -95,8 +99,8 @@ async function runChatPersistenceTests() {
       password,
       email_confirm: true,
     });
-    if (errUB || !uB.user) throw new Error(`Failed to create User B: ${errUB?.message}`);
-    userBId = uB.user.id;
+    if (uB?.user?.id) userBId = uB.user.id;
+    if (errUB || !uB?.user) throw new Error(`Failed to create User B: ${errUB?.message}`);
     await serviceClient.from('profiles').upsert({ id: userBId, email: emailB, full_name: 'Traveler User B', role: 'traveler' });
 
     console.log(`  User A: ${emailA} (${userAId})`);
@@ -112,7 +116,7 @@ async function runChatPersistenceTests() {
     // -------------------------------------------------------------------------
     console.log('\n--- Step 2: Conversation Creation & Database Persistence ---');
     const sessionAId = crypto.randomUUID();
-    const { data: sessA, error: errSessA } = await clientA.from('chat_sessions').insert({
+    const { data: sessA, error: errSessA } = await serviceClient.from('chat_sessions').insert({
       id: sessionAId,
       user_id: userAId,
       title: 'Orlando Family Trip Planning',
@@ -138,7 +142,7 @@ async function runChatPersistenceTests() {
       responseType: 'HOTEL_SEARCH_RESULTS',
     };
 
-    const { error: errMsgs1 } = await clientA.from('chat_messages').insert([
+    const { error: errMsgs1 } = await serviceClient.from('chat_messages').insert([
       {
         id: uMsg1Id,
         session_id: sessionAId,
@@ -175,7 +179,7 @@ async function runChatPersistenceTests() {
       responseType: 'HOTEL_SEARCH_RESULTS',
     };
 
-    const { error: errMsgs2 } = await clientA.from('chat_messages').insert([
+    const { error: errMsgs2 } = await serviceClient.from('chat_messages').insert([
       {
         id: uMsg2Id,
         session_id: sessionAId,
@@ -309,12 +313,20 @@ async function runChatPersistenceTests() {
   } finally {
     console.log('\n--- Cleanup: Purging Test Accounts ---');
     if (userAId) {
-      await serviceClient.from('chat_sessions').delete().eq('user_id', userAId);
-      await serviceClient.auth.admin.deleteUser(userAId);
+      try {
+        await serviceClient.from('chat_sessions').delete().eq('user_id', userAId);
+        await serviceClient.auth.admin.deleteUser(userAId);
+      } catch (e) {
+        console.warn('Warning during User A cleanup:', e);
+      }
     }
     if (userBId) {
-      await serviceClient.from('chat_sessions').delete().eq('user_id', userBId);
-      await serviceClient.auth.admin.deleteUser(userBId);
+      try {
+        await serviceClient.from('chat_sessions').delete().eq('user_id', userBId);
+        await serviceClient.auth.admin.deleteUser(userBId);
+      } catch (e) {
+        console.warn('Warning during User B cleanup:', e);
+      }
     }
     console.log('✓ Cleanup complete.\n');
   }

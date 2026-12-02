@@ -442,6 +442,7 @@ export function normalizeHotelRecord(hotel: any): HotelRecord {
     distance: hotel.distance ? String(hotel.distance) : undefined,
     source: hotel.official_source_url ? String(hotel.official_source_url) : (hotel.source ? String(hotel.source) : undefined),
     status: hotel.status ? String(hotel.status) : 'Active',
+    verified_attributes: hotel.verified_attributes || undefined,
     verification_status: isSyntheticHotel(hotel)
       ? 'NOT VERIFIED — SYNTHETIC TEST DATA'
       : (hotel.last_verified_at || hotel.verification_source || hotel.verified_by ? 'Verified' : 'Status Unknown'),

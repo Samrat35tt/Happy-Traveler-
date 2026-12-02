@@ -991,7 +991,10 @@ export function evaluateMandatoryRequirements(
   let roomCapacityEvaluation: RoomCapacityEvaluation | undefined;
 
   if (hasMandatoryCapacity && requiredCapacity && requiredCapacity > 0) {
-    const isConflict = detectFieldConflict(hotel.room_setup, [hotel.best_for], hotel.must_confirm_checklist || []);
+    const isConflict = Boolean(
+      hotel.verified_attributes?.['room_capacity']?.status === 'CONFLICT' ||
+      detectFieldConflict(hotel.room_setup, [hotel.best_for], hotel.must_confirm_checklist || [])
+    );
     if (isConflict) {
       capacityStatus = 'CONFLICT';
       capacityNotes = `Database sources disagree regarding room capacity for ${hotel.name}.`;
@@ -1030,7 +1033,11 @@ export function evaluateMandatoryRequirements(
   let kitchenStatus: RequirementStatus = 'PASS';
   let kitchenNotes = 'Kitchen requirement met or not constrained.';
   const classifiedKitchen = classifyKitchen(hotel.kitchen_type);
-  const isKitchenConflict = detectFieldConflict(hotel.kitchen_type, [], hotel.must_confirm_checklist || []);
+  const isKitchenConflict = Boolean(
+    hotel.verified_attributes?.['kitchen']?.status === 'CONFLICT' ||
+    hotel.verified_attributes?.['kitchen_type']?.status === 'CONFLICT' ||
+    detectFieldConflict(hotel.kitchen_type, [], hotel.must_confirm_checklist || [])
+  );
   const isKitchenReqOnly = isRequestOnly(hotel.kitchen_type);
 
   if (intent.requiresFullKitchenOnly || intent.requiresFullKitchen) {
@@ -1144,7 +1151,11 @@ export function evaluateMandatoryRequirements(
   let laundryStatus: RequirementStatus = 'PASS';
   let laundryNotes = 'Laundry requirement met or not constrained.';
   const classifiedLaundry = classifyLaundry(hotel.laundry_type);
-  const isLaundryConflict = detectFieldConflict(hotel.laundry_type, [], hotel.must_confirm_checklist || []);
+  const isLaundryConflict = Boolean(
+    hotel.verified_attributes?.['laundry']?.status === 'CONFLICT' ||
+    hotel.verified_attributes?.['laundry_type']?.status === 'CONFLICT' ||
+    detectFieldConflict(hotel.laundry_type, [], hotel.must_confirm_checklist || [])
+  );
   const isLaundryReqOnly = isRequestOnly(hotel.laundry_type);
 
   if (intent.requiresInSuiteLaundry || intent.requiresInSuiteWasherDryer) {
@@ -1370,7 +1381,11 @@ export function evaluateMandatoryRequirements(
 
   if (hasMandatoryConnecting) {
     const rawConn = (hotel.connecting_rooms_status || '').toLowerCase().trim();
-    const isConnConflict = detectFieldConflict(hotel.connecting_rooms_status, [hotel.room_setup], hotel.must_confirm_checklist || []);
+    const isConnConflict = Boolean(
+      hotel.verified_attributes?.['connecting_rooms']?.status === 'CONFLICT' ||
+      hotel.verified_attributes?.['connecting_rooms_status']?.status === 'CONFLICT' ||
+      detectFieldConflict(hotel.connecting_rooms_status, [hotel.room_setup], hotel.must_confirm_checklist || [])
+    );
 
     if (isConnConflict) {
       connectingRoomsStatus = 'CONFLICT';
@@ -1413,7 +1428,11 @@ export function evaluateMandatoryRequirements(
 
   if (hasMandatoryKidsClub) {
     const rawClub = (hotel.kids_club_age_range || '').trim();
-    const isClubConflict = detectFieldConflict(hotel.kids_club_age_range, [], hotel.must_confirm_checklist || []);
+    const isClubConflict = Boolean(
+      hotel.verified_attributes?.['kids_club']?.status === 'CONFLICT' ||
+      hotel.verified_attributes?.['kids_club_age_range']?.status === 'CONFLICT' ||
+      detectFieldConflict(hotel.kids_club_age_range, [], hotel.must_confirm_checklist || [])
+    );
 
     if (isClubConflict) {
       kidsClubStatus = 'CONFLICT';
@@ -1548,7 +1567,11 @@ export function evaluateMandatoryRequirements(
 
   if (hasMandatoryShuttle) {
     const rawShuttle = hotel.shuttle_transportation || '';
-    const isShuttleConflict = detectFieldConflict(rawShuttle, [], hotel.must_confirm_checklist || []);
+    const isShuttleConflict = Boolean(
+      hotel.verified_attributes?.['shuttle']?.status === 'CONFLICT' ||
+      hotel.verified_attributes?.['shuttle_transportation']?.status === 'CONFLICT' ||
+      detectFieldConflict(rawShuttle, [], hotel.must_confirm_checklist || [])
+    );
 
     if (isShuttleConflict) {
       shuttleStatus = 'CONFLICT';
@@ -1741,7 +1764,11 @@ export function evaluateMandatoryRequirements(
 
   if (hasMandatoryPool) {
     const rawPool = (hotel.pool_features || '').trim();
-    const isPoolConflict = detectFieldConflict(rawPool, [], hotel.must_confirm_checklist || []);
+    const isPoolConflict = Boolean(
+      hotel.verified_attributes?.['pool']?.status === 'CONFLICT' ||
+      hotel.verified_attributes?.['pool_features']?.status === 'CONFLICT' ||
+      detectFieldConflict(rawPool, [], hotel.must_confirm_checklist || [])
+    );
 
     if (isPoolConflict) {
       poolStatus = 'CONFLICT';
@@ -1784,7 +1811,11 @@ export function evaluateMandatoryRequirements(
     const rawKidsClub = (hotel.kids_club_age_range || '').trim();
     const rawTeen = (hotel.teen_activities || '').trim();
     const combined = `${rawKidsClub} ${rawTeen}`.trim();
-    const isActivitiesConflict = detectFieldConflict(combined, [], hotel.must_confirm_checklist || []);
+    const isActivitiesConflict = Boolean(
+      hotel.verified_attributes?.['activities']?.status === 'CONFLICT' ||
+      hotel.verified_attributes?.['teen_activities']?.status === 'CONFLICT' ||
+      detectFieldConflict(combined, [], hotel.must_confirm_checklist || [])
+    );
 
     if (isActivitiesConflict) {
       activitiesStatus = 'CONFLICT';
@@ -2110,6 +2141,20 @@ export function calculateDataConfidence(hotel: HotelRecord, isSynthetic: boolean
     confidence = Math.max(0.40, confidence - 0.05);
   }
 
+  // Phase 4: Factor in verified attribute research decisions
+  if (hotel.verified_attributes && Object.keys(hotel.verified_attributes).length > 0) {
+    const verifList = Object.values(hotel.verified_attributes);
+    const verifiedCount = verifList.filter(v => v && v.status === 'VERIFIED').length;
+    const conflictCount = verifList.filter(v => v && v.status === 'CONFLICT').length;
+
+    if (verifiedCount > 0) {
+      confidence = Math.min(1.0, confidence + (verifiedCount * 0.05));
+    }
+    if (conflictCount > 0) {
+      confidence = Math.max(0.30, confidence - (conflictCount * 0.10));
+    }
+  }
+
   return Math.round(confidence * 100) / 100;
 }
 
@@ -2129,6 +2174,19 @@ export function calculateClaimProvenance(hotel: HotelRecord, isSynthetic: boolea
     'pool_features',
     'baby_gear',
   ];
+
+  const fieldToAttrKey: Record<string, string> = {
+    kitchen_type: 'kitchen',
+    laundry_type: 'laundry',
+    infant_care_status: 'infant_care',
+    kids_club_age_range: 'kids_club',
+    connecting_rooms_status: 'connecting_rooms',
+    accessibility: 'accessibility',
+    starting_price: 'pricing',
+    pool_features: 'pool',
+    room_setup: 'room_capacity',
+    baby_gear: 'baby_gear',
+  };
 
   const result: Record<string, ClaimProvenance> = {};
   for (const field of fields) {
@@ -2156,6 +2214,41 @@ export function calculateClaimProvenance(hotel: HotelRecord, isSynthetic: boolea
         sourceUrl: hotel.official_source_url || null,
         lastVerifiedAt: hotel.last_verified_at || null,
       };
+    }
+
+    // Phase 4: Attribute Verification Layer Overrides
+    const attrKey = fieldToAttrKey[field];
+    const verif = hotel.verified_attributes?.[attrKey] || (attrKey ? hotel.verified_attributes?.[field] : undefined);
+    if (verif) {
+      if (verif.status === 'VERIFIED') {
+        result[field] = {
+          status: 'VERIFIED',
+          sourceUrl: hotel.official_source_url || null,
+          lastVerifiedAt: verif.lastVerifiedAt || hotel.last_verified_at || null,
+          notes: verif.decisionRationale ? `Verified: ${verif.decisionRationale}` : 'Verified by research foundation',
+        };
+      } else if (verif.status === 'CONFLICT') {
+        result[field] = {
+          status: 'UNVERIFIED',
+          sourceUrl: hotel.official_source_url || null,
+          lastVerifiedAt: verif.lastVerifiedAt || hotel.last_verified_at || null,
+          notes: `Conflict in evidence: ${verif.decisionRationale || 'Contradictory sources recorded'}`,
+        };
+      } else if (verif.status === 'EXPIRED') {
+        result[field] = {
+          status: 'UNVERIFIED',
+          sourceUrl: hotel.official_source_url || null,
+          lastVerifiedAt: verif.lastVerifiedAt || hotel.last_verified_at || null,
+          notes: `Verification expired: ${verif.decisionRationale || 'Requires re-verification'}`,
+        };
+      } else if (verif.status === 'REJECTED') {
+        result[field] = {
+          status: 'UNVERIFIED',
+          sourceUrl: hotel.official_source_url || null,
+          lastVerifiedAt: verif.lastVerifiedAt || hotel.last_verified_at || null,
+          notes: `Verification rejected: ${verif.decisionRationale || 'Claim unverified'}`,
+        };
+      }
     }
   }
   return result;
