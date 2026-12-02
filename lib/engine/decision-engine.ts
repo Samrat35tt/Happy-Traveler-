@@ -721,13 +721,49 @@ export async function runHappyTravelerEngine(
       }
     }
     if (parsedIntent.adultsCount === null || parsedIntent.adultsCount === undefined) {
-      parsedIntent.adultsCount = (familyContext.familyMembers.filter((m: any) => m.relationship === 'partner' || (m.age && m.age >= 18)).length) + 1;
+      const hasExplicitSelf = familyContext.familyMembers.some(
+        (m: any) => m.relationship === 'self' || m.category === 'adult' || m.category === 'senior'
+      );
+      const adultCountInMembers = familyContext.familyMembers.filter(
+        (m: any) => m.relationship === 'self' || m.relationship === 'partner' || m.category === 'adult' || m.category === 'senior' || (typeof m.age === 'number' && m.age >= 18)
+      ).length;
+      parsedIntent.adultsCount = hasExplicitSelf ? Math.max(1, adultCountInMembers) : adultCountInMembers + 1;
     }
-    if (parsedIntent.childrenCount === null || parsedIntent.childrenCount === undefined) {
+    if (parsedIntent.childrenCount === null || parsedIntent.childrenCount === undefined || (parsedIntent.childrenCount === 0 && parsedIntent.kidsAges.length > 0)) {
       parsedIntent.childrenCount = parsedIntent.kidsAges.length;
     }
-    if (parsedIntent.totalGuests === null || parsedIntent.totalGuests === undefined) {
+    if (parsedIntent.infantsCount === null || parsedIntent.infantsCount === undefined) {
+      const infantMembers = familyContext.familyMembers.filter(
+        (m: any) => m.category === 'infant' || m.relationship === 'infant' || (typeof m.age === 'number' && m.age >= 0 && m.age < 2)
+      );
+      if (infantMembers.length > 0) {
+        parsedIntent.infantsCount = infantMembers.length;
+      }
+    }
+    if (parsedIntent.totalGuests === null || parsedIntent.totalGuests === undefined || parsedIntent.totalGuests < (parsedIntent.adultsCount || 2) + (parsedIntent.childrenCount || 0)) {
       parsedIntent.totalGuests = (parsedIntent.adultsCount || 2) + (parsedIntent.childrenCount || 0);
+    }
+    if (parsedIntent.totalGuests && parsedIntent.totalGuests > 0 && !parsedIntent.minRoomCapacity) {
+      parsedIntent.minRoomCapacity = parsedIntent.totalGuests;
+      parsedIntent.hasMandatoryCapacity = true;
+    }
+
+    // Reconcile Phase 5 traveler-level accommodation & accessibility requirements
+    for (const member of familyContext.familyMembers) {
+      const accReqs = Array.isArray(member.accessibilityRequirements) ? member.accessibilityRequirements : [];
+      for (const req of accReqs) {
+        const lower = String(req).toLowerCase();
+        if (lower.includes('wheelchair')) parsedIntent.requiresWheelchairRoutes = true;
+        if (lower.includes('step_free') || lower.includes('step-free')) parsedIntent.requiresStepFreeAreas = true;
+        if (lower.includes('elevator')) parsedIntent.requiresElevatorAccess = true;
+        if (lower.includes('accessible_room') || lower.includes('accessible room')) parsedIntent.requiresAccessibleRoom = true;
+      }
+      const accomReqs = Array.isArray(member.accommodationRequirements) ? member.accommodationRequirements : [];
+      for (const req of accomReqs) {
+        const lower = String(req).toLowerCase();
+        if (lower.includes('crib')) parsedIntent.requiresCrib = true;
+        if (lower.includes('connecting')) parsedIntent.requiresConnectingRooms = true;
+      }
     }
   }
 
@@ -758,8 +794,28 @@ export async function runHappyTravelerEngine(
         parsedIntent.requiresKitchenetteOrFull = true;
       }
     }
+    if (!parsedIntent.requiresLaundry && (pLevels.laundry === 'MANDATORY' || sPrefs.laundry || uPrefs.laundryPreference === 'in_suite' || uPrefs.laundryPreference === 'shared' || uPrefs.laundryPreference === 'service')) {
+      parsedIntent.requiresLaundry = true;
+      if (uPrefs.laundryPreference === 'in_suite' || pLevels.laundry === 'MANDATORY') {
+        parsedIntent.requiresInSuiteLaundry = true;
+        parsedIntent.requiresInSuiteWasherDryer = true;
+      } else if (uPrefs.laundryPreference === 'shared') {
+        parsedIntent.requiresSharedGuestLaundry = true;
+      } else if (uPrefs.laundryPreference === 'service') {
+        parsedIntent.requiresLaundryService = true;
+      }
+    }
     if (!parsedIntent.requiresPool && (pLevels.pool === 'MANDATORY' || sPrefs.pool || uPrefs.requiresPool)) {
       parsedIntent.requiresPool = true;
+    }
+    if (Array.isArray(uPrefs.accessibilityNeeds)) {
+      for (const need of uPrefs.accessibilityNeeds) {
+        const lower = String(need).toLowerCase();
+        if (lower.includes('wheelchair')) parsedIntent.requiresWheelchairRoutes = true;
+        if (lower.includes('step_free') || lower.includes('step-free')) parsedIntent.requiresStepFreeAreas = true;
+        if (lower.includes('elevator')) parsedIntent.requiresElevatorAccess = true;
+        if (lower.includes('accessible_room') || lower.includes('accessible room')) parsedIntent.requiresAccessibleRoom = true;
+      }
     }
   }
 
@@ -790,7 +846,9 @@ export async function runHappyTravelerEngine(
     parsedIntent.adultsCount = canonicalIntent.adultsCount;
   }
   if (canonicalIntent.childrenCount !== null && canonicalIntent.childrenCount !== undefined) {
-    parsedIntent.childrenCount = canonicalIntent.childrenCount;
+    if (canonicalIntent.childrenCount > 0 || parsedIntent.kidsAges.length === 0) {
+      parsedIntent.childrenCount = canonicalIntent.childrenCount;
+    }
   }
   const canonicalChildrenRequirement = getActiveRequirementForField(activeCanonicalState, 'children_count');
   if (canonicalChildrenRequirement?.provenance === 'EXPLICIT' && canonicalChildrenRequirement.value === 0) {

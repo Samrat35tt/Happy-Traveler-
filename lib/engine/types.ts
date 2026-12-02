@@ -3,8 +3,11 @@ import type { CanonicalConversationState } from './canonical-state/types';
 export interface FamilyMember {
   id?: string;
   name?: string;
-  relationship: 'partner' | 'child' | 'infant' | 'other';
+  relationship: 'partner' | 'child' | 'infant' | 'other' | 'self' | string;
   age: number;
+  category?: 'adult' | 'child' | 'infant' | 'senior';
+  accommodationRequirements?: string[];
+  accessibilityRequirements?: string[];
 }
 
 export interface ChatHistoryMessage {

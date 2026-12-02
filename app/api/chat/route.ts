@@ -206,6 +206,7 @@ export async function POST(req: NextRequest) {
     let resolvedFamilyMembers = ignoreSavedFamilyContext ? [] : (Array.isArray(familyMembers) ? familyMembers : []);
     let resolvedTravelStyle = travelStyle;
     let resolvedHomeLocation = homeLocation;
+    let resolvedUserPreferences = ignoreSavedFamilyContext ? undefined : userPreferences;
     let personalizationContext: any = undefined;
 
     if (authenticatedUser?.id && !ignoreSavedFamilyContext) {
@@ -217,7 +218,10 @@ export async function POST(req: NextRequest) {
               id: m.id,
               name: m.name,
               relationship: m.relationship,
+              category: m.category,
               age: m.age ?? undefined,
+              accommodationRequirements: m.accommodationRequirements,
+              accessibilityRequirements: m.accessibilityRequirements,
             }));
           }
           if (!resolvedTravelStyle && travelerUnderstanding.primaryTraveler.travelStyle.value) {
@@ -225,6 +229,27 @@ export async function POST(req: NextRequest) {
           }
           if (!resolvedHomeLocation && travelerUnderstanding.primaryTraveler.homeLocation) {
             resolvedHomeLocation = travelerUnderstanding.primaryTraveler.homeLocation;
+          }
+          if (!resolvedUserPreferences) {
+            const rfPrefs = travelerUnderstanding.familyContext.reusableFamilyPreferences;
+            const accReqs = travelerUnderstanding.primaryTraveler.accessibilityRequirements?.value || [];
+            resolvedUserPreferences = {
+              kitchenPreference: rfPrefs.kitchen?.value !== 'none' ? rfPrefs.kitchen?.value : undefined,
+              laundryPreference: rfPrefs.laundry?.value !== 'none' ? rfPrefs.laundry?.value : undefined,
+              requiresKidsClub: rfPrefs.kidsClub?.isMandatory ? true : undefined,
+              requiresInfantCare: rfPrefs.infantCare?.isMandatory ? true : undefined,
+              requiresConnectingRooms: rfPrefs.connectingRooms?.isMandatory ? true : undefined,
+              requiresPool: rfPrefs.swimmingPool?.isMandatory ? true : undefined,
+              accessibilityNeeds: accReqs.length > 0 ? accReqs : undefined,
+              prefLevels: {
+                kitchen: rfPrefs.kitchen?.isMandatory ? 'MANDATORY' : undefined,
+                laundry: rfPrefs.laundry?.isMandatory ? 'MANDATORY' : undefined,
+                kidsClub: rfPrefs.kidsClub?.isMandatory ? 'MANDATORY' : undefined,
+                infantCare: rfPrefs.infantCare?.isMandatory ? 'MANDATORY' : undefined,
+                connectingRooms: rfPrefs.connectingRooms?.isMandatory ? 'MANDATORY' : undefined,
+                pool: rfPrefs.swimmingPool?.isMandatory ? 'MANDATORY' : undefined,
+              },
+            };
           }
 
           personalizationContext = await buildPersonalizationContext({
@@ -355,7 +380,7 @@ export async function POST(req: NextRequest) {
       userId: authenticatedUser?.id,
       canonicalState: authoritativeCanonicalState,
       sessionId,
-      userPreferences: ignoreSavedFamilyContext ? undefined : userPreferences,
+      userPreferences: resolvedUserPreferences,
       savedHotels,
       upcomingTrips,
     });
