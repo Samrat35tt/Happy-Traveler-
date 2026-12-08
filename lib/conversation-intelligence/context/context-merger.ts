@@ -149,6 +149,10 @@ export function mergeContextEntities(
         const indexedAgeCorrection = userMessage.match(/\b(first|older|eldest|oldest|second|younger|youngest)\s+child\s+(?:is\s+(?:actually\s+)?|age(?:d)?\s*)([0-9]+)\b/i);
         let mergedChildren = explicitlyZeroChildren ? [] : (fT.children.length > 0 ? fT.children : eT.children);
         let mergedCount = explicitlyZeroChildren ? 0 : (fT.children_count > 0 ? fT.children_count : (fT.children.length > 0 ? fT.children.length : eT.children_count));
+        // Keep children array length aligned when user explicitly reduces child count (e.g. 2 children -> 1 child)
+        if (!explicitlyZeroChildren && fT.children_count > 0 && mergedChildren.length > mergedCount) {
+          mergedChildren = mergedChildren.slice(0, mergedCount);
+        }
 
         // Prefer structured relational references, then explicit natural-language child index corrections.
         const relationalChild = fT.children.find(c => c.target_ref);

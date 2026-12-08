@@ -121,8 +121,8 @@ export function detectRetraction(message: string): {
     return { isRetraction: true, retractedField: 'kids_club', reason: 'User retracted kids club requirement.' };
   }
 
-  // Babysitting / Infant care retraction
-  if (/\b(?:no\s+longer\s+need|don'?t\s+need|ignore|cancel|remove|skip|do\s+not\s+add|don'?t\s+add)\s+(?:the\s+|a\s+|my\s+)?(?:babysitt(?:ing|er)|infant\s*care|nursery|daycare|crib|baby\s*gear)\b/i.test(lower) ||
+  // Babysitting / Infant care retraction (kept separate from crib so crib removal never conflates with infant care)
+  if (/\b(?:no\s+longer\s+need|don'?t\s+need|ignore|cancel|remove|skip|do\s+not\s+add|don'?t\s+add)\s+(?:the\s+|a\s+|my\s+)?(?:babysitt(?:ing|er)|infant\s*care|nursery|daycare)\b/i.test(lower) ||
       /(?:শিশু\s*যত্ন|বেবিসিটিং)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই)/.test(lower)) {
     return { isRetraction: true, retractedField: 'infant_care', reason: 'User retracted infant care requirement.' };
   }
@@ -488,8 +488,9 @@ export function mergeConversationalContext(
     }
 
     // Preserve Infant Care if not retracted or tombstoned
-    if (!merged.requiresInfantCare && retraction.retractedField !== 'infant_care' && !isTombstoned('infant_care') && !isTextNegated(/infant|baby|nanny|babysit|nursery|daycare|crib|stroller/i, text)) {
-      if (/infant|baby|nanny|babysit|nursery|daycare|crib|stroller/i.test(text)) {
+    // Keep infant_care strictly separate from crib/baby/stroller so crib add/remove never leaks supervised infant care
+    if (!merged.requiresInfantCare && retraction.retractedField !== 'infant_care' && !isTombstoned('infant_care') && !isTextNegated(/\b(?:supervised\s+infant\s+care|infant\s+care|nursery|daycare|cr[eè]che)\b/i, text)) {
+      if (/\b(?:supervised\s+infant\s+care|infant\s+care|nursery|daycare|cr[eè]che)\b|শিশু\s*যত্ন/i.test(text)) {
         merged.requiresInfantCare = true;
       }
     }

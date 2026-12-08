@@ -215,17 +215,34 @@ export function isDestinationCorrection(text: string): { isCorrection: boolean; 
  * Extracts hotel names from a comparison request.
  * e.g. "Compare Four Seasons Resort Orlando, Evermore Orlando Resort, and Disney's Art of Animation Resort."
  */
-export function extractComparisonHotels(text: string): { isComparison: boolean; hotelNames: string[] } {
+export function extractComparisonHotels(text: string): { isComparison: boolean; hotelNames: string[]; compareAllCandidates?: boolean } {
   const lower = text.toLowerCase().trim();
   const hasCompareKeyword = /\b(?:compare|comparison|versus|vs\.?|which\s+is\s+better\s+between)\b/i.test(lower);
   if (!hasCompareKeyword) return { isComparison: false, hotelNames: [] };
 
-  const cleaned = text.replace(/^(?:can\s+you\s+|please\s+)?(?:compare|give\s+a\s+comparison\s+of|show\s+comparison\s+for)\s+/i, '').trim();
+  // Keep "compare the cheapest eligible hotels" routed to cheapest-sort search rather than static named comparison
+  if (/\b(?:cheapest|lowest|most\s+affordable)\s+(?:eligible\s+)?(?:hotels?|options?|properties)\b/i.test(lower)) {
+    return { isComparison: false, hotelNames: [] };
+  }
+
+  // Detect candidate-set comparison ("compare all candidate properties", "compare every candidate hotel", "compare these hotels")
+  const compareAllCandidates =
+    /\b(?:compare|comparison\s+of)\s+(?:all|every|each|the|these|those|our)?\s*(?:candidate|matching|eligible|shortlisted|returned|above|listed)?\s*(?:properties|hotels?|options?|resorts?|candidates?|them)\b/i.test(lower) ||
+    /\bcompare\s+(?:them|these|those|all\s+of\s+them|every\s+candidate)\b/i.test(lower);
+  if (compareAllCandidates) {
+    return { isComparison: true, hotelNames: [], compareAllCandidates: true };
+  }
+
+  // Strip comparison prefix and any trailing criteria clause ("on wheelchair routes, ...", "for accessibility...", "by price...")
+  const cleaned = text
+    .replace(/^(?:can\s+you\s+|please\s+)?(?:compare|give\s+a\s+comparison\s+of|show\s+comparison\s+for)\s+/i, '')
+    .replace(/\s+(?:on|for|by|across|based\s+on|regarding|in\s+terms\s+of)\s+.*$/i, '')
+    .trim();
 
   const parts = cleaned
     .split(/,\s*and\s+|,\s*|\s+and\s+|\s+vs\.?\s+|\s+versus\s+/i)
     .map(p => p.trim().replace(/^the\s+/i, '').replace(/[.?!]$/, ''))
-    .filter(p => p.length >= 3 && !/^(?:hotel|resort|both|all|each|options?|properties|them|these|which|which\s+of\s+these)$/i.test(p));
+    .filter(p => p.length >= 3 && !/^(?:hotel|resort|both|all|each|options?|properties|candidates?|them|these|those|which|which\s+of\s+these)$/i.test(p));
 
   if (parts.length >= 2) {
     return { isComparison: true, hotelNames: parts };
@@ -475,14 +492,16 @@ export function classifyUserMessage(
     };
   }
 
-  // 8b. Hotel Comparison Request ("Compare Four Seasons Resort Orlando, Evermore Orlando Resort, and Disney's Art of Animation Resort")
+  // 8b. Hotel Comparison Request (explicit hotel names OR candidate-set comparison)
   const compCheck = extractComparisonHotels(rawText);
-  if (compCheck.isComparison && compCheck.hotelNames.length >= 2) {
+  if (compCheck.isComparison && (compCheck.hotelNames.length >= 2 || compCheck.compareAllCandidates)) {
     return {
       category: 'RESULT_COMPARISON',
       decision: 'COMPARE',
       confidence: 0.98,
-      reasoning: `User requested explicit hotel comparison between: ${compCheck.hotelNames.join(', ')}.`,
+      reasoning: compCheck.compareAllCandidates
+        ? 'User requested a side-by-side comparison of all candidate properties.'
+        : `User requested explicit hotel comparison between: ${compCheck.hotelNames.join(', ')}.`,
       isSearchAuthorized: true,
       comparisonHotelNames: compCheck.hotelNames,
       isComparison: true,

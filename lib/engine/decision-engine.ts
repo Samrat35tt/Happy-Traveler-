@@ -40,7 +40,7 @@ import { processCanonicalConversationTurn, mapCanonicalStateToParsedIntent } fro
 import { createEmptyCanonicalState, getActiveRequirementForField } from './canonical-state/lifecycle-engine';
 import { classifyContextChange } from './canonical-state/change-classifier';
 import { manageClarificationForReadiness } from './canonical-state/clarification-manager';
-import { applyGenericTombstoneSuppression } from './canonical-state/tombstone-enforcer';
+import { applyGenericTombstoneSuppression, isFieldTombstoned } from './canonical-state/tombstone-enforcer';
 import { explicitlyExcludesChildren } from '../conversation-intelligence/context/context-resolver';
 import { formatMoney as formatCurrencyAmount } from '../utils/currency';
 import type { CanonicalConversationState, OperationReadinessResult } from './canonical-state/types';
@@ -60,7 +60,8 @@ export async function executeHotelComparison(
   hotelNames: string[],
   userMessage: string,
   intent: ParsedTripIntent,
-  phase6Output?: any
+  phase6Output?: any,
+  history: ChatHistoryMessage[] = []
 ): Promise<EngineDecisionResult> {
   const supabase = getSupabaseClient();
   const isPlaceholder = !process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL.includes('placeholder-project');
@@ -78,103 +79,320 @@ export async function executeHotelComparison(
     candidates = registryGetActiveHotelsRegistry({ allowStale: true }).filter((h: any) => !isSyntheticHotelRecord(h));
   }
 
+  const evaluateCandidate = (rawHotel: any): RecommendedHotel => {
+    const norm = normalizeHotelRecord(rawHotel);
+    const evalRes = evaluateHotelRAG(norm, intent);
+    return {
+      ...norm,
+      matchScore: evalRes.matchScore,
+      dataCompleteness: evalRes.dataCompleteness,
+      dataConfidence: evalRes.dataConfidence,
+      scoreBreakdown: evalRes.scoreBreakdown,
+      claimProvenance: evalRes.claimProvenance,
+      matchReasons: evalRes.matchReasons,
+      evaluationDetail: evalRes.evaluationDetail,
+    };
+  };
+
   const matchedHotels: RecommendedHotel[] = [];
   for (const rawName of hotelNames) {
     const clean = rawName.toLowerCase().replace(/[^a-z0-9]/g, ' ').trim();
-    const words = clean.split(/\s+/).filter(w => w.length > 2 && !['hotel', 'resort', 'the', 'and', 'orlando'].includes(w));
-    
+    const words = clean.split(/\s+/).filter(w => w.length > 2 && !['hotel', 'resort', 'the', 'and', 'orlando', 'all', 'every', 'candidate', 'candidates', 'properties', 'property', 'options'].includes(w));
+    if (words.length === 0) continue;
+
     let bestMatch = candidates.find(h => {
       const hName = String(h.name || '').toLowerCase();
-      return words.length > 0 && words.every(w => hName.includes(w));
+      return words.every(w => hName.includes(w));
     });
 
-    if (!bestMatch) {
+    if (!bestMatch && words.length >= 2) {
       bestMatch = candidates.find(h => {
         const hName = String(h.name || '').toLowerCase();
-        return words.some(w => hName.includes(w));
+        const overlap = words.filter(w => hName.includes(w)).length;
+        return overlap >= 2;
       });
     }
 
     if (bestMatch && !matchedHotels.some(m => m.id === bestMatch.id)) {
-      const norm = normalizeHotelRecord(bestMatch);
-      const evalRes = evaluateHotelRAG(norm, intent);
-      matchedHotels.push({
-        ...norm,
-        matchScore: evalRes.matchScore,
-        dataCompleteness: evalRes.dataCompleteness,
-        dataConfidence: evalRes.dataConfidence,
-        scoreBreakdown: evalRes.scoreBreakdown,
-        claimProvenance: evalRes.claimProvenance,
-        matchReasons: evalRes.matchReasons,
-        evaluationDetail: evalRes.evaluationDetail,
-      });
+      matchedHotels.push(evaluateCandidate(bestMatch));
     }
   }
 
-  const matrix: ComparisonMatrixRow[] = [
-    {
-      attribute: 'starting_price',
-      label: 'Starting Rate',
-      values: Object.fromEntries(matchedHotels.map(h => {
-        const val = validateHotelCardData(h);
-        return [h.id, val.startingPrice ? `${formatCurrencyAmount(val.startingPrice, h.currency || 'UNKNOWN')} / night (indicative)` : 'Price not available in database'];
-      })),
-    },
-    {
-      attribute: 'rating',
-      label: 'Verified Rating',
-      values: Object.fromEntries(matchedHotels.map(h => {
-        const val = validateHotelCardData(h);
-        return [h.id, val.rating ? `★ ${val.rating} (${val.reviewCount || 0} reviews)` : 'Rating not available in database'];
-      })),
-    },
-    {
-      attribute: 'room_setup',
-      label: 'Room Setup & Capacity',
-      values: Object.fromEntries(matchedHotels.map(h => [h.id, h.room_setup || 'Standard accommodations'])),
-    },
-    {
-      attribute: 'kitchen',
-      label: 'Kitchen Facilities',
-      values: Object.fromEntries(matchedHotels.map(h => [h.id, h.kitchen_type || 'Not available in our database'])),
-    },
-    {
-      attribute: 'laundry',
-      label: 'Laundry Facilities',
-      values: Object.fromEntries(matchedHotels.map(h => [h.id, h.laundry_type || 'Not available in our database'])),
-    },
-    {
-      attribute: 'pool',
-      label: 'Pool & Water Features',
-      values: Object.fromEntries(matchedHotels.map(h => [h.id, h.pool_features || 'Pool facilities not listed'])),
-    },
-    {
-      attribute: 'kids_club',
-      label: 'Kids Club & Activities',
-      values: Object.fromEntries(matchedHotels.map(h => [h.id, h.kids_club_age_range || 'Not available in our database'])),
-    },
-    {
-      attribute: 'infant_care',
-      label: 'Infant Care / Babysitting',
-      values: Object.fromEntries(matchedHotels.map(h => [h.id, h.infant_care_status || 'Not available in our database'])),
-    },
-    {
-      attribute: 'connecting_rooms',
-      label: 'Connecting Rooms',
-      values: Object.fromEntries(matchedHotels.map(h => [h.id, h.connecting_rooms_status || 'Not available in our database'])),
-    },
-  ];
+  // If fewer than 2 explicit hotels matched (e.g. "Compare all candidate properties..."),
+  // resolve the full candidate set from recent history or active destination inventory.
+  if (matchedHotels.length < 2) {
+    let fallbackPool: any[] = [];
+    for (let i = history.length - 1; i >= 0; i--) {
+      const msg: any = history[i];
+      const rec = Array.isArray(msg?.recommendedHotels) ? msg.recommendedHotels.filter((h: any) => !isSyntheticHotelRecord(h)) : [];
+      const pot = Array.isArray(msg?.potentialMatches) ? msg.potentialMatches.filter((h: any) => !isSyntheticHotelRecord(h)) : [];
+      const combined = [...rec, ...pot];
+      if (combined.length > 0) {
+        fallbackPool = combined;
+        break;
+      }
+    }
 
-  const summaryLines = matchedHotels.map(h => {
-    const k = h.kitchen_type ? `Kitchen: ${h.kitchen_type}` : 'Kitchen: Not listed';
-    const l = h.laundry_type ? `Laundry: ${h.laundry_type}` : 'Laundry: Not listed';
-    const p = h.starting_price ? `Indicative rate: ~${formatCurrencyAmount(h.starting_price, h.currency || 'UNKNOWN')}/night` : 'Price: Unlisted';
-    return `• ${h.name}: ${p} | ${k} | ${l}`;
+    if (fallbackPool.length === 0) {
+      const cleanDest = intent.destination ? extractCleanDestinationTerm(intent.destination) : '';
+      const destCandidates = cleanDest
+        ? candidates.filter(h => matchesDestination(h, cleanDest))
+        : candidates;
+      fallbackPool = destCandidates.length > 0 ? destCandidates : candidates;
+    }
+
+    const seenIds = new Set(matchedHotels.map(m => m.id));
+    for (const rawHotel of fallbackPool) {
+      if (!rawHotel || seenIds.has(rawHotel.id)) continue;
+      seenIds.add(rawHotel.id);
+      matchedHotels.push(evaluateCandidate(rawHotel));
+    }
+  }
+
+  // Build comparison dimensions strictly from requested criteria (userMessage + active intent).
+  // Never substitute unrelated amenities for requested criteria.
+  const lowerMsg = (userMessage || '').toLowerCase();
+  const dimRequested = {
+    wheelchair_routes: Boolean(intent.requiresWheelchairRoutes) || /\bwheelchair\b/i.test(lowerMsg),
+    step_free: Boolean(intent.requiresStepFreeAreas || intent.requiresStepFreeAccess) || /\bstep[- ]?free\b/i.test(lowerMsg),
+    accessible_bathroom: Boolean(intent.requiresAccessibleBathroom) || /\b(?:accessible\s*bath(?:rooms?)?|roll[- ]?in\s*shower|grab\s*bars?)\b/i.test(lowerMsg),
+    elevator: Boolean(intent.requiresElevatorAccess || intent.requiresElevator) || /\belevator\b/i.test(lowerMsg),
+    accessible_room: Boolean(intent.requiresAccessibleRoom) || /\baccessible\s*rooms?\b/i.test(lowerMsg),
+    crib: Boolean(intent.requiresCrib) || /\b(?:crib|pack\s*['n-]\s*play|baby\s*bed)\b/i.test(lowerMsg),
+    kitchen: Boolean(intent.requiresKitchen || intent.requiresFullKitchen) || /\b(?:kitchen|kitchenette)\b/i.test(lowerMsg),
+    laundry: Boolean(intent.requiresLaundry || intent.requiresInSuiteLaundry || intent.requiresInSuiteWasherDryer) || /\b(?:laundry|washer|dryer)\b/i.test(lowerMsg),
+    pool: Boolean(intent.requiresPool) || /\b(?:swimming\s*pool|pool|water\s*park)\b/i.test(lowerMsg),
+    connecting_rooms: Boolean(intent.requiresConnectingRooms || intent.requiresGuaranteedConnectingRooms) || /\bconnecting\s*rooms?\b/i.test(lowerMsg),
+    kids_club: Boolean(intent.requiresKidsClub) || /\bkids?\s*club\b/i.test(lowerMsg),
+    infant_care: Boolean(intent.requiresInfantCare || intent.requiresSupervisedInfantCare) || /\b(?:infant\s*care|babysitt(?:ing|er)|nursery|daycare)\b/i.test(lowerMsg),
+    budget: Boolean(intent.hasMandatoryBudget && (intent.maxBudgetPerNight || intent.totalStayBudget)) || /\b(?:price|rate|budget|cost|cheapest)\b/i.test(lowerMsg),
+    capacity: Boolean(intent.hasMandatoryCapacity && intent.minRoomCapacity && intent.minRoomCapacity > 2) || /\b(?:capacity|room\s*setup|sleeps|guests?)\b/i.test(lowerMsg),
+  };
+
+  // Re-evaluate hotels with an intent that includes any explicitly named comparison dimensions
+  // so every requested dimension receives a deterministic PASS / FAIL / UNKNOWN evaluation.
+  const comparisonIntent: ParsedTripIntent = {
+    ...intent,
+    requiresWheelchairRoutes: Boolean(intent.requiresWheelchairRoutes || dimRequested.wheelchair_routes),
+    requiresStepFreeAreas: Boolean(intent.requiresStepFreeAreas || intent.requiresStepFreeAccess || dimRequested.step_free),
+    requiresStepFreeAccess: Boolean(intent.requiresStepFreeAccess || intent.requiresStepFreeAreas || dimRequested.step_free),
+    requiresAccessibleBathroom: Boolean(intent.requiresAccessibleBathroom || dimRequested.accessible_bathroom),
+    requiresElevatorAccess: Boolean(intent.requiresElevatorAccess || intent.requiresElevator || dimRequested.elevator),
+    requiresElevator: Boolean(intent.requiresElevator || intent.requiresElevatorAccess || dimRequested.elevator),
+    requiresAccessibleRoom: Boolean(intent.requiresAccessibleRoom || dimRequested.accessible_room),
+    requiresCrib: Boolean(intent.requiresCrib || dimRequested.crib),
+  };
+  const comparedHotels: RecommendedHotel[] = matchedHotels.map(h => {
+    const evalRes = evaluateHotelRAG(h, comparisonIntent);
+    return {
+      ...h,
+      matchScore: evalRes.matchScore,
+      dataCompleteness: evalRes.dataCompleteness,
+      dataConfidence: evalRes.dataConfidence,
+      scoreBreakdown: evalRes.scoreBreakdown,
+      claimProvenance: evalRes.claimProvenance,
+      matchReasons: evalRes.matchReasons,
+      evaluationDetail: evalRes.evaluationDetail,
+    };
   });
 
-  const reply = matchedHotels.length > 0
-    ? `Here is the side-by-side comparison of the requested properties based on verified database records:\n\n${summaryLines.join('\n')}\n\nYou can review the side-by-side comparison table above or ask specific questions about any feature (such as which property has a full kitchen, pool, or kids club).`
-    : `We could not find the exact hotels requested for comparison in our active database. Please verify the hotel names.`;
+  const formatStatusCell = (status: string | undefined, evidence?: string | null): string => {
+    const normStatus = status === 'PASS' ? 'PASS' : status === 'FAIL' ? 'FAIL' : 'UNKNOWN';
+    if (normStatus === 'PASS') {
+      return evidence ? `PASS — ${evidence}` : 'PASS — Verified in database';
+    }
+    if (normStatus === 'FAIL') {
+      return evidence ? `FAIL — ${evidence}` : 'FAIL — Does not meet requirement';
+    }
+    return 'UNKNOWN — No verified evidence in database';
+  };
+
+  const matrix: ComparisonMatrixRow[] = [];
+  if (dimRequested.wheelchair_routes) {
+    matrix.push({
+      attribute: 'wheelchair_routes',
+      label: 'Wheelchair-Accessible Routes',
+      values: Object.fromEntries(comparedHotels.map(h => [
+        h.id,
+        formatStatusCell(h.evaluationDetail?.wheelchairRoutesStatus, h.evaluationDetail?.wheelchairRoutesStatus === 'PASS' ? (h.accessibility || 'Verified wheelchair-accessible routes') : null),
+      ])),
+    });
+  }
+  if (dimRequested.step_free) {
+    matrix.push({
+      attribute: 'step_free_access',
+      label: 'Step-Free Public Areas',
+      values: Object.fromEntries(comparedHotels.map(h => [
+        h.id,
+        formatStatusCell(h.evaluationDetail?.stepFreeStatus, h.evaluationDetail?.stepFreeStatus === 'PASS' ? (h.accessibility || 'Verified step-free public areas') : null),
+      ])),
+    });
+  }
+  if (dimRequested.accessible_bathroom) {
+    matrix.push({
+      attribute: 'accessible_bathroom',
+      label: 'Accessible Bathrooms',
+      values: Object.fromEntries(comparedHotels.map(h => [
+        h.id,
+        formatStatusCell(h.evaluationDetail?.accessibleBathroomStatus, h.evaluationDetail?.accessibleBathroomStatus === 'PASS' ? (h.accessibility || 'Verified accessible bathroom features') : null),
+      ])),
+    });
+  }
+  if (dimRequested.elevator) {
+    matrix.push({
+      attribute: 'elevator_access',
+      label: 'Elevator Access',
+      values: Object.fromEntries(comparedHotels.map(h => [
+        h.id,
+        formatStatusCell(h.evaluationDetail?.elevatorStatus, h.evaluationDetail?.elevatorStatus === 'PASS' ? (h.accessibility || 'Verified elevator access') : null),
+      ])),
+    });
+  }
+  if (dimRequested.accessible_room) {
+    matrix.push({
+      attribute: 'accessible_room',
+      label: 'Accessible Rooms',
+      values: Object.fromEntries(comparedHotels.map(h => [
+        h.id,
+        formatStatusCell(h.evaluationDetail?.accessibleRoomStatus, h.evaluationDetail?.accessibleRoomStatus === 'PASS' ? (h.accessibility || 'Verified accessible room availability') : null),
+      ])),
+    });
+  }
+  if (dimRequested.crib) {
+    matrix.push({
+      attribute: 'crib',
+      label: 'Crib / Baby Bed',
+      values: Object.fromEntries(comparedHotels.map(h => [
+        h.id,
+        formatStatusCell(h.evaluationDetail?.cribStatus, h.evaluationDetail?.cribStatus === 'PASS' ? (h.infant_care_status || 'Crib availability verified') : null),
+      ])),
+    });
+  }
+  if (dimRequested.kitchen) {
+    matrix.push({
+      attribute: 'kitchen',
+      label: 'Kitchen Facilities',
+      values: Object.fromEntries(comparedHotels.map(h => [
+        h.id,
+        formatStatusCell(h.evaluationDetail?.kitchenStatus, h.kitchen_type || null),
+      ])),
+    });
+  }
+  if (dimRequested.laundry) {
+    matrix.push({
+      attribute: 'laundry',
+      label: 'Laundry Facilities',
+      values: Object.fromEntries(comparedHotels.map(h => [
+        h.id,
+        formatStatusCell(h.evaluationDetail?.laundryStatus, h.laundry_type || null),
+      ])),
+    });
+  }
+  if (dimRequested.pool) {
+    matrix.push({
+      attribute: 'pool',
+      label: 'Swimming Pool',
+      values: Object.fromEntries(comparedHotels.map(h => {
+        const poolText = `${h.pool_features || ''} ${(h.amenities || []).join(' ')}`.toLowerCase();
+        const hasPool = /\b(?:pool|water\s*park)\b/i.test(poolText);
+        return [h.id, formatStatusCell(hasPool ? 'PASS' : 'UNKNOWN', hasPool ? (h.pool_features || 'Pool verified') : null)];
+      })),
+    });
+  }
+  if (dimRequested.connecting_rooms) {
+    matrix.push({
+      attribute: 'connecting_rooms',
+      label: 'Connecting Rooms',
+      values: Object.fromEntries(comparedHotels.map(h => [
+        h.id,
+        formatStatusCell(h.evaluationDetail?.connectingRoomsStatus, h.connecting_rooms_status || null),
+      ])),
+    });
+  }
+  if (dimRequested.kids_club) {
+    matrix.push({
+      attribute: 'kids_club',
+      label: 'Kids Club & Activities',
+      values: Object.fromEntries(comparedHotels.map(h => [
+        h.id,
+        formatStatusCell(h.evaluationDetail?.kidsClubStatus, h.kids_club_age_range || null),
+      ])),
+    });
+  }
+  if (dimRequested.infant_care) {
+    matrix.push({
+      attribute: 'infant_care',
+      label: 'Infant Care / Babysitting',
+      values: Object.fromEntries(comparedHotels.map(h => [
+        h.id,
+        formatStatusCell(h.evaluationDetail?.infantCareStatus, h.infant_care_status || null),
+      ])),
+    });
+  }
+  if (dimRequested.budget) {
+    matrix.push({
+      attribute: 'starting_price',
+      label: 'Starting Rate / Budget',
+      values: Object.fromEntries(comparedHotels.map(h => {
+        const val = validateHotelCardData(h);
+        const rateText = val.startingPrice ? `${formatCurrencyAmount(val.startingPrice, h.currency || 'USD')} / night (indicative)` : null;
+        return [h.id, formatStatusCell(h.evaluationDetail?.budgetStatus, rateText)];
+      })),
+    });
+  }
+  if (dimRequested.capacity) {
+    matrix.push({
+      attribute: 'room_setup',
+      label: 'Room Setup & Capacity',
+      values: Object.fromEntries(comparedHotels.map(h => [
+        h.id,
+        formatStatusCell(h.evaluationDetail?.capacityStatus, h.room_setup || null),
+      ])),
+    });
+  }
+
+  // Only fall back to general overview rows if the user had no specific comparison criteria at all
+  if (matrix.length === 0) {
+    matrix.push(
+      {
+        attribute: 'starting_price',
+        label: 'Starting Rate',
+        values: Object.fromEntries(comparedHotels.map(h => {
+          const val = validateHotelCardData(h);
+          return [h.id, val.startingPrice ? `${formatCurrencyAmount(val.startingPrice, h.currency || 'USD')} / night (indicative)` : 'UNKNOWN — Price not available in database'];
+        })),
+      },
+      {
+        attribute: 'rating',
+        label: 'Verified Rating',
+        values: Object.fromEntries(comparedHotels.map(h => {
+          const val = validateHotelCardData(h);
+          return [h.id, val.rating ? `★ ${val.rating} (${val.reviewCount || 0} reviews)` : 'UNKNOWN — Rating not available in database'];
+        })),
+      },
+      {
+        attribute: 'room_setup',
+        label: 'Room Setup & Capacity',
+        values: Object.fromEntries(comparedHotels.map(h => [h.id, h.room_setup || 'UNKNOWN — Room setup not listed in database'])),
+      }
+    );
+  }
+
+  const summaryLines = comparedHotels.map(h => {
+    const dimParts = matrix.map(row => `${row.label}: ${row.values[h.id] || 'UNKNOWN — No verified evidence in database'}`);
+    return `• ${h.name}: ${dimParts.join(' | ')}`;
+  });
+
+  const hasUnknownEvidence = matrix.some(row =>
+    Object.values(row.values).some(v => v.startsWith('UNKNOWN'))
+  );
+  const disclosureNote = hasUnknownEvidence
+    ? '\n\nNote: Items marked UNKNOWN do not have verified evidence in our current property database and should be confirmed directly with the property.'
+    : '';
+
+  const reply = comparedHotels.length > 0
+    ? `Here is the side-by-side comparison of all ${comparedHotels.length} candidate properties across your requested criteria based on verified database records:\n\n${summaryLines.join('\n')}${disclosureNote}`
+    : `We could not find candidate properties to compare in our active database. Please specify a destination or hotel names.`;
 
   return {
     responseType: 'HOTEL_COMPARISON',
@@ -182,16 +400,16 @@ export async function executeHotelComparison(
     reply,
     recommendedHotels: [],
     comparison: {
-      comparedHotels: matchedHotels,
+      comparedHotels,
       matrix,
       summary: reply,
     },
     followUpSuggestions: [
-      'Which of these has a full kitchen?',
-      'Which option is best for toddlers?',
-      'Show pool details for each',
+      'Filter to only fully verified properties',
+      'Show my current trip requirements',
+      'Relax one requirement to see more options',
     ],
-    parsedIntent: intent,
+    parsedIntent: comparisonIntent,
     classification: 'RESULT_COMPARISON',
     decision: 'COMPARE',
     phase6Output,
@@ -849,19 +1067,19 @@ export async function runHappyTravelerEngine(
     const pLevels = uPrefs.prefLevels || {};
     const sPrefs = uPrefs.selectedPrefs || {};
 
-    if (!parsedIntent.requiresConnectingRooms && (pLevels.connectingRooms === 'MANDATORY' || sPrefs.connectingRooms || uPrefs.requiresConnectingRooms)) {
+    if (!isFieldTombstoned('connecting_rooms', activeCanonicalState) && !parsedIntent.requiresConnectingRooms && (pLevels.connectingRooms === 'MANDATORY' || sPrefs.connectingRooms || uPrefs.requiresConnectingRooms)) {
       parsedIntent.requiresConnectingRooms = true;
       if (pLevels.connectingRooms === 'MANDATORY') {
         parsedIntent.requiresGuaranteedConnectingRooms = true;
       }
     }
-    if (!parsedIntent.requiresInfantCare && (pLevels.infantCare === 'MANDATORY' || sPrefs.infantCare || uPrefs.requiresInfantCare)) {
+    if (!isFieldTombstoned('infant_care', activeCanonicalState) && !parsedIntent.requiresInfantCare && (pLevels.infantCare === 'MANDATORY' || sPrefs.infantCare || uPrefs.requiresInfantCare)) {
       parsedIntent.requiresInfantCare = true;
     }
-    if (!parsedIntent.requiresKidsClub && (pLevels.kidsClub === 'MANDATORY' || sPrefs.kidsClub || uPrefs.requiresKidsClub)) {
+    if (!isFieldTombstoned('kids_club', activeCanonicalState) && !parsedIntent.requiresKidsClub && (pLevels.kidsClub === 'MANDATORY' || sPrefs.kidsClub || uPrefs.requiresKidsClub)) {
       parsedIntent.requiresKidsClub = true;
     }
-    if (!parsedIntent.requiresKitchen && (pLevels.kitchen === 'MANDATORY' || sPrefs.kitchen || uPrefs.kitchenPreference === 'full_kitchen' || uPrefs.kitchenPreference === 'kitchenette')) {
+    if (!isFieldTombstoned('kitchen', activeCanonicalState) && !parsedIntent.requiresKitchen && (pLevels.kitchen === 'MANDATORY' || sPrefs.kitchen || uPrefs.kitchenPreference === 'full_kitchen' || uPrefs.kitchenPreference === 'kitchenette')) {
       parsedIntent.requiresKitchen = true;
       if (pLevels.kitchen === 'MANDATORY' || uPrefs.kitchenPreference === 'full_kitchen') {
         parsedIntent.requiresFullKitchen = true;
@@ -870,7 +1088,7 @@ export async function runHappyTravelerEngine(
         parsedIntent.requiresKitchenetteOrFull = true;
       }
     }
-    if (!parsedIntent.requiresLaundry && (pLevels.laundry === 'MANDATORY' || sPrefs.laundry || uPrefs.laundryPreference === 'in_suite' || uPrefs.laundryPreference === 'shared' || uPrefs.laundryPreference === 'service')) {
+    if (!isFieldTombstoned('laundry', activeCanonicalState) && !parsedIntent.requiresLaundry && (pLevels.laundry === 'MANDATORY' || sPrefs.laundry || uPrefs.laundryPreference === 'in_suite' || uPrefs.laundryPreference === 'shared' || uPrefs.laundryPreference === 'service')) {
       parsedIntent.requiresLaundry = true;
       if (uPrefs.laundryPreference === 'in_suite' || pLevels.laundry === 'MANDATORY') {
         parsedIntent.requiresInSuiteLaundry = true;
@@ -881,7 +1099,7 @@ export async function runHappyTravelerEngine(
         parsedIntent.requiresLaundryService = true;
       }
     }
-    if (!parsedIntent.requiresPool && (pLevels.pool === 'MANDATORY' || sPrefs.pool || uPrefs.requiresPool)) {
+    if (!isFieldTombstoned('pool', activeCanonicalState) && !parsedIntent.requiresPool && (pLevels.pool === 'MANDATORY' || sPrefs.pool || uPrefs.requiresPool)) {
       parsedIntent.requiresPool = true;
     }
     if (Array.isArray(uPrefs.accessibilityNeeds)) {
@@ -921,18 +1139,31 @@ export async function runHappyTravelerEngine(
   if (canonicalIntent.adultsCount !== null && canonicalIntent.adultsCount !== undefined) {
     parsedIntent.adultsCount = canonicalIntent.adultsCount;
   }
-  if (canonicalIntent.childrenCount !== null && canonicalIntent.childrenCount !== undefined) {
-    if (canonicalIntent.childrenCount > 0 || parsedIntent.kidsAges.length === 0) {
-      parsedIntent.childrenCount = canonicalIntent.childrenCount;
-    }
-  }
   const canonicalChildrenRequirement = getActiveRequirementForField(activeCanonicalState, 'children_count');
-  if (canonicalChildrenRequirement?.provenance === 'EXPLICIT' && canonicalChildrenRequirement.value === 0) {
-    parsedIntent.childrenCount = 0;
-    parsedIntent.kidsAges = [];
-    parsedIntent.totalGuests = canonicalIntent.adultsCount ?? parsedIntent.adultsCount ?? 2;
-  } else if (canonicalIntent.kidsAges && canonicalIntent.kidsAges.length > 0) {
-    parsedIntent.kidsAges = canonicalIntent.kidsAges;
+  if (canonicalChildrenRequirement?.provenance === 'EXPLICIT' && typeof canonicalChildrenRequirement.value === 'number') {
+    parsedIntent.childrenCount = canonicalChildrenRequirement.value;
+    if (canonicalChildrenRequirement.value === 0) {
+      parsedIntent.kidsAges = [];
+    } else if (canonicalIntent.kidsAges && canonicalIntent.kidsAges.length > 0) {
+      parsedIntent.kidsAges = canonicalIntent.kidsAges.slice(0, canonicalChildrenRequirement.value);
+    } else if (parsedIntent.kidsAges.length > canonicalChildrenRequirement.value) {
+      parsedIntent.kidsAges = parsedIntent.kidsAges.slice(0, canonicalChildrenRequirement.value);
+    }
+    const effectiveAdults = canonicalIntent.adultsCount ?? parsedIntent.adultsCount ?? 2;
+    const computedTotal = effectiveAdults + canonicalChildrenRequirement.value;
+    parsedIntent.totalGuests = computedTotal;
+    if (computedTotal > 0) {
+      parsedIntent.minRoomCapacity = computedTotal;
+    }
+  } else {
+    if (canonicalIntent.childrenCount !== null && canonicalIntent.childrenCount !== undefined) {
+      if (canonicalIntent.childrenCount > 0 || parsedIntent.kidsAges.length === 0) {
+        parsedIntent.childrenCount = canonicalIntent.childrenCount;
+      }
+    }
+    if (canonicalIntent.kidsAges && canonicalIntent.kidsAges.length > 0) {
+      parsedIntent.kidsAges = canonicalIntent.kidsAges;
+    }
   }
   // Canonical budget scope is authoritative, including an explicit null nightly limit.
   // A total-stay amount must never survive here as a model-generated per-night value.
@@ -978,15 +1209,56 @@ export async function runHappyTravelerEngine(
   if (canonicalIntent.requiresInfantCare) {
     parsedIntent.requiresInfantCare = true;
   }
+  // Reconcile canonical requirement priorities (MANDATORY vs PREFERRED) for pool, kitchen, laundry, connecting_rooms
+  const canonicalPoolReq = getActiveRequirementForField(activeCanonicalState, 'pool');
+  const canonicalKitchenReq = getActiveRequirementForField(activeCanonicalState, 'kitchen');
+  const canonicalConnReq = getActiveRequirementForField(activeCanonicalState, 'connecting_rooms');
+  const prefList = new Set<string>(parsedIntent.preferenceRequirements || []);
+  const mandList = new Set<string>(parsedIntent.mandatoryRequirements || []);
+  if (canonicalPoolReq && !isFieldTombstoned('pool', activeCanonicalState)) {
+    parsedIntent.requiresPool = true;
+    if (canonicalPoolReq.priority === 'MUST_HAVE') {
+      prefList.delete('pool');
+      mandList.add('pool');
+    } else if (canonicalPoolReq.priority === 'PREFERRED') {
+      mandList.delete('pool');
+      prefList.add('pool');
+    }
+  }
+  if (canonicalKitchenReq && !isFieldTombstoned('kitchen', activeCanonicalState)) {
+    parsedIntent.requiresKitchen = true;
+    if (canonicalKitchenReq.priority === 'MUST_HAVE') {
+      prefList.delete('kitchen');
+      mandList.add('kitchen');
+    } else if (canonicalKitchenReq.priority === 'PREFERRED') {
+      mandList.delete('kitchen');
+      prefList.add('kitchen');
+      parsedIntent.requiresFullKitchenOnly = false;
+    }
+  }
+  if (canonicalConnReq && !isFieldTombstoned('connecting_rooms', activeCanonicalState)) {
+    parsedIntent.requiresConnectingRooms = true;
+    if (canonicalConnReq.priority === 'MUST_HAVE') {
+      prefList.delete('connecting_rooms');
+      mandList.add('connecting_rooms');
+    } else if (canonicalConnReq.priority === 'PREFERRED') {
+      mandList.delete('connecting_rooms');
+      prefList.add('connecting_rooms');
+    }
+  }
+  parsedIntent.preferenceRequirements = Array.from(prefList);
+  parsedIntent.mandatoryRequirements = Array.from(mandList);
+
   const hasCanonicalSchema = Boolean(rawCanonical && rawCanonical.active_requirements && rawCanonical.schema_version);
   if (hasCanonicalSchema) {
-    // Canonical state is authoritative for accessibility & crib flags so LLM/history cannot inject unrequested blockers
+    // Canonical state is authoritative for accessibility, crib & infant care flags so LLM/history cannot inject unrequested blockers
     const profAcc = {
       wheelchair: false,
       stepFree: false,
       elevator: false,
       accessibleRoom: false,
       crib: false,
+      infantCare: false,
     };
     if (!suppressSavedProfile && Array.isArray(familyContext?.familyMembers)) {
       for (const member of familyContext.familyMembers) {
@@ -1002,7 +1274,17 @@ export async function runHappyTravelerEngine(
         }
       }
     }
+    if (!suppressSavedProfile && familyContext?.userPreferences && !isFieldTombstoned('infant_care', activeCanonicalState)) {
+      const up = familyContext.userPreferences;
+      if (up.prefLevels?.infantCare === 'MANDATORY' || up.selectedPrefs?.infantCare || up.requiresInfantCare) {
+        profAcc.infantCare = true;
+      }
+    }
     parsedIntent.requiresCrib = Boolean(canonicalIntent.requiresCrib || profAcc.crib);
+    parsedIntent.requiresInfantCare = Boolean(canonicalIntent.requiresInfantCare || profAcc.infantCare);
+    parsedIntent.requiresSupervisedInfantCare = Boolean(canonicalIntent.requiresSupervisedInfantCare);
+    parsedIntent.requiresBabysitting = Boolean(canonicalIntent.requiresBabysitting);
+    parsedIntent.requiresInfantCareOrBabysitting = Boolean(canonicalIntent.requiresInfantCareOrBabysitting);
     parsedIntent.requiresWheelchairRoutes = Boolean(canonicalIntent.requiresWheelchairRoutes || profAcc.wheelchair);
     parsedIntent.requiresStepFreeAreas = Boolean(canonicalIntent.requiresStepFreeAreas || canonicalIntent.requiresStepFreeAccess || profAcc.stepFree);
     parsedIntent.requiresStepFreeAccess = parsedIntent.requiresStepFreeAreas;
@@ -1104,7 +1386,7 @@ export async function runHappyTravelerEngine(
   // 2b. Handle Explicit Hotel Comparison Query
   if (classification.category === 'RESULT_COMPARISON' || preClassification.category === 'RESULT_COMPARISON') {
     const requestedNames = classification.comparisonHotelNames || preClassification.comparisonHotelNames || [];
-    const comparisonResult = await executeHotelComparison(requestedNames, userMessage, parsedIntent, orchestration.output);
+    const comparisonResult = await executeHotelComparison(requestedNames, userMessage, parsedIntent, orchestration.output, history);
     return {
       ...comparisonResult,
       canonicalState: activeCanonicalState,

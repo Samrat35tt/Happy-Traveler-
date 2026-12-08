@@ -173,6 +173,7 @@ export function mapCanonicalStateToParsedIntent(
     minRating: null,
     adultsCount: typeof adultsReq?.value === 'number' ? adultsReq.value : 2,
     childrenCount: typeof childrenReq?.value === 'number' ? childrenReq.value : 0,
+    totalGuests: (typeof adultsReq?.value === 'number' ? adultsReq.value : 2) + (typeof childrenReq?.value === 'number' ? childrenReq.value : 0),
     kidsAges: Array.isArray(kidsAgesReq?.value) ? kidsAgesReq.value : [],
     requiresInfantCare: Boolean(infantCareReq?.value),
     requiresCrib: Boolean(cribReq?.value),

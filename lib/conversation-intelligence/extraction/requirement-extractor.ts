@@ -17,6 +17,15 @@ export function extractRequirementsFromMessage(
   const now = new Date().toISOString();
   const requirements: ExtractedRequirementItem[] = [];
 
+  function extractRequirementClause(text: string, keywordPattern: RegExp): string {
+    const subClauses = text
+      .split(/[.,;!?]+|\b(?:but|while|whereas|however)\b|\band\b(?=\s+(?:(?:a|an|the|make|keep|need|want|require)\s+)*(?:full\s+|small\s+|in[- ]suite\s+|free\s+|complimentary\s+|swimming\s+|heated\s+|guaranteed\s+|supervised\s+)?(?:kitchen|kitchenette|cooking|laundry|washer|dryer|pool|water\s*park|connecting|adjoining|parking|garage|valet|breakfast|crib|pack\s*['n-]\s*play|baby\s*bed|kids?\s*club|infant\s*care|babysitt|nursery|daycare|wheelchair|step[- ]?free|accessible|elevator))/i)
+      .map(s => s.trim())
+      .filter(Boolean);
+    const matched = subClauses.filter(c => keywordPattern.test(c));
+    return matched.length > 0 ? matched[matched.length - 1] : text;
+  }
+
   function determinePriority(clause: string): RequirementClassification {
     if (/\b(?:might\s*(?:be|need|want)|thinking\s+about|maybe|could\s+use|not\s+sure|undecided|still\s+deciding|tentative)\b/i.test(clause)) {
       return 'UNDECIDED';
@@ -55,8 +64,8 @@ export function extractRequirementsFromMessage(
     if (!isNegated) {
       const isFull = /\bfull\s*kitchen\b/i.test(lower);
       const isKitchenette = /\bkitchenette\b/i.test(lower);
-      const kitchenClauseMatch = lower.match(/([^.,;!?]*(?:kitchen|cooking)[^.,;!?]*)/i);
-      const priority = determinePriority(kitchenClauseMatch ? kitchenClauseMatch[1] : lower);
+      const kitchenClause = extractRequirementClause(lower, /kitchen|cooking|kitchenette|stove|oven|কিচেন|রান্নাঘর/i);
+      const priority = determinePriority(kitchenClause);
 
       requirements.push({
         name: isFull ? 'full_kitchen' : isKitchenette ? 'kitchenette' : 'cooking_facilities',
@@ -82,8 +91,8 @@ export function extractRequirementsFromMessage(
 
     if (!isNegated) {
       const isFree = /\bfree\s*parking\b/i.test(lower);
-      const parkingClauseMatch = lower.match(/([^.,;!?]*(?:parking|garage|valet)[^.,;!?]*)/i);
-      const priority = determinePriority(parkingClauseMatch ? parkingClauseMatch[1] : lower);
+      const parkingClause = extractRequirementClause(lower, /parking|garage|valet|পার্কিং/i);
+      const priority = determinePriority(parkingClause);
 
       requirements.push({
         name: isFree ? 'free_parking' : 'parking',
@@ -125,8 +134,8 @@ export function extractRequirementsFromMessage(
         reqName = 'laundry_service';
       }
 
-      const laundryClauseMatch = lower.match(/([^.,;!?]*(?:laundry|washer|dryer)[^.,;!?]*)/i);
-      const priority = determinePriority(laundryClauseMatch ? laundryClauseMatch[1] : lower);
+      const laundryClause = extractRequirementClause(lower, /laundry|washer|dryer|লন্ড্রি|লন্ড্রী/i);
+      const priority = determinePriority(laundryClause);
 
       requirements.push({
         name: reqName,
@@ -151,9 +160,9 @@ export function extractRequirementsFromMessage(
       /(?:সুইমিং\s*পুল|পুল)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw);
 
     if (!isNegated) {
-      // If user says "pool would be nice, but it's optional", it is explicitly PREFERRED
-      const isOptional = /\boptional|would\s+be\s+nice|bonus|if\s+possible\b/i.test(lower) || /(?:পছন্দ|অপশনাল|ভালো\s*হতো)/.test(raw);
-      const priority: RequirementClassification = isOptional ? 'PREFERRED' : determinePriority(lower);
+      // Evaluate priority strictly from the pool clause so another amenity's "preferred/optional" never downgrades mandatory pool
+      const poolClause = extractRequirementClause(lower, /swimming\s*pool|heated\s*pool|water\s*park|pool|সুইমিং\s*পুল|পুল/i);
+      const priority: RequirementClassification = determinePriority(poolClause);
 
       requirements.push({
         name: 'swimming_pool',
@@ -179,8 +188,8 @@ export function extractRequirementsFromMessage(
 
     if (!isNegated) {
       const isFree = /\b(?:free|complimentary|included)\b/i.test(lower) || /ফ্রি|কমপ্লিমেন্টারি/.test(raw);
-      const bfClauseMatch = lower.match(/([^.,;!?]*(?:breakfast|morning\s*meal|ব্রেকফাস্ট|নাস্তা)[^.,;!?]*)/i);
-      const priority = determinePriority(bfClauseMatch ? bfClauseMatch[1] : lower);
+      const bfClause = extractRequirementClause(lower, /breakfast|morning\s*meal|ব্রেকফাস্ট|নাস্তা/i);
+      const priority = determinePriority(bfClause);
 
       requirements.push({
         name: isFree ? 'free_breakfast' : 'breakfast',
@@ -204,8 +213,8 @@ export function extractRequirementsFromMessage(
 
     if (!isNegated) {
       const isGuaranteed = /\bguaranteed|confirmed\s+at\s+booking\b/i.test(lower);
-      const connClauseMatch = lower.match(/([^.,;!?]*(?:connecting\s*rooms?|adjoining\s*rooms?)[^.,;!?]*)/i);
-      const priority = determinePriority(connClauseMatch ? connClauseMatch[1] : lower);
+      const connClause = extractRequirementClause(lower, /connecting\s*rooms?|adjoining\s*rooms?|কানেক্টিং/i);
+      const priority = determinePriority(connClause);
 
       requirements.push({
         name: isGuaranteed ? 'guaranteed_connecting_rooms' : 'connecting_rooms',
@@ -252,7 +261,8 @@ export function extractRequirementsFromMessage(
       /(?:কিডস\s*ক্লাব)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw);
 
     if (!isNegated) {
-      const priority = determinePriority(lower);
+      const kidsClubClause = extractRequirementClause(lower, /kids?\s*club|children'?s\s*club|supervised\s*(?:childcare|activities)|কিডস\s*ক্লাব/i);
+      const priority = determinePriority(kidsClubClause);
       requirements.push({
         name: 'kids_club',
         field: 'kids_club',
@@ -276,7 +286,8 @@ export function extractRequirementsFromMessage(
       /(?:ক্রিব|দোলনা)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw);
 
     if (!isNegated) {
-      const priority = determinePriority(lower);
+      const cribClause = extractRequirementClause(lower, /crib|pack\s*['n-]\s*play|baby\s*bed|ক্রিব|বেবি\s*কট/i);
+      const priority = determinePriority(cribClause);
       requirements.push({
         name: 'crib',
         field: 'crib',
@@ -301,7 +312,8 @@ export function extractRequirementsFromMessage(
 
     if (!isNegated) {
       const isBabysitting = /\bbabysitt/i.test(lower);
-      const priority = determinePriority(lower);
+      const infantCareClause = extractRequirementClause(lower, /supervised\s*infant\s*care|infant\s*care|babysitt(?:ing|er)|nursery|daycare|শিশু\s*যত্ন/i);
+      const priority = determinePriority(infantCareClause);
       requirements.push({
         name: isBabysitting ? 'babysitting' : 'infant_care',
         field: isBabysitting ? 'babysitting' : 'infant_care',

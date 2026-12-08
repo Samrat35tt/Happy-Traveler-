@@ -431,6 +431,114 @@ async function main() {
     pass('Test 17 (Test 7): Canonical state, summary, parsedIntent, and no-match blockers maintain 100% parity');
   }
 
+  // Test 18: BUG-040 Party-size correction (2 children -> 1 child) & mandatory/preferred priority preservation
+  {
+    const h: any[] = [];
+    let s: any = null;
+    const r1 = await runTurn('qa-s18', 'Orlando for 2 adults and 2 children. Swimming pool, connecting rooms, and full kitchen are mandatory.', s, h);
+    s = r1.canonicalState;
+    const r2 = await runTurn('qa-s18', 'Actually we are 2 adults and 1 child. Keep pool mandatory, keep connecting rooms mandatory, and make kitchen preferred.', s, h);
+    s = r2.canonicalState;
+    const r3 = await runTurn('qa-s18', 'What are my requirements so far?', s, h);
+
+    assert.strictEqual(r3.res.parsedIntent.adultsCount, 2, 'Adults count must remain 2');
+    assert.strictEqual(r3.res.parsedIntent.childrenCount, 1, 'Children count must update to 1 (not stay 2)');
+    assert.strictEqual(r3.res.parsedIntent.totalGuests, 3, 'Total guests must update to 3');
+    assert.ok(/2 adults,\s*1 child\b/i.test(r3.res.reply), `Summary must show 2 adults, 1 child: ${r3.res.reply}`);
+    assert.ok(!/2 children/i.test(r3.res.reply), `Summary must NOT show stale 2 children: ${r3.res.reply}`);
+    assert.ok(/Pool:\s*Swimming pool\s*\(Mandatory\)/i.test(r3.res.reply), `Pool must remain Mandatory in summary: ${r3.res.reply}`);
+    assert.ok(/connecting rooms.*Mandatory/i.test(r3.res.reply), `Connecting rooms must remain Mandatory: ${r3.res.reply}`);
+    assert.ok(/Kitchen:.*\(Preferred\)/i.test(r3.res.reply), `Kitchen must be Preferred in summary: ${r3.res.reply}`);
+    assert.strictEqual(r3.res.parsedIntent.requiresPool, true);
+    assert.ok(!(r3.res.parsedIntent.preferenceRequirements || []).includes('pool'), 'Mandatory pool must not be downgraded in preferenceRequirements');
+    assert.ok((r3.res.parsedIntent.preferenceRequirements || []).includes('kitchen'), 'Preferred kitchen must appear in preferenceRequirements');
+    pass('Test 18 (BUG-040): Exact 2 adults / 1 child preserved and mandatory pool not downgraded when kitchen is preferred');
+  }
+
+  // Test 19: BUG-042 Multi-property comparison across all candidates with requested accessibility dimensions & PASS/FAIL/UNKNOWN
+  {
+    const h: any[] = [];
+    let s: any = null;
+    const r1 = await runTurn('qa-s19', 'Find hotels in Orlando for 2 adults. Wheelchair-accessible routes, step-free public areas, and accessible bathrooms are mandatory. I have no kitchen or laundry requirements.', s, h);
+    s = r1.canonicalState;
+    const r2 = await runTurn('qa-s19', 'Compare all candidate properties on wheelchair-accessible routes, step-free public areas, and accessible bathrooms.', s, h);
+
+    assert.strictEqual(r2.res.responseType, 'HOTEL_COMPARISON', 'Candidate comparison must return HOTEL_COMPARISON');
+    const compared = r2.res.comparison?.comparedHotels || [];
+    const matrix = r2.res.comparison?.matrix || [];
+    assert.ok(compared.length >= 2, `Must compare all candidate properties (>=2), got ${compared.length}`);
+    const attrs = matrix.map((m: any) => m.attribute);
+    assert.ok(attrs.includes('wheelchair_routes'), `Matrix must include wheelchair_routes, got ${JSON.stringify(attrs)}`);
+    assert.ok(attrs.includes('step_free_access'), `Matrix must include step_free_access, got ${JSON.stringify(attrs)}`);
+    assert.ok(attrs.includes('accessible_bathroom'), `Matrix must include accessible_bathroom, got ${JSON.stringify(attrs)}`);
+    assert.ok(!attrs.some((a: string) => ['kitchen', 'laundry', 'pool', 'kids_club', 'infant_care', 'connecting_rooms'].includes(a)), `Matrix must NOT substitute unrelated amenities: ${JSON.stringify(attrs)}`);
+    for (const row of matrix) {
+      for (const val of Object.values(row.values || {}) as string[]) {
+        assert.ok(/^(PASS|FAIL|UNKNOWN)\b/.test(val), `Every comparison cell must display PASS, FAIL, or UNKNOWN, got: ${val}`);
+      }
+    }
+    pass('Test 19 (BUG-042): Full candidate comparison includes every requested accessibility dimension with PASS/FAIL/UNKNOWN and zero unrelated amenities');
+  }
+
+  // Test 20: BUG-043 Crib add & remove in fresh chat never leaks supervised infant care on subsequent search
+  {
+    const h: any[] = [];
+    let s: any = null;
+    const r1 = await runTurn('qa-s20', 'Find hotels in Orlando for 2 adults. Wheelchair accessibility is mandatory.', s, h);
+    s = r1.canonicalState;
+    const r2 = await runTurn('qa-s20', 'Add a crib requirement.', s, h);
+    s = r2.canonicalState;
+    const r3 = await runTurn('qa-s20', 'Remove the crib requirement.', s, h);
+    s = r3.canonicalState;
+    const r4 = await runTurn('qa-s20', 'What are my requirements so far?', s, h);
+    assert.ok(!r4.res.reply.includes('Crib / Baby Bed:'), `Summary must not show active crib after removal: ${r4.res.reply}`);
+    assert.ok(!/infant\s*care/i.test(r4.res.reply), `Summary must never show infant care after crib removal: ${r4.res.reply}`);
+    assert.ok(/Removed:.*crib/i.test(r4.res.reply), `Summary must show crib as removed: ${r4.res.reply}`);
+
+    const r5 = await runTurn('qa-s20', 'Find matching hotels in Orlando', r4.canonicalState, h);
+    assert.strictEqual(Boolean(r5.res.parsedIntent.requiresCrib), false, 'Crib must remain false after removal');
+    assert.strictEqual(Boolean(r5.res.parsedIntent.requiresInfantCare), false, 'Infant care must NEVER leak from historical crib add/remove');
+    assert.strictEqual(Boolean(r5.res.parsedIntent.requiresSupervisedInfantCare), false, 'Supervised infant care must NEVER leak');
+    const blockers = r5.res.noMatchDetails?.unmetRequirements || [];
+    assert.ok(!blockers.some((b: string) => /infant\s*care|crib/i.test(b)), `Blockers must not contain leaked infant care or crib: ${JSON.stringify(blockers)}`);
+    pass('Test 20 (BUG-043): Adding and removing a crib never leaks supervised infant care on subsequent searches');
+  }
+
+  // Test 21: BUG-039 Isolated kitchen/laundry exclusion suppresses saved profile without affecting unrelated pool requirement
+  {
+    const h: any[] = [];
+    const savedProfile = {
+      userPreferences: {
+        kitchenPreference: 'full_kitchen',
+        laundryPreference: 'in_suite',
+        prefLevels: { kitchen: 'MANDATORY', laundry: 'MANDATORY' },
+      },
+    };
+    const ctx1 = ensureCanonicalContext(null, 'qa-s21');
+    const msg1 = 'Find hotels in Orlando for 2 adults. Swimming pool is mandatory. I have no kitchen or laundry requirements.';
+    const res1 = resolveConversationTurn({ conversationId: 'qa-s21', turnId: 't1', userMessage: msg1, existingContext: ctx1, conversationHistory: h });
+    const ad1 = adaptContextToCanonicalState(res1);
+    const out1 = await runHappyTravelerEngine(msg1, { ...savedProfile, canonicalState: ad1, sessionId: 'qa-s21', conversationHistory: h }, h);
+    h.push({ sender: 'user', text: msg1 }, { sender: 'assistant', text: out1.reply });
+    const s1 = out1.canonicalState || ad1;
+
+    const msg2 = 'Show me matching hotels in Orlando';
+    const ctx2 = ensureCanonicalContext(s1, 'qa-s21');
+    const res2 = resolveConversationTurn({ conversationId: 'qa-s21', turnId: 't2', userMessage: msg2, existingContext: ctx2, conversationHistory: h });
+    const ad2 = adaptContextToCanonicalState(res2);
+    const out2 = await runHappyTravelerEngine(msg2, { ...savedProfile, canonicalState: ad2, sessionId: 'qa-s21', conversationHistory: h }, h);
+
+    assert.strictEqual(Boolean(out2.parsedIntent.requiresKitchen), false, 'Kitchen must stay suppressed across follow-up turns');
+    assert.strictEqual(Boolean(out2.parsedIntent.requiresFullKitchen), false, 'Full kitchen must stay suppressed');
+    assert.strictEqual(Boolean(out2.parsedIntent.requiresLaundry), false, 'Laundry must stay suppressed');
+    assert.strictEqual(Boolean(out2.parsedIntent.requiresInSuiteLaundry), false, 'In-suite laundry must stay suppressed');
+    assert.strictEqual(Boolean(out2.parsedIntent.requiresInSuiteWasherDryer), false, 'In-suite washer/dryer must stay suppressed');
+    assert.strictEqual(Boolean(out2.parsedIntent.requiresPool), true, 'Unrelated mandatory swimming pool must remain active');
+    const blockers = out2.noMatchDetails?.unmetRequirements || [];
+    assert.ok(!blockers.some((b: string) => /kitchen|laundry|washer|dryer/i.test(b)), `Excluded kitchen/laundry must never appear in blockers: ${JSON.stringify(blockers)}`);
+    pass('Test 21 (BUG-039): Isolated kitchen/laundry exclusion persists, suppresses saved profile, and leaves pool untouched');
+  }
+
   console.log('\n========================================================================');
   console.log(`📊 CONSOLIDATED QA REGRESSION SUMMARY: ${passed} / ${passed} Passed (100%)`);
   console.log('========================================================================\n');

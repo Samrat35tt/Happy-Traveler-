@@ -104,6 +104,19 @@ export function applyGenericTombstoneSuppression<T extends Partial<ParsedTripInt
         (intent as any)[prop] = false;
       }
     }
+    if (rawField === 'laundry') {
+      (intent as any).requiresLaundry = false;
+      (intent as any).requiresInSuiteLaundry = false;
+      (intent as any).requiresInSuiteWasherDryer = false;
+      (intent as any).requiresSharedGuestLaundry = false;
+      (intent as any).requiresLaundryService = false;
+    }
+    if (rawField === 'kitchen') {
+      (intent as any).requiresKitchen = false;
+      (intent as any).requiresFullKitchen = false;
+      (intent as any).requiresFullKitchenOnly = false;
+      (intent as any).requiresKitchenetteOrFull = false;
+    }
 
     // 5. Key Amenities List
     if (Array.isArray(intent.keyAmenities)) {
