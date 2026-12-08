@@ -199,4 +199,6 @@ export interface CanonicalConversationContext {
   lifecycle_history: RequirementHistoryEntry[];
   /** Canonical Phase 3 clarification state persisted across API turns. */
   clarifications?: Record<string, FieldClarificationRecord>;
+  /** When true, saved profile family/preferences must not be re-injected into this trip. */
+  suppress_saved_profile?: boolean;
 }

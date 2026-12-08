@@ -182,6 +182,81 @@ async function main() {
     pass('Test 10 (BUG-006/007): Hinglish guest count and explicit search execute accurately');
   }
 
+  // Test 11: BUG-038 Multi-turn New-Trip Reset + Subsequent Search with Saved Profile
+  {
+    const h: any[] = [];
+    let s: any = null;
+    const savedProfile = {
+      familyMembers: [
+        { id: 'f1', name: 'Partner', relationship: 'partner', age: 34 },
+        { id: 'f2', name: 'Kid1', relationship: 'child', age: 5 },
+      ],
+      userPreferences: {
+        kitchenPreference: 'full_kitchen',
+        laundryPreference: 'in_suite',
+        prefLevels: { kitchen: 'MANDATORY', laundry: 'MANDATORY' },
+      },
+    };
+    const r1 = await runTurn('qa-s11', 'Orlando for 4 nights with a full kitchen, pool, connecting rooms, and total budget $1,800', s, h);
+    s = r1.canonicalState;
+    const r2 = await runTurn('qa-s11', 'Start a completely new trip. Destination: New York. 2 adults only. No children. No previous accommodation preferences.', s, h);
+    s = r2.canonicalState;
+    assert.strictEqual(s.suppress_saved_profile, true, 'suppress_saved_profile must be persisted on canonical state');
+
+    // Now simulate Turn 3: subsequent search with savedProfile still passed from DB/client
+    const ctx3 = ensureCanonicalContext(s, 'qa-s11');
+    const resolved3 = resolveConversationTurn({
+      conversationId: 'qa-s11',
+      turnId: 't-subseq-ny',
+      userMessage: 'Find matching hotels in New York',
+      existingContext: ctx3,
+      conversationHistory: h,
+    });
+    const adapted3 = adaptContextToCanonicalState(resolved3);
+    const r3 = await runHappyTravelerEngine(
+      'Find matching hotels in New York',
+      { ...savedProfile, canonicalState: adapted3, sessionId: 'qa-s11', conversationHistory: h },
+      h
+    );
+    assert.strictEqual(r3.parsedIntent.destination, 'New York');
+    assert.strictEqual(r3.parsedIntent.adultsCount, 2);
+    assert.strictEqual(r3.parsedIntent.childrenCount, 0);
+    assert.strictEqual(Boolean(r3.parsedIntent.requiresKitchen), false, 'Old/saved kitchen must NOT leak into subsequent search');
+    assert.strictEqual(Boolean(r3.parsedIntent.requiresInSuiteLaundry), false, 'Old/saved laundry must NOT leak into subsequent search');
+    assert.strictEqual(Boolean(r3.parsedIntent.requiresConnectingRooms), false, 'Old connecting rooms must NOT leak');
+    pass('Test 11 (BUG-038): Subsequent search after new-trip reset keeps kitchen/laundry/connecting rooms cleared');
+  }
+
+  // Test 12: BUG-022, BUG-039, BUG-040 Accessibility + Crib Summary + No-Match Explanation
+  {
+    const h: any[] = [];
+    let s: any = null;
+    const r1 = await runTurn('qa-s12', 'Orlando for 2 adults and 2 children. One adult uses a wheelchair. We need step-free access and an accessible bathroom. Make all accessibility requirements mandatory.', s, h);
+    s = r1.canonicalState;
+    const r2 = await runTurn('qa-s12', 'We need a crib.', s, h);
+    s = r2.canonicalState;
+    const r3 = await runTurn('qa-s12', 'Remove the crib requirement. What are my requirements so far?', s, h);
+    s = r3.canonicalState;
+    assert.ok(r3.res.reply.includes('Wheelchair Accessibility: Required (Mandatory)'), 'Summary must display wheelchair accessibility');
+    assert.ok(r3.res.reply.includes('Step-Free Access: Required (Mandatory)'), 'Summary must display step-free access');
+    assert.ok(r3.res.reply.includes('Accessible Bathroom: Required (Mandatory)'), 'Summary must display accessible bathroom');
+    assert.ok(r3.res.reply.includes('Removed:') && /\bcrib\b/i.test(r3.res.reply), 'Summary must reflect removed crib');
+
+    const r4 = await runTurn('qa-s12', 'Find matching hotels in Orlando', s, h);
+    const blockers = r4.res.noMatchDetails?.unmetRequirements || [];
+    assert.ok(
+      blockers.some((b: string) => /wheelchair/i.test(b)) &&
+      blockers.some((b: string) => /step-free/i.test(b)) &&
+      blockers.some((b: string) => /accessible bathroom/i.test(b)),
+      `No-match blockers must reflect all mandatory accessibility requirements: ${JSON.stringify(blockers)}`
+    );
+    assert.ok(
+      !blockers.some((b: string) => /kitchen|washer|dryer/i.test(b)),
+      'No-match blockers must NOT include unrequested kitchen or laundry'
+    );
+    pass('Test 12 (BUG-022/039/040): Requirement summary & no-match blockers accurately reflect mandatory accessibility after crib removal');
+  }
+
   console.log('\n========================================================================');
   console.log(`📊 CONSOLIDATED QA REGRESSION SUMMARY: ${passed} / ${passed} Passed (100%)`);
   console.log('========================================================================\n');

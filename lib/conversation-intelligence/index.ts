@@ -276,6 +276,7 @@ export function ensureCanonicalContext(
           source_message_id: e.source_message_id,
         })),
         clarifications: raw.clarifications || {},
+        suppress_saved_profile: Boolean(raw.suppress_saved_profile),
       };
     }
 
@@ -745,6 +746,7 @@ export function adaptContextToCanonicalState(
       occurred_at: h.occurred_at,
     })),
     clarifications: ctx.clarifications || {},
+    suppress_saved_profile: Boolean(ctx.suppress_saved_profile),
     turn_count: ctx.state_version,
     last_updated_at: new Date().toISOString(),
     readiness: {

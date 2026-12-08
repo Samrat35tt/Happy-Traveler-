@@ -28,6 +28,22 @@ export function isNewTripReset(message: string): boolean {
   );
 }
 
+export function sliceHistoryAfterLastReset<T extends { text?: string; content?: string; sender?: string; role?: string }>(
+  history: T[] = []
+): T[] {
+  if (!Array.isArray(history) || history.length === 0) return [];
+  let lastResetIdx = -1;
+  for (let i = 0; i < history.length; i++) {
+    const msg = history[i];
+    const isUser = msg.sender === 'user' || msg.role === 'user';
+    const text = msg.text || msg.content || '';
+    if (isUser && isNewTripReset(text)) {
+      lastResetIdx = i;
+    }
+  }
+  return lastResetIdx >= 0 ? history.slice(lastResetIdx) : history;
+}
+
 export function shouldIgnoreSavedFamilyContext(message: string): boolean {
   const lower = (message || '').toLowerCase();
   return isNewTripReset(message) ||
@@ -348,6 +364,11 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
         : undefined,
     },
     lifecycle_history: combinedHistory,
-    clarifications: existingContext?.clarifications || {},
+    clarifications: effectiveExisting?.clarifications || {},
+    suppress_saved_profile: Boolean(
+      isTripReset ||
+      shouldIgnoreSavedFamilyContext(userMessage) ||
+      effectiveExisting?.suppress_saved_profile
+    ),
   };
 }

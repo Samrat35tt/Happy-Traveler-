@@ -212,4 +212,5 @@ export interface CanonicalConversationState {
   turn_count: number;
   schema_version?: number; // Explicit JSONB versioning (defaults to 1)
   raw_context?: any; // Preserves complete Phase 2 structured entity metadata across DB round-trips
+  suppress_saved_profile?: boolean; // Persists new-trip / no-saved-profile isolation across turns
 }

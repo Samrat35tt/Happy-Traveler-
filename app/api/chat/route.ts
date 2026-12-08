@@ -7,7 +7,7 @@ import { isIpBlacklisted, blacklistIp } from '@/lib/security/ip-jail';
 import { inspectSecurityThreat } from '@/lib/engine/security-guard';
 import { getAuthenticatedUser, isUserSuspended } from '@/lib/auth/server-auth';
 import { buildTravelerUnderstanding, buildPersonalizationContext } from '@/lib/intelligence';
-import { shouldIgnoreSavedFamilyContext } from '@/lib/conversation-intelligence/context/context-resolver';
+import { shouldIgnoreSavedFamilyContext, isNewTripReset, sliceHistoryAfterLastReset } from '@/lib/conversation-intelligence/context/context-resolver';
 import { generateCanonicalRequestHash } from '@/lib/engine/chat-canonical-hash';
 import {
   resolveConversationTurn,
@@ -200,9 +200,11 @@ export async function POST(req: NextRequest) {
       : crypto.randomUUID();
 
     // 8. Traveler Understanding & Personalization Context
-    // Explicit user opt-out takes precedence over saved family profile/preferences for this turn.
-    const ignoreSavedFamilyContext = shouldIgnoreSavedFamilyContext(trimmedMessage);
-    if (ignoreSavedFamilyContext) currentCanonicalState = null;
+    // Explicit user opt-out or an active new-trip reset takes precedence over saved family profile/preferences.
+    const explicitOptOutThisTurn = shouldIgnoreSavedFamilyContext(trimmedMessage) || isNewTripReset(trimmedMessage);
+    const ignoreSavedFamilyContext = explicitOptOutThisTurn || Boolean(currentCanonicalState?.suppress_saved_profile);
+    if (explicitOptOutThisTurn) currentCanonicalState = null;
+    const effectiveHistory = sliceHistoryAfterLastReset(Array.isArray(conversationHistory) ? conversationHistory : []);
     let resolvedFamilyMembers = ignoreSavedFamilyContext ? [] : (Array.isArray(familyMembers) ? familyMembers : []);
     let resolvedTravelStyle = travelStyle;
     let resolvedHomeLocation = homeLocation;
@@ -364,7 +366,7 @@ export async function POST(req: NextRequest) {
       turnId: idempotencyKey,
       userMessage: messageToProcess,
       existingContext: existingPhase2Context,
-      conversationHistory: Array.isArray(conversationHistory) ? conversationHistory : [],
+      conversationHistory: effectiveHistory,
       sourceMessageId: userMessageId,
     });
     const authoritativeCanonicalState = adaptContextToCanonicalState(resolvedTurnContext);
@@ -374,7 +376,7 @@ export async function POST(req: NextRequest) {
       familyMembers: resolvedFamilyMembers,
       homeLocation: resolvedHomeLocation,
       travelStyle: resolvedTravelStyle,
-      conversationHistory: Array.isArray(conversationHistory) ? conversationHistory : [],
+      conversationHistory: effectiveHistory,
       destination: resolvedTurnContext.context.destination?.value || (typeof destination === 'string' ? destination : undefined),
       personalizationContext,
       userId: authenticatedUser?.id,
