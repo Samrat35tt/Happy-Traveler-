@@ -256,6 +256,32 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
     );
   }
 
+  // Shuttle removal
+  if (
+    /\b(?:forget|remove|don'?t\s+need|do\s+not\s+need|no\s+longer\s+need|drop|without|not\s+needed|not\s+required)\s+(?:a\s+|an\s+|the\s+)?(?:airport\s+|park\s+)?shuttle\b/i.test(lower) ||
+    /\bshuttle\b[^.!?]{0,45}\b(?:is\s+)?(?:not\s+(?:a\s+)?requirements?|not\s+needed|not\s+required)\b/i.test(lower)
+  ) {
+    updatedRequirementsResult = removeRequirementWithTombstone(
+      updatedRequirementsResult.activeRequirements,
+      updatedRequirementsResult.removedRequirements,
+      'shuttle',
+      sourceMessageId
+    );
+  }
+
+  // Babysitting removal
+  if (
+    /\b(?:forget|remove|don'?t\s+need|do\s+not\s+need|no\s+longer\s+need|drop|without|not\s+needed|not\s+required)\s+(?:a\s+|an\s+|the\s+)?babysitt(?:ing|er)\b/i.test(lower) ||
+    /\bbabysitt(?:ing|er)\b[^.!?]{0,45}\b(?:is\s+)?(?:not\s+(?:a\s+)?requirements?|not\s+needed|not\s+required)\b/i.test(lower)
+  ) {
+    updatedRequirementsResult = removeRequirementWithTombstone(
+      updatedRequirementsResult.activeRequirements,
+      updatedRequirementsResult.removedRequirements,
+      'babysitting',
+      sourceMessageId
+    );
+  }
+
   // Explicit exclusion of all accommodation/amenity preferences ("no kitchen, laundry, or other accommodation requirements")
   const excludesAccommodationPrefs =
     /\b(?:have\s+no|no)\b[^.!?]{0,80}\b(?:other\s+)?accommodation\s+(?:requirements?|preferences?)\b/i.test(lower);

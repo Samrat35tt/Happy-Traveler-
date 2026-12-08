@@ -313,16 +313,56 @@ export function extractRequirementsFromMessage(
 
     if (!isNegated) {
       const isBabysitting = /\bbabysitt/i.test(lower);
+      const isEither = /\b(?:infant\s*care\s*or\s*babysitt(?:ing|er)|babysitt(?:ing|er)\s*or\s*infant\s*care)\b/i.test(lower);
       const infantCareClause = extractRequirementClause(lower, /supervised\s*infant\s*care|infant\s*care|babysitt(?:ing|er)|nursery|daycare|শিশু\s*যত্ন/i);
       const priority = determinePriority(infantCareClause);
+      if (isEither) {
+        requirements.push({
+          name: 'infant_care_or_babysitting',
+          field: 'infant_care_or_babysitting',
+          value: true,
+          classification: priority,
+          source_type: 'explicit',
+          status: 'CONFIRMED',
+          confidence: 0.95,
+          source_message_id: sourceMessageId,
+          created_at: now,
+          updated_at: now,
+        });
+      } else {
+        requirements.push({
+          name: isBabysitting ? 'babysitting' : 'infant_care',
+          field: isBabysitting ? 'babysitting' : 'infant_care',
+          value: true,
+          classification: priority,
+          source_type: 'explicit',
+          status: 'CONFIRMED',
+          confidence: 0.95,
+          source_message_id: sourceMessageId,
+          created_at: now,
+          updated_at: now,
+        });
+      }
+    }
+  }
+
+  // 8c. Airport / Theme Park Shuttle
+  if (/\b(?:shuttle|airport\s*transfer)\b/i.test(lower)) {
+    const isNegated =
+      /\b(?:have\s+no|no)\s+(?:airport\s+|park\s+)?shuttle\b/i.test(lower) ||
+      /\b(?:forget|remove|don'?t\s+need|do\s+not\s+need|no\s+longer\s+need|drop|without|not\s+needed|not\s+required)\s+(?:a\s+|an\s+|the\s+)?(?:airport\s+|park\s+)?shuttle\b/i.test(lower) ||
+      /\bshuttle\b[^.!?]{0,45}\b(?:is\s+)?(?:not\s+(?:a\s+)?requirements?|not\s+needed|not\s+required)\b/i.test(lower);
+    if (!isNegated) {
+      const shuttleClause = extractRequirementClause(lower, /shuttle|airport\s*transfer/i);
+      const priority = determinePriority(shuttleClause);
       requirements.push({
-        name: isBabysitting ? 'babysitting' : 'infant_care',
-        field: isBabysitting ? 'babysitting' : 'infant_care',
+        name: 'shuttle',
+        field: 'shuttle',
         value: true,
         classification: priority,
         source_type: 'explicit',
         status: 'CONFIRMED',
-        confidence: 0.95,
+        confidence: 0.93,
         source_message_id: sourceMessageId,
         created_at: now,
         updated_at: now,

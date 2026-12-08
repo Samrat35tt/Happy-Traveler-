@@ -620,6 +620,42 @@ async function main() {
     pass('Test 23 (BUG-044): Explicitly excluding previously required connecting rooms clears eligibility blockers');
   }
 
+  // Test 24: Phase 2 Completeness — Single source of truth for shuttle, breakfast, parking, bedroomCount & laundry subtypes
+  {
+    const h: any[] = [];
+    let s: any = null;
+    const r1 = await runTurn(
+      'qa-s24',
+      'Find hotels in Orlando for 2 adults and 1 child age 1. Two bedrooms, airport shuttle, free breakfast, free parking, and shared guest laundry are mandatory.',
+      s,
+      h
+    );
+    s = r1.canonicalState;
+    assert.strictEqual(r1.res.parsedIntent.bedroomCount, 2, 'bedroomCount must project from canonical state');
+    assert.strictEqual(r1.res.parsedIntent.requiresShuttle, true, 'requiresShuttle must project from canonical state');
+    assert.strictEqual(r1.res.parsedIntent.requiresBreakfast, true, 'requiresBreakfast must project from canonical state');
+    assert.strictEqual(r1.res.parsedIntent.requiresFreeParking, true, 'requiresFreeParking must project from canonical state');
+    assert.strictEqual(r1.res.parsedIntent.requiresSharedGuestLaundry, true, 'requiresSharedGuestLaundry must project from canonical state');
+    assert.strictEqual(r1.res.parsedIntent.requiresInSuiteLaundry, false, 'shared guest laundry must not become in-suite laundry');
+    assert.strictEqual(r1.res.parsedIntent.infantsCount, 1, 'infantsCount must derive from canonical kidsAges <= 1');
+    pass('Test 24 (Phase 2): Canonical state projects shuttle, breakfast, parking, bedroomCount, infantsCount & laundry subtypes');
+  }
+
+  // Test 25: Phase 2 Completeness — Zero legacy raw-history leakage when canonical state removes shuttle & kids club
+  {
+    const h: any[] = [];
+    let s: any = null;
+    const r1 = await runTurn('qa-s25', 'Orlando for 2 adults. Airport shuttle and kids club are mandatory.', s, h);
+    s = r1.canonicalState;
+    assert.strictEqual(r1.res.parsedIntent.requiresShuttle, true);
+    assert.strictEqual(r1.res.parsedIntent.requiresKidsClub, true);
+
+    const r2 = await runTurn('qa-s25', 'Remove the shuttle and remove kids club. Find matching hotels in Orlando.', s, h);
+    assert.strictEqual(Boolean(r2.res.parsedIntent.requiresShuttle), false, 'Removed shuttle must not leak from history');
+    assert.strictEqual(Boolean(r2.res.parsedIntent.requiresKidsClub), false, 'Removed kids club must not leak from history');
+    pass('Test 25 (Phase 2): Canonical state blocks raw-history leakage for removed shuttle and kids club');
+  }
+
   console.log('\n========================================================================');
   console.log(`📊 CONSOLIDATED QA REGRESSION SUMMARY: ${passed} / ${passed} Passed (100%)`);
   console.log('========================================================================\n');

@@ -1120,8 +1120,10 @@ export async function runHappyTravelerEngine(
     parsedIntent.destination = null;
   }
 
-  // Merge conversational context across turns if history is present, respecting canonical tombstones and new-trip resets
-  if (history.length > 0 && !isNewTripReset(userMessage)) {
+  const hasCanonicalSchema = Boolean(rawCanonical && rawCanonical.active_requirements && rawCanonical.schema_version);
+
+  // Legacy raw-history scraping fallback runs ONLY when canonical state schema is absent
+  if (!hasCanonicalSchema && history.length > 0 && !isNewTripReset(userMessage)) {
     parsedIntent = mergeConversationalContext(parsedIntent, history, userMessage, activeCanonicalState);
     parsedIntent.phase6 = orchestration.output;
   }
@@ -1209,12 +1211,13 @@ export async function runHappyTravelerEngine(
   if (canonicalIntent.requiresInfantCare) {
     parsedIntent.requiresInfantCare = true;
   }
-  // Reconcile canonical requirement priorities (MANDATORY vs PREFERRED) for pool, kitchen, laundry, connecting_rooms
+  // Synchronize canonical mandatoryRequirements & preferenceRequirements (including rag-engine key aliases)
+  const prefList = new Set<string>(hasCanonicalSchema ? (canonicalIntent.preferenceRequirements || []) : (parsedIntent.preferenceRequirements || []));
+  const mandList = new Set<string>(hasCanonicalSchema ? (canonicalIntent.mandatoryRequirements || []) : (parsedIntent.mandatoryRequirements || []));
+  for (const pf of prefList) mandList.delete(pf);
   const canonicalPoolReq = getActiveRequirementForField(activeCanonicalState, 'pool');
   const canonicalKitchenReq = getActiveRequirementForField(activeCanonicalState, 'kitchen');
   const canonicalConnReq = getActiveRequirementForField(activeCanonicalState, 'connecting_rooms');
-  const prefList = new Set<string>(parsedIntent.preferenceRequirements || []);
-  const mandList = new Set<string>(parsedIntent.mandatoryRequirements || []);
   if (canonicalPoolReq && !isFieldTombstoned('pool', activeCanonicalState)) {
     parsedIntent.requiresPool = true;
     if (canonicalPoolReq.priority === 'MUST_HAVE') {
@@ -1249,9 +1252,8 @@ export async function runHappyTravelerEngine(
   parsedIntent.preferenceRequirements = Array.from(prefList);
   parsedIntent.mandatoryRequirements = Array.from(mandList);
 
-  const hasCanonicalSchema = Boolean(rawCanonical && rawCanonical.active_requirements && rawCanonical.schema_version);
   if (hasCanonicalSchema) {
-    // Canonical state is authoritative for accessibility, crib & infant care flags so LLM/history cannot inject unrequested blockers
+    // Phase 2 Canonical State is the single authoritative source of truth for all canonical requirements & priorities.
     const profAcc = {
       wheelchair: false,
       stepFree: false,
@@ -1261,6 +1263,14 @@ export async function runHappyTravelerEngine(
       infantCare: false,
       connectingRooms: false,
       guaranteedConnectingRooms: false,
+      kidsClub: false,
+      kitchen: false,
+      fullKitchen: false,
+      laundry: false,
+      inSuiteLaundry: false,
+      sharedLaundry: false,
+      laundryService: false,
+      pool: false,
     };
     if (!suppressSavedProfile && Array.isArray(familyContext?.familyMembers)) {
       for (const member of familyContext.familyMembers) {
@@ -1280,30 +1290,70 @@ export async function runHappyTravelerEngine(
     }
     if (!suppressSavedProfile && familyContext?.userPreferences) {
       const up = familyContext.userPreferences;
-      if (!isFieldTombstoned('infant_care', activeCanonicalState) && (up.prefLevels?.infantCare === 'MANDATORY' || up.selectedPrefs?.infantCare || up.requiresInfantCare)) {
+      const pl = up.prefLevels || {};
+      const sp = up.selectedPrefs || {};
+      if (!isFieldTombstoned('infant_care', activeCanonicalState) && (pl.infantCare === 'MANDATORY' || sp.infantCare || up.requiresInfantCare)) {
         profAcc.infantCare = true;
       }
-      if (!isFieldTombstoned('connecting_rooms', activeCanonicalState) && (up.prefLevels?.connectingRooms === 'MANDATORY' || up.selectedPrefs?.connectingRooms || up.requiresConnectingRooms)) {
+      if (!isFieldTombstoned('connecting_rooms', activeCanonicalState) && (pl.connectingRooms === 'MANDATORY' || sp.connectingRooms || up.requiresConnectingRooms)) {
         profAcc.connectingRooms = true;
-        if (up.prefLevels?.connectingRooms === 'MANDATORY') {
-          profAcc.guaranteedConnectingRooms = true;
-        }
+        if (pl.connectingRooms === 'MANDATORY') profAcc.guaranteedConnectingRooms = true;
+      }
+      if (!isFieldTombstoned('kids_club', activeCanonicalState) && (pl.kidsClub === 'MANDATORY' || sp.kidsClub || up.requiresKidsClub)) {
+        profAcc.kidsClub = true;
+      }
+      if (!isFieldTombstoned('kitchen', activeCanonicalState) && (pl.kitchen === 'MANDATORY' || sp.kitchen || up.kitchenPreference === 'full_kitchen' || up.kitchenPreference === 'kitchenette')) {
+        profAcc.kitchen = true;
+        if (pl.kitchen === 'MANDATORY' || up.kitchenPreference === 'full_kitchen') profAcc.fullKitchen = true;
+      }
+      if (!isFieldTombstoned('laundry', activeCanonicalState) && (pl.laundry === 'MANDATORY' || sp.laundry || up.laundryPreference === 'in_suite' || up.laundryPreference === 'shared' || up.laundryPreference === 'service')) {
+        profAcc.laundry = true;
+        if (up.laundryPreference === 'in_suite' || pl.laundry === 'MANDATORY') profAcc.inSuiteLaundry = true;
+        else if (up.laundryPreference === 'shared') profAcc.sharedLaundry = true;
+        else if (up.laundryPreference === 'service') profAcc.laundryService = true;
+      }
+      if (!isFieldTombstoned('pool', activeCanonicalState) && (pl.pool === 'MANDATORY' || sp.pool || up.requiresPool)) {
+        profAcc.pool = true;
       }
     }
-    parsedIntent.requiresCrib = Boolean(canonicalIntent.requiresCrib || profAcc.crib);
-    parsedIntent.requiresInfantCare = Boolean(canonicalIntent.requiresInfantCare || profAcc.infantCare);
-    parsedIntent.requiresSupervisedInfantCare = Boolean(canonicalIntent.requiresSupervisedInfantCare);
-    parsedIntent.requiresBabysitting = Boolean(canonicalIntent.requiresBabysitting);
-    parsedIntent.requiresInfantCareOrBabysitting = Boolean(canonicalIntent.requiresInfantCareOrBabysitting);
+
+    parsedIntent.requiresCrib = !isFieldTombstoned('crib', activeCanonicalState) && Boolean(canonicalIntent.requiresCrib || profAcc.crib);
+    parsedIntent.requiresInfantCare = !isFieldTombstoned('infant_care', activeCanonicalState) && Boolean(canonicalIntent.requiresInfantCare || profAcc.infantCare);
+    parsedIntent.requiresSupervisedInfantCare = !isFieldTombstoned('infant_care', activeCanonicalState) && Boolean(canonicalIntent.requiresSupervisedInfantCare);
+    parsedIntent.requiresBabysitting = !isFieldTombstoned('babysitting', activeCanonicalState) && Boolean(canonicalIntent.requiresBabysitting);
+    parsedIntent.requiresInfantCareOrBabysitting = !isFieldTombstoned('infant_care_or_babysitting', activeCanonicalState) && Boolean(canonicalIntent.requiresInfantCareOrBabysitting);
     parsedIntent.requiresConnectingRooms = !isFieldTombstoned('connecting_rooms', activeCanonicalState) && Boolean(canonicalIntent.requiresConnectingRooms || profAcc.connectingRooms);
     parsedIntent.requiresGuaranteedConnectingRooms = !isFieldTombstoned('connecting_rooms', activeCanonicalState) && Boolean(canonicalIntent.requiresGuaranteedConnectingRooms || profAcc.guaranteedConnectingRooms);
-    parsedIntent.requiresWheelchairRoutes = Boolean(canonicalIntent.requiresWheelchairRoutes || profAcc.wheelchair);
-    parsedIntent.requiresStepFreeAreas = Boolean(canonicalIntent.requiresStepFreeAreas || canonicalIntent.requiresStepFreeAccess || profAcc.stepFree);
+    parsedIntent.bedroomCount = canonicalIntent.bedroomCount ?? null;
+    parsedIntent.requiresKidsClub = !isFieldTombstoned('kids_club', activeCanonicalState) && Boolean(canonicalIntent.requiresKidsClub || profAcc.kidsClub);
+    parsedIntent.requiresShuttle = !isFieldTombstoned('shuttle', activeCanonicalState) && Boolean(canonicalIntent.requiresShuttle);
+    parsedIntent.requiresBreakfast = !isFieldTombstoned('breakfast', activeCanonicalState) && Boolean(canonicalIntent.requiresBreakfast);
+    parsedIntent.requiresFreeParking = !isFieldTombstoned('parking', activeCanonicalState) && Boolean(canonicalIntent.requiresFreeParking);
+    parsedIntent.requiresPool = !isFieldTombstoned('pool', activeCanonicalState) && Boolean(canonicalIntent.requiresPool || profAcc.pool);
+
+    const kTomb = isFieldTombstoned('kitchen', activeCanonicalState);
+    parsedIntent.requiresKitchen = !kTomb && Boolean(canonicalIntent.requiresKitchen || profAcc.kitchen);
+    parsedIntent.requiresFullKitchen = !kTomb && Boolean(canonicalIntent.requiresFullKitchen || profAcc.fullKitchen);
+    parsedIntent.requiresFullKitchenOnly = !kTomb && Boolean(canonicalIntent.requiresFullKitchen && !prefList.has('kitchen'));
+    parsedIntent.requiresKitchenetteOrFull = !kTomb && Boolean(canonicalIntent.requiresKitchenetteOrFull || profAcc.kitchen);
+
+    const lTomb = isFieldTombstoned('laundry', activeCanonicalState);
+    parsedIntent.requiresLaundry = !lTomb && Boolean(canonicalIntent.requiresLaundry || profAcc.laundry);
+    parsedIntent.requiresInSuiteLaundry = !lTomb && Boolean(canonicalIntent.requiresInSuiteLaundry || profAcc.inSuiteLaundry);
+    parsedIntent.requiresInSuiteWasherDryer = !lTomb && Boolean(canonicalIntent.requiresInSuiteWasherDryer || profAcc.inSuiteLaundry);
+    parsedIntent.requiresSharedGuestLaundry = !lTomb && Boolean(canonicalIntent.requiresSharedGuestLaundry || profAcc.sharedLaundry);
+    parsedIntent.requiresLaundryService = !lTomb && Boolean(canonicalIntent.requiresLaundryService || profAcc.laundryService);
+
+    parsedIntent.requiresWheelchairRoutes = !isFieldTombstoned('wheelchair_access', activeCanonicalState) && Boolean(canonicalIntent.requiresWheelchairRoutes || profAcc.wheelchair);
+    parsedIntent.requiresStepFreeAreas = !isFieldTombstoned('step_free_access', activeCanonicalState) && Boolean(canonicalIntent.requiresStepFreeAreas || canonicalIntent.requiresStepFreeAccess || profAcc.stepFree);
     parsedIntent.requiresStepFreeAccess = parsedIntent.requiresStepFreeAreas;
-    parsedIntent.requiresAccessibleBathroom = Boolean(canonicalIntent.requiresAccessibleBathroom);
-    parsedIntent.requiresElevatorAccess = Boolean(canonicalIntent.requiresElevatorAccess || canonicalIntent.requiresElevator || profAcc.elevator);
+    parsedIntent.requiresAccessibleBathroom = !isFieldTombstoned('accessible_bathroom', activeCanonicalState) && Boolean(canonicalIntent.requiresAccessibleBathroom);
+    parsedIntent.requiresElevatorAccess = !isFieldTombstoned('elevator_access', activeCanonicalState) && Boolean(canonicalIntent.requiresElevatorAccess || canonicalIntent.requiresElevator || profAcc.elevator);
     parsedIntent.requiresElevator = parsedIntent.requiresElevatorAccess;
-    parsedIntent.requiresAccessibleRoom = Boolean(canonicalIntent.requiresAccessibleRoom || profAcc.accessibleRoom);
+    parsedIntent.requiresAccessibleRoom = !isFieldTombstoned('accessible_room', activeCanonicalState) && Boolean(canonicalIntent.requiresAccessibleRoom || profAcc.accessibleRoom);
+    if (typeof canonicalIntent.infantsCount === 'number' && canonicalIntent.infantsCount > 0) {
+      parsedIntent.infantsCount = canonicalIntent.infantsCount;
+    }
   } else {
     if (canonicalIntent.requiresCrib) {
       parsedIntent.requiresCrib = true;

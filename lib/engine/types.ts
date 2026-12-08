@@ -197,6 +197,9 @@ export interface ParsedTripIntent {
   requiresBabyFoodPrep?: boolean;
   requiresConnectingRooms: boolean;
   requiresGuaranteedConnectingRooms?: boolean;
+  bedroomCount?: number | null;
+  requiresBreakfast?: boolean;
+  requiresFreeParking?: boolean;
   requiresCarSeat?: boolean;
   requiresAllergyDining?: boolean;
   hasMandatoryBudget?: boolean;

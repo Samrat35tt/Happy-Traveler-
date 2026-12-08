@@ -64,10 +64,15 @@ export function mapCanonicalStateToParsedIntent(
   const kitchenReq = active.find((r) => r.field === 'kitchen');
   const laundryReq = active.find((r) => r.field === 'laundry');
   const connectingReq = active.find((r) => r.field === 'connecting_rooms');
+  const bedroomReq = active.find((r) => r.field === 'bedroom_count');
   const infantCareReq = active.find((r) => r.field === 'infant_care');
+  const babysittingReq = active.find((r) => r.field === 'babysitting');
+  const infantCareOrBabysittingReq = active.find((r) => r.field === 'infant_care_or_babysitting');
   const cribReq = active.find((r) => r.field === 'crib');
   const kidsClubReq = active.find((r) => r.field === 'kids_club');
   const shuttleReq = active.find((r) => r.field === 'shuttle');
+  const breakfastReq = active.find((r) => r.field === 'breakfast');
+  const parkingReq = active.find((r) => r.field === 'parking');
   const accessibilityReq = active.find((r) => r.field === 'accessibility');
   const wheelchairReq = active.find((r) => r.field === 'wheelchair_access');
   const stepFreeReq = active.find((r) => r.field === 'step_free_access');
@@ -98,10 +103,22 @@ export function mapCanonicalStateToParsedIntent(
   const keyAmenities: string[] = [];
 
   for (const r of active) {
+    const ragKeys: string[] = [r.field];
+    if (r.field === 'wheelchair_access') ragKeys.push('wheelchair_routes');
+    else if (r.field === 'step_free_access') ragKeys.push('step_free');
+    else if (r.field === 'elevator_access') ragKeys.push('elevator');
+    else if (r.field === 'kitchen' && (r.value === 'FULL_KITCHEN' || r.value === 'full_kitchen')) ragKeys.push('full_kitchen');
+    else if (r.field === 'laundry' && r.value === 'IN_SUITE_WASHER_DRYER') ragKeys.push('in_suite_laundry');
+    else if (r.field === 'connecting_rooms' && r.priority === 'MUST_HAVE') ragKeys.push('guaranteed_connecting_rooms');
+
     if (r.priority === 'MUST_HAVE') {
-      mandatory.push(r.field);
+      for (const k of ragKeys) {
+        if (!mandatory.includes(k)) mandatory.push(k);
+      }
     } else if (r.priority === 'PREFERRED') {
-      preferences.push(r.field);
+      for (const k of ragKeys) {
+        if (!preferences.includes(k)) preferences.push(k);
+      }
     }
     if (['pool', 'kitchen', 'laundry', 'connecting_rooms', 'bedroom_count', 'beachfront', 'parking', 'kids_club', 'infant_care', 'crib', 'shuttle', 'breakfast', 'room_type', 'accessibility', 'wheelchair_access', 'step_free_access', 'accessible_bathroom', 'roll_in_shower', 'elevator_access', 'accessible_room', 'pet_friendly', 'fitness', 'spa'].includes(r.field) && r.value) {
       const label = r.field.charAt(0).toUpperCase() + r.field.slice(1).replace(/_/g, ' ');
@@ -175,10 +192,15 @@ export function mapCanonicalStateToParsedIntent(
     childrenCount: typeof childrenReq?.value === 'number' ? childrenReq.value : 0,
     totalGuests: (typeof adultsReq?.value === 'number' ? adultsReq.value : 2) + (typeof childrenReq?.value === 'number' ? childrenReq.value : 0),
     kidsAges: Array.isArray(kidsAgesReq?.value) ? kidsAgesReq.value : [],
-    requiresInfantCare: Boolean(infantCareReq?.value),
+    infantsCount: Array.isArray(kidsAgesReq?.value) ? kidsAgesReq.value.filter((a: any) => typeof a === 'number' && a <= 1).length : undefined,
+    requiresInfantCare: Boolean(infantCareReq?.value || infantCareOrBabysittingReq?.value),
+    requiresSupervisedInfantCare: Boolean(infantCareReq?.value),
+    requiresBabysitting: Boolean(babysittingReq?.value || infantCareOrBabysittingReq?.value),
+    requiresInfantCareOrBabysitting: Boolean(infantCareOrBabysittingReq?.value),
     requiresCrib: Boolean(cribReq?.value),
     requiresConnectingRooms: Boolean(connectingReq?.value),
     requiresGuaranteedConnectingRooms: Boolean(connectingReq?.value && connectingReq.priority === 'MUST_HAVE'),
+    bedroomCount: typeof bedroomReq?.value === 'number' ? bedroomReq.value : undefined,
     requiresKitchen: Boolean(kitchenReq?.value),
     requiresFullKitchen: Boolean(kitchenReq?.value === 'FULL_KITCHEN' || kitchenReq?.value === 'full_kitchen'),
     requiresKitchenetteOrFull: Boolean(kitchenReq?.value),
@@ -190,6 +212,8 @@ export function mapCanonicalStateToParsedIntent(
     requiresPool: Boolean(poolReq?.value),
     requiresKidsClub: Boolean(kidsClubReq?.value),
     requiresShuttle: Boolean(shuttleReq?.value),
+    requiresBreakfast: Boolean(breakfastReq?.value),
+    requiresFreeParking: Boolean(parkingReq?.value === 'FREE_PARKING' || parkingReq?.value),
     requiresAccessibleRoom: Boolean(accessibleRoomReq?.value || accessibilityReq?.value === 'ACCESSIBLE_ROOM'),
     requiresWheelchairRoutes: Boolean(wheelchairReq?.value),
     requiresStepFreeAccess: Boolean(stepFreeReq?.value || accessibilityReq?.value === 'STEP_FREE'),
