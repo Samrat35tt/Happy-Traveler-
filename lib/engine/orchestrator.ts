@@ -13,6 +13,9 @@ import { evaluateMissingInformation } from './clarification-engine';
 import { evaluateSearchAuthorization } from './search-authorizer';
 import { validateTravelRequirementOutput } from './schemas/travel-requirement-schema';
 import { mergeConversationalContext, isNewSearchRequest, KNOWN_DESTINATION_MAP } from './context-manager';
+import { validateMeaningAndCompleteness, MeaningValidationResult } from './canonical-state/meaning-validator';
+import { detectAmbiguityAndContradictions, AmbiguityDetectionResult } from './canonical-state/ambiguity-detector';
+import { evaluateExecutionPermission, ExecutionPermissionResult } from './canonical-state/execution-permission';
 
 export interface OrchestrationInput {
   userMessage: string;
@@ -27,6 +30,9 @@ export interface OrchestrationResult {
   parsedIntent: ParsedTripIntent;
   isValid: boolean;
   validationErrors: string[];
+  meaningValidation?: MeaningValidationResult;
+  ambiguity?: AmbiguityDetectionResult;
+  executionPermission?: ExecutionPermissionResult;
 }
 
 /**
@@ -586,10 +592,37 @@ export async function understandTravelRequirements(
     }
   }
 
+  const meaningValidation = validateMeaningAndCompleteness({
+    userMessage,
+    category: preClassification.category,
+    intent,
+    canonicalState: familyContext?.canonicalState || null,
+    hasContext: history.length > 0 || Boolean(travelIntent.destination.resolvedDestination),
+  });
+
+  const ambiguity = detectAmbiguityAndContradictions({
+    userMessage,
+    parsedIntent: reconciledIntent,
+    canonicalState: familyContext?.canonicalState || null,
+  });
+
+  const executionPermission = evaluateExecutionPermission({
+    userMessage,
+    category: preClassification.category,
+    intent,
+    validation: meaningValidation,
+    ambiguity,
+    isExplicitSearchAuthorized: preClassification.isSearchAuthorized,
+    isSearchAuthorized: searchAuth.isSearchAuthorized,
+  });
+
   return {
     output: rawOutput,
     parsedIntent: reconciledIntent,
     isValid: validation.isValid,
     validationErrors: validation.errors,
+    meaningValidation,
+    ambiguity,
+    executionPermission,
   };
 }

@@ -23,6 +23,9 @@ import {
   ensureCanonicalContext,
   adaptContextToCanonicalState,
 } from '../lib/conversation-intelligence';
+import { validateMeaningAndCompleteness } from '../lib/engine/canonical-state/meaning-validator';
+import { detectAmbiguityAndContradictions } from '../lib/engine/canonical-state/ambiguity-detector';
+import { evaluateExecutionPermission } from '../lib/engine/canonical-state/execution-permission';
 
 async function runTurn(sessionId: string, msg: string, canonicalState: any, history: any[]) {
   const ctx = ensureCanonicalContext(canonicalState, sessionId);
@@ -654,6 +657,91 @@ async function main() {
     assert.strictEqual(Boolean(r2.res.parsedIntent.requiresShuttle), false, 'Removed shuttle must not leak from history');
     assert.strictEqual(Boolean(r2.res.parsedIntent.requiresKidsClub), false, 'Removed kids club must not leak from history');
     pass('Test 25 (Phase 2): Canonical state blocks raw-history leakage for removed shuttle and kids club');
+  }
+
+  // Test 26: Phase 3 — Meaning & Completeness Validator (empty/gibberish vs context-resolved follow-up)
+  {
+    const emptyRes = validateMeaningAndCompleteness({
+      userMessage: '???',
+      category: 'EMPTY_OR_MEANINGLESS',
+      intent: 'UNCLEAR_INTENT',
+      canonicalState: null,
+      hasContext: false,
+    });
+    assert.strictEqual(emptyRes.meaningful, false, 'Pure punctuation must fail meaning validation');
+    assert.strictEqual(emptyRes.intent_clear, false);
+
+    const searchMissingDest = validateMeaningAndCompleteness({
+      userMessage: 'Find hotels with a pool',
+      category: 'HOTEL_SEARCH',
+      intent: 'NEW_TRAVEL_SEARCH',
+      canonicalState: null,
+      hasContext: false,
+    });
+    assert.strictEqual(searchMissingDest.meaningful, true);
+    assert.ok(searchMissingDest.missing_information.includes('destination'), 'Search without destination must report missing destination');
+    pass('Test 26 (Phase 3): Meaning & Completeness Validator catches empty/gibberish and missing destination');
+  }
+
+  // Test 27: Phase 3 — Ambiguity & Contradiction Detector ("somewhere nice", unspecified budget scope, contradictory scopes)
+  {
+    const vagueRes = detectAmbiguityAndContradictions({
+      userMessage: 'I want somewhere nice for the kids in Orlando',
+      parsedIntent: {
+        destination: 'Orlando',
+        maxBudgetPerNight: null,
+        minRating: null,
+        kidsAges: [],
+        requiresInfantCare: false,
+        requiresConnectingRooms: false,
+        keyAmenities: [],
+        summaryOfIntent: 'somewhere nice',
+        preferredCategory: null,
+      },
+      canonicalState: null,
+    });
+    assert.strictEqual(vagueRes.ambiguous, true, 'Vague "somewhere nice for the kids" without concrete amenities must be flagged ambiguous');
+
+    const conflictScopeRes = detectAmbiguityAndContradictions({
+      userMessage: 'My budget is $300 per night and $300 total stay',
+      parsedIntent: {
+        destination: 'Orlando',
+        maxBudgetPerNight: 300,
+        budgetAmount: 300,
+        budgetScope: 'UNSPECIFIED',
+        minRating: null,
+        kidsAges: [],
+        requiresInfantCare: false,
+        requiresConnectingRooms: false,
+        keyAmenities: [],
+        summaryOfIntent: 'budget conflict',
+        preferredCategory: null,
+      },
+      canonicalState: null,
+    });
+    assert.ok(conflictScopeRes.conflicts.length > 0, 'Same-turn per-night + total-stay conflict must be flagged');
+    assert.strictEqual(conflictScopeRes.requires_confirmation, true);
+    pass('Test 27 (Phase 3): Ambiguity & Contradiction Detector flags vague criteria and conflicting budget scopes');
+  }
+
+  // Test 28: Phase 3 — Execution Permission Gate covers all 12 Blueprint Decision Outcomes
+  {
+    const clearValid = { meaningful: true, intent_clear: true, context_can_resolve: true, missing_information: [], reason: 'ok' };
+    const clearAmb = { ambiguous: false, ambiguity_reasons: [], conflicts: [], requires_confirmation: false };
+
+    assert.strictEqual(evaluateExecutionPermission({ userMessage: '???', category: 'EMPTY_OR_MEANINGLESS', intent: 'UNCLEAR_INTENT', validation: { ...clearValid, meaningful: false, intent_clear: false }, ambiguity: clearAmb, isExplicitSearchAuthorized: false, isSearchAuthorized: false }).action, 'ASK_CLARIFICATION');
+    assert.strictEqual(evaluateExecutionPermission({ userMessage: 'Budget $500', category: 'HOTEL_SEARCH', intent: 'NEW_TRAVEL_SEARCH', validation: clearValid, ambiguity: { ambiguous: true, ambiguity_reasons: ['scope'], conflicts: [], requires_confirmation: true }, isExplicitSearchAuthorized: false, isSearchAuthorized: false }).action, 'CONFIRM_INTERPRETATION');
+    assert.strictEqual(evaluateExecutionPermission({ userMessage: 'Orlando with pool', category: 'HOTEL_SEARCH', intent: 'NEW_TRAVEL_SEARCH', validation: clearValid, ambiguity: clearAmb, isExplicitSearchAuthorized: false, isSearchAuthorized: false }).action, 'UPDATE_CONTEXT');
+    assert.strictEqual(evaluateExecutionPermission({ userMessage: 'Change destination to Miami', category: 'CONTEXT_CORRECTION', intent: 'DESTINATION_CHANGE', validation: clearValid, ambiguity: clearAmb, isExplicitSearchAuthorized: false, isSearchAuthorized: false }).action, 'HANDLE_CORRECTION');
+    assert.strictEqual(evaluateExecutionPermission({ userMessage: 'Find hotels in Orlando', category: 'HOTEL_SEARCH', intent: 'NEW_TRAVEL_SEARCH', validation: clearValid, ambiguity: clearAmb, isExplicitSearchAuthorized: true, isSearchAuthorized: true }).action, 'SEARCH_DATABASE');
+    assert.strictEqual(evaluateExecutionPermission({ userMessage: 'Does this hotel have parking?', category: 'HOTEL_INFORMATION', intent: 'HOTEL_INFORMATION_QUERY', validation: clearValid, ambiguity: clearAmb, isExplicitSearchAuthorized: false, isSearchAuthorized: false }).action, 'RETRIEVE_INFORMATION');
+    assert.strictEqual(evaluateExecutionPermission({ userMessage: 'Can my 3-year-old use the kids club?', category: 'HOTEL_INFORMATION', intent: 'HOTEL_POLICY_QUERY', validation: clearValid, ambiguity: clearAmb, isExplicitSearchAuthorized: false, isSearchAuthorized: false }).action, 'VERIFY_REQUIREMENT');
+    assert.strictEqual(evaluateExecutionPermission({ userMessage: 'Compare these two hotels', category: 'RESULT_COMPARISON', intent: 'RESULT_COMPARISON', validation: clearValid, ambiguity: clearAmb, isExplicitSearchAuthorized: true, isSearchAuthorized: true }).action, 'COMPARE_RESULTS');
+    assert.strictEqual(evaluateExecutionPermission({ userMessage: 'Save this to my profile', category: 'FOLLOW_UP', intent: 'FOLLOW_UP_SEARCH', validation: clearValid, ambiguity: clearAmb, isExplicitSearchAuthorized: false, isSearchAuthorized: false }).action, 'UPDATE_PROFILE');
+    assert.strictEqual(evaluateExecutionPermission({ userMessage: 'Hello!', category: 'GREETING', intent: 'GENERAL_CONVERSATION', validation: clearValid, ambiguity: clearAmb, isExplicitSearchAuthorized: false, isSearchAuthorized: false }).action, 'ANSWER_DIRECTLY');
+    assert.strictEqual(evaluateExecutionPermission({ userMessage: 'hmm', category: 'FOLLOW_UP', intent: 'FOLLOW_UP_SEARCH', validation: clearValid, ambiguity: clearAmb, isExplicitSearchAuthorized: false, isSearchAuthorized: false, consecutiveNoProgressTurns: 2 }).action, 'RECOVER_CONVERSATION');
+    assert.strictEqual(evaluateExecutionPermission({ userMessage: 'still unsure', category: 'FOLLOW_UP', intent: 'FOLLOW_UP_SEARCH', validation: clearValid, ambiguity: clearAmb, isExplicitSearchAuthorized: false, isSearchAuthorized: false, clarificationAbandoned: true }).action, 'HANDOFF_OR_PAUSE');
+    pass('Test 28 (Phase 3): Execution Permission Gate accurately routes all 12 Blueprint Decision Outcomes');
   }
 
   console.log('\n========================================================================');
