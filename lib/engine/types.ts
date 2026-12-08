@@ -506,11 +506,20 @@ export interface HotelComparisonData {
   summary: string;
 }
 
+export interface PropertyBlockerDetail {
+  hotelId: string;
+  hotelName: string;
+  failed: string[];
+  unknown: string[];
+  passed: string[];
+}
+
 export interface NoMatchDetails {
   searchedDestination: string;
   unmetRequirements: string[];
   relaxableConstraints: string[];
   candidateCount: number;
+  propertyBlockers?: PropertyBlockerDetail[];
 }
 
 export interface EngineDecisionResult {

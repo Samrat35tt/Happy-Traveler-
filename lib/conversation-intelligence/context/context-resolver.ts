@@ -122,9 +122,10 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
 
   // Kitchen removal
   if (
+    /\b(?:have\s+no|no)\s+(?:full\s+|small\s+)?kitchen\b/i.test(lower) ||
     /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required|do\s+not\s+add|don't\s+add|do\s+not\s+include|don't\s+include)\s+(?:a\s+|an\s+|the\s+)?(?:full\s+|cooking\s+)?(?:kitchen|cooking(?: facilities)?|kitchenette)\b/i.test(lower) ||
     /\b(?:a\s+|an\s+|the\s+)?(?:full\s+)?kitchen\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
-    /\bkitchen\s*(?:and\s+laundry)?\s*[:=-]?\s*(?:(?:are|is)\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower) ||
+    /\bkitchen\s*(?:(?:,|and|or)\s+laundry)?\s*[:=-]?\s*(?:(?:are|is)\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower) ||
     /(?:কিচেন|রান্নাঘর)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw)
   ) {
     updatedRequirementsResult = removeRequirementWithTombstone(
@@ -187,10 +188,11 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
 
   // Laundry removal
   if (
+    /\b(?:have\s+no|no)\s+(?:kitchen\s*(?:,|and|or)\s*)?(?:in[- ]suite\s+|guest\s+)?(?:laundry|washer|dryer)\b/i.test(lower) ||
     /\b(?:do\s+not|don't)\s+(?:add|include)\b[^.!?]{0,100}\blaundry\b/i.test(lower) ||
     /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required)\s+(?:a\s+|an\s+|the\s+)?(?:in[- ]suite\s+|guest\s+)?(?:laundry|washer|dryer)\b/i.test(lower) ||
     /\blaundry\s*[:=-]?\s*(?:(?:is|are)\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required|not\s+necessary)\b/i.test(lower) ||
-    /\bkitchen\s+and\s+laundry\s+(?:are\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower) ||
+    /\bkitchen\s*(?:,|and|or)\s*laundry\s+(?:are\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower) ||
     /(?:লন্ড্রি|লন্ড্রী)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw)
   ) {
     updatedRequirementsResult = removeRequirementWithTombstone(
@@ -227,24 +229,45 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
     );
   }
 
-  // Infant care / crib removal
-  if (
-    /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required|do\s+not\s+add|don'?t\s+add)\s+(?:a\s+|an\s+|the\s+)?(?:infant\s*care|crib|baby\s*gear|babysitt(?:ing|er)|nursery|daycare)\b/i.test(lower) ||
-    /\b(?:infant\s*care|crib|baby\s*gear)\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
-    /(?:শিশু\s*যত্ন|দোলনা)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw)
-  ) {
+  // Infant care removal (kept separate from crib unless both are explicitly mentioned)
+  const removesInfantCare =
+    /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required|do\s+not\s+add|don'?t\s+add)\s+(?:a\s+|an\s+|the\s+)?(?:infant\s*care|baby\s*gear|babysitt(?:ing|er)|nursery|daycare)\b/i.test(lower) ||
+    /\b(?:infant\s*care|baby\s*gear)\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
+    /(?:শিশু\s*যত্ন)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw);
+  const removesCrib =
+    /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required|do\s+not\s+add|don'?t\s+add)\s+(?:a\s+|an\s+|the\s+)?(?:crib|pack\s*['n-]\s*play|baby\s*bed)\b/i.test(lower) ||
+    /\b(?:crib|pack\s*['n-]\s*play)\s+(?:is\s+)?(?:no\s+longer\s+required|not\s+needed|not\s+required)\b/i.test(lower) ||
+    /(?:ক্রিব|দোলনা)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw);
+
+  if (removesInfantCare) {
     updatedRequirementsResult = removeRequirementWithTombstone(
       updatedRequirementsResult.activeRequirements,
       updatedRequirementsResult.removedRequirements,
       'infant_care',
       sourceMessageId
     );
+  }
+  if (removesCrib) {
     updatedRequirementsResult = removeRequirementWithTombstone(
       updatedRequirementsResult.activeRequirements,
       updatedRequirementsResult.removedRequirements,
       'crib',
       sourceMessageId
     );
+  }
+
+  // Explicit exclusion of all accommodation/amenity preferences ("no kitchen, laundry, or other accommodation requirements")
+  const excludesAccommodationPrefs =
+    /\b(?:have\s+no|no)\b[^.!?]{0,80}\b(?:other\s+)?accommodation\s+(?:requirements?|preferences?)\b/i.test(lower);
+  if (excludesAccommodationPrefs) {
+    for (const f of ['kitchen', 'laundry', 'pool', 'connecting_rooms', 'parking', 'breakfast']) {
+      updatedRequirementsResult = removeRequirementWithTombstone(
+        updatedRequirementsResult.activeRequirements,
+        updatedRequirementsResult.removedRequirements,
+        f,
+        sourceMessageId
+      );
+    }
   }
 
   // "Make all accessibility requirements mandatory" -> upgrade all active accessibility fields
@@ -367,6 +390,7 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
     clarifications: effectiveExisting?.clarifications || {},
     suppress_saved_profile: Boolean(
       isTripReset ||
+      excludesAccommodationPrefs ||
       shouldIgnoreSavedFamilyContext(userMessage) ||
       effectiveExisting?.suppress_saved_profile
     ),

@@ -41,7 +41,10 @@ export function extractRequirementsFromMessage(
   }
 
   // 1. Kitchen Facilities
-  const kitchenNegated = /\b(?:no\s+longer\s+need|don'?t\s+need|do\s+not\s+need|remove|forget|drop|do\s+not\s+add|don't\s+add|do\s+not\s+include|don't\s+include)\s+(?:(?:a|an|the)\s+)?(?:full\s+|small\s+)?kitchen\b/i.test(lower) || /\bkitchen(?:\s+and\s+laundry)?\s*[:=-]?\s*(?:(?:is\s+|are\s+)?)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower);
+  const kitchenNegated =
+    /\b(?:have\s+no|no)\s+(?:full\s+|small\s+)?kitchen\b/i.test(lower) ||
+    /\b(?:no\s+longer\s+need|don'?t\s+need|do\s+not\s+need|remove|forget|drop|do\s+not\s+add|don't\s+add|do\s+not\s+include|don't\s+include)\s+(?:(?:a|an|the)\s+)?(?:full\s+|small\s+)?kitchen\b/i.test(lower) ||
+    /\bkitchen(?:\s*(?:,|and|or)\s*laundry)?\s*[:=-]?\s*(?:(?:is\s+|are\s+)?)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower);
   const removesKitchen = kitchenNegated;
   if (!removesKitchen && (/\b(?:full\s*kitchen|cooking\s*facilities|kitchenette|kitchen|stove|oven)\b|কিচেন|রান্নাঘর/i.test(lower))) {
     const isNegated = kitchenNegated ||
@@ -99,9 +102,11 @@ export function extractRequirementsFromMessage(
 
   // 3. Laundry Facilities
   if (/\b(?:in[- ]suite\s*(?:washer|laundry|washer\s*(?:and|&)\s*dryer)|washer\s*(?:and|&)\s*dryer|laundry|guest\s*laundry|dry\s*cleaning|valet\s*laundry)\b|লন্ড্রি|লন্ড্রী/i.test(lower)) {
-    const laundryNegated = /\b(?:do\s+not|don't)\s+(?:add|include)\b[^.!?]{0,100}\blaundry\b/i.test(lower) || /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required)\s+(?:a\s+|an\s+|the\s+)?(?:in[- ]suite\s+|guest\s+)?(?:laundry|washer|dryer)\b/i.test(lower) ||
+    const laundryNegated =
+      /\b(?:have\s+no|no)\s+(?:kitchen\s*(?:,|and|or)\s*)?(?:in[- ]suite\s+|guest\s+)?(?:laundry|washer|dryer)\b/i.test(lower) ||
+      /\b(?:do\s+not|don't)\s+(?:add|include)\b[^.!?]{0,100}\blaundry\b/i.test(lower) || /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required)\s+(?:a\s+|an\s+|the\s+)?(?:in[- ]suite\s+|guest\s+)?(?:laundry|washer|dryer)\b/i.test(lower) ||
       /\blaundry\s*[:=-]?\s*(?:(?:is\s+|are\s+)?)?(?:no\s+longer\s+required|not\s+needed|not\s+required|not\s+necessary)\b/i.test(lower) ||
-      /\bkitchen\s+and\s+laundry\s+(?:are\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower) ||
+      /\bkitchen\s*(?:,|and|or)\s*laundry\s+(?:are\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower) ||
       /(?:লন্ড্রি|লন্ড্রী)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw);
     const isNegated = laundryNegated;
 
@@ -317,7 +322,7 @@ export function extractRequirementsFromMessage(
   const accChecks: Array<{ regex: RegExp; name: string; field: string; value: string }> = [
     { regex: /\bwheelchair\b/i, name: 'wheelchair_access', field: 'wheelchair_access', value: 'WHEELCHAIR_ACCESS' },
     { regex: /\bstep[- ]free\b/i, name: 'step_free_access', field: 'step_free_access', value: 'STEP_FREE' },
-    { regex: /\baccessible\s*bath(?:room)?\b|\bada\s*(?:bath|tub)\b|\bgrab\s*bars\b/i, name: 'accessible_bathroom', field: 'accessible_bathroom', value: 'ACCESSIBLE_BATHROOM' },
+    { regex: /\baccessible\s*bath(?:rooms?)?\b|\bada\s*(?:bath|tub)\b|\bgrab\s*bars\b/i, name: 'accessible_bathroom', field: 'accessible_bathroom', value: 'ACCESSIBLE_BATHROOM' },
     { regex: /\broll[- ]in\s*shower\b/i, name: 'roll_in_shower', field: 'roll_in_shower', value: 'ROLL_IN_SHOWER' },
     { regex: /\belevator\b/i, name: 'elevator_access', field: 'elevator_access', value: 'ELEVATOR_ACCESS' },
     { regex: /\baccessible\s*rooms?\b|\bada\s*rooms?\b/i, name: 'accessible_room', field: 'accessible_room', value: 'ACCESSIBLE_ROOM' },

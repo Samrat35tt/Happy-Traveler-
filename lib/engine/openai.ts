@@ -141,6 +141,8 @@ JSON schema required:
   "requiresElevator": boolean,
   "requiresStepFreeAccess": boolean,
   "requiresAccessibleRoom": boolean,
+  "requiresAccessibleBathroom": boolean,
+  "requiresWheelchairRoutes": boolean,
   "requiresConnectingRooms": boolean,
   "requiresKitchen": boolean,
   "requiresKitchenetteOrFull": boolean,
@@ -163,10 +165,12 @@ Extraction Rules:
   * Babysitting: If they ask for babysitter or babysitting, set requiresBabysitting to true.
   * Supervised Infant Care: If they ask for infant care, nursery, or daycare, set requiresInfantCare to true.
   * If they mention "infant care or babysitting", set requiresInfantCareOrBabysitting to true, requiresInfantCare to true, and requiresBabysitting to true.
-- Accessibility:
-  * Elevator Access: If they ask for elevator or elevator access, set requiresElevator to true. (Elevator access must NOT imply step-free public access!)
-  * Step-free public areas: If they ask for step-free public areas or wheelchair access to public spaces, set requiresStepFreeAccess to true. (Step-free public access must NOT imply an accessible family room!)
-  * Accessible family room: If they ask for an accessible room, accessible suite, or roll-in shower, set requiresAccessibleRoom to true.
+- Accessibility (STRICTLY INDEPENDENT — NEVER substitute one for another):
+  * Elevator Access: Set requiresElevator to true ONLY if the user explicitly mentions elevator or lift access. Never infer elevator from wheelchair or step-free.
+  * Step-free public areas: Set requiresStepFreeAccess to true ONLY if the user explicitly asks for step-free access, level entry, or ramps. Never infer accessible rooms from step-free.
+  * Accessible family room: Set requiresAccessibleRoom to true ONLY if the user explicitly asks for an accessible room, accessible suite, or ADA room. Never infer accessible room from wheelchair accessibility or accessible bathrooms.
+  * Accessible bathroom: Set requiresAccessibleBathroom to true ONLY if the user explicitly asks for an accessible bathroom, roll-in shower, or grab bars.
+  * Wheelchair routes: Set requiresWheelchairRoutes to true ONLY if the user explicitly asks for wheelchair accessibility or wheelchair-accessible routes.
 - Connecting Rooms: If they mention connecting doors, adjoining rooms, family suites, 2 bedrooms, or large family, set requiresConnectingRooms to true.
 - Kitchen / Laundry:
   * If they mention "full kitchen only" or "strictly full kitchen", set requiresFullKitchenOnly to true.
@@ -264,9 +268,11 @@ Extraction Rules:
     const requiresInfantCare = !explicitlyRejectsInfantCare && explicitInfantCareSignal && Boolean(parsed.requiresInfantCare);
     const explicitCareOrBabysitting = !explicitlyRejectsInfantCare && /\b(?:infant\s*care\s*or\s*babysitting|babysitting\s*or\s*infant\s*care)\b/i.test(userMessage);
     const requiresInfantCareOrBabysitting = explicitCareOrBabysitting || (requiresInfantCare && Boolean(parsed.requiresBabysitting));
-    const requiresElevator = Boolean(parsed.requiresElevator);
+    const requiresElevator = Boolean(parsed.requiresElevator) && /\b(?:elevator|lift\s*access|lift)\b/i.test(userMessage);
     const requiresStepFreeAccess = Boolean(parsed.requiresStepFreeAccess);
-    const requiresAccessibleRoom = Boolean(parsed.requiresAccessibleRoom);
+    const requiresAccessibleRoom = Boolean(parsed.requiresAccessibleRoom) && /\b(?:accessible\s*(?:family\s*)?rooms?|accessible\s*suites?|wheelchair\s*accessible\s*rooms?|ada\s*rooms?)\b/i.test(userMessage);
+    const requiresAccessibleBathroom = Boolean(parsed.requiresAccessibleBathroom) || /\b(?:accessible\s*bath(?:rooms?)?|roll[- ]in\s*shower|ada\s*tub|grab\s*bars)\b/i.test(userMessage);
+    const requiresWheelchairRoutes = Boolean(parsed.requiresWheelchairRoutes) || /\bwheelchair\b/i.test(userMessage);
 
     const mandatoryRequirements: string[] = [];
     if (minRoomCapacity && minRoomCapacity > 0) mandatoryRequirements.push('occupancy');
@@ -279,6 +285,8 @@ Extraction Rules:
     if (requiresElevator) mandatoryRequirements.push('elevator');
     if (requiresStepFreeAccess) mandatoryRequirements.push('step_free');
     if (requiresAccessibleRoom) mandatoryRequirements.push('accessible_room');
+    if (requiresAccessibleBathroom) mandatoryRequirements.push('accessible_bathroom');
+    if (requiresWheelchairRoutes) mandatoryRequirements.push('wheelchair_routes');
     if (parsed.requiresFullKitchenOnly) mandatoryRequirements.push('full_kitchen');
     else if (reqKitchen) mandatoryRequirements.push('kitchen');
     if (parsed.requiresInSuiteLaundry) mandatoryRequirements.push('in_suite_laundry');
@@ -335,8 +343,12 @@ Extraction Rules:
       requiresInfantCareOrBabysitting,
       requiresCrib,
       requiresElevator,
+      requiresElevatorAccess: requiresElevator,
       requiresStepFreeAccess,
+      requiresStepFreeAreas: requiresStepFreeAccess,
       requiresAccessibleRoom,
+      requiresAccessibleBathroom,
+      requiresWheelchairRoutes,
       mandatoryRequirements,
       requiresConnectingRooms: Boolean(parsed.requiresConnectingRooms),
       requiresKitchen: reqKitchen,
@@ -548,9 +560,9 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   const requiresElevatorAccess = requiresElevator;
   const requiresStepFreeAccess = /step-free|step\s*free|level\s*entry|flat\s*entry|no\s*steps|ramp\s*access/i.test(lower);
   const requiresStepFreeAreas = requiresStepFreeAccess;
-  const requiresAccessibleRoom = /accessible\s*(?:family\s*)?room|accessible\s*suite|wheelchair\s*accessible\s*room|ada\s*room/i.test(lower);
-  const requiresAccessibleBathroom = /accessible\s*bath|roll-in\s*shower|roll\s*in\s*shower|ada\s*tub|grab\s*bars|accessible\s*sink/i.test(lower);
-  const requiresWheelchairRoutes = /wheelchair[- ]accessible\s*routes?|accessible\s*paths?|wheelchair\s*pathways?|accessible\s*routes?/i.test(lower);
+  const requiresAccessibleRoom = /accessible\s*(?:family\s*)?rooms?|accessible\s*suites?|wheelchair\s*accessible\s*rooms?|ada\s*rooms?/i.test(lower);
+  const requiresAccessibleBathroom = /accessible\s*bath(?:rooms?)?|roll-in\s*shower|roll\s*in\s*shower|ada\s*tub|grab\s*bars|accessible\s*sink/i.test(lower);
+  const requiresWheelchairRoutes = /wheelchair[- ]accessible\s*routes?|wheelchair\s*accessibility|uses\s+a\s+wheelchair|accessible\s*paths?|wheelchair\s*pathways?|accessible\s*routes?/i.test(lower);
 
   // 4a. Guest Count & Room Capacity Detection
   const WORD_TO_NUM: Record<string, number> = {

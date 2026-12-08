@@ -978,25 +978,59 @@ export async function runHappyTravelerEngine(
   if (canonicalIntent.requiresInfantCare) {
     parsedIntent.requiresInfantCare = true;
   }
-  if (canonicalIntent.requiresCrib) {
-    parsedIntent.requiresCrib = true;
-  }
-  if (canonicalIntent.requiresWheelchairRoutes) {
-    parsedIntent.requiresWheelchairRoutes = true;
-  }
-  if (canonicalIntent.requiresStepFreeAreas || canonicalIntent.requiresStepFreeAccess) {
-    parsedIntent.requiresStepFreeAreas = true;
-    parsedIntent.requiresStepFreeAccess = true;
-  }
-  if (canonicalIntent.requiresAccessibleBathroom) {
-    parsedIntent.requiresAccessibleBathroom = true;
-  }
-  if (canonicalIntent.requiresElevatorAccess || canonicalIntent.requiresElevator) {
-    parsedIntent.requiresElevatorAccess = true;
-    parsedIntent.requiresElevator = true;
-  }
-  if (canonicalIntent.requiresAccessibleRoom) {
-    parsedIntent.requiresAccessibleRoom = true;
+  const hasCanonicalSchema = Boolean(rawCanonical && rawCanonical.active_requirements && rawCanonical.schema_version);
+  if (hasCanonicalSchema) {
+    // Canonical state is authoritative for accessibility & crib flags so LLM/history cannot inject unrequested blockers
+    const profAcc = {
+      wheelchair: false,
+      stepFree: false,
+      elevator: false,
+      accessibleRoom: false,
+      crib: false,
+    };
+    if (!suppressSavedProfile && Array.isArray(familyContext?.familyMembers)) {
+      for (const member of familyContext.familyMembers) {
+        for (const r of (member.accessibilityRequirements || [])) {
+          const l = String(r).toLowerCase();
+          if (l.includes('wheelchair')) profAcc.wheelchair = true;
+          if (l.includes('step_free') || l.includes('step-free')) profAcc.stepFree = true;
+          if (l.includes('elevator')) profAcc.elevator = true;
+          if (l.includes('accessible_room') || l.includes('accessible room')) profAcc.accessibleRoom = true;
+        }
+        for (const r of (member.accommodationRequirements || [])) {
+          if (String(r).toLowerCase().includes('crib')) profAcc.crib = true;
+        }
+      }
+    }
+    parsedIntent.requiresCrib = Boolean(canonicalIntent.requiresCrib || profAcc.crib);
+    parsedIntent.requiresWheelchairRoutes = Boolean(canonicalIntent.requiresWheelchairRoutes || profAcc.wheelchair);
+    parsedIntent.requiresStepFreeAreas = Boolean(canonicalIntent.requiresStepFreeAreas || canonicalIntent.requiresStepFreeAccess || profAcc.stepFree);
+    parsedIntent.requiresStepFreeAccess = parsedIntent.requiresStepFreeAreas;
+    parsedIntent.requiresAccessibleBathroom = Boolean(canonicalIntent.requiresAccessibleBathroom);
+    parsedIntent.requiresElevatorAccess = Boolean(canonicalIntent.requiresElevatorAccess || canonicalIntent.requiresElevator || profAcc.elevator);
+    parsedIntent.requiresElevator = parsedIntent.requiresElevatorAccess;
+    parsedIntent.requiresAccessibleRoom = Boolean(canonicalIntent.requiresAccessibleRoom || profAcc.accessibleRoom);
+  } else {
+    if (canonicalIntent.requiresCrib) {
+      parsedIntent.requiresCrib = true;
+    }
+    if (canonicalIntent.requiresWheelchairRoutes) {
+      parsedIntent.requiresWheelchairRoutes = true;
+    }
+    if (canonicalIntent.requiresStepFreeAreas || canonicalIntent.requiresStepFreeAccess) {
+      parsedIntent.requiresStepFreeAreas = true;
+      parsedIntent.requiresStepFreeAccess = true;
+    }
+    if (canonicalIntent.requiresAccessibleBathroom) {
+      parsedIntent.requiresAccessibleBathroom = true;
+    }
+    if (canonicalIntent.requiresElevatorAccess || canonicalIntent.requiresElevator) {
+      parsedIntent.requiresElevatorAccess = true;
+      parsedIntent.requiresElevator = true;
+    }
+    if (canonicalIntent.requiresAccessibleRoom) {
+      parsedIntent.requiresAccessibleRoom = true;
+    }
   }
   if (canonicalIntent.requiresKitchen || canonicalIntent.requiresFullKitchen) {
     parsedIntent.requiresKitchen = true;
@@ -1345,42 +1379,108 @@ export async function runHappyTravelerEngine(
   // If no hotel passes all mandatory requirements, return a clear no-match or needs-verification response.
   if (eligibleHotels.length === 0) {
     const prefSet = new Set(parsedIntent.preferenceRequirements || []);
+    const propertyBlockers = evaluatedHotels.slice(0, 10).map((h) => ({
+      hotelId: h.id,
+      hotelName: h.name,
+      failed: [...(h.evaluationDetail?.requirementsNotMet || [])],
+      unknown: [
+        ...(h.evaluationDetail?.requirementsUnknown || []),
+        ...(h.evaluationDetail?.requirementsConflict || []),
+      ],
+      passed: [...(h.evaluationDetail?.requirementsMet || [])],
+    }));
+
+    // Helper: when evaluated candidates exist, include a mandatory blocker if at least one candidate
+    // failed or had unknown/conflict status for it (so universally passing requirements are not falsely blamed,
+    // while partial-coverage combinations across candidates are accurately preserved).
+    const hasBlockerOnAnyCandidate = (statusSelector: (ev: any) => string | undefined): boolean => {
+      if (evaluatedHotels.length === 0) return true;
+      return evaluatedHotels.some((h) => {
+        const st = statusSelector(h.evaluationDetail);
+        return st === 'FAIL' || st === 'UNKNOWN' || st === 'CONFLICT';
+      });
+    };
+
     const activeMandatoryBlockers: string[] = [];
-    if (parsedIntent.hasMandatoryBudget && (parsedIntent.maxBudgetPerNight || parsedIntent.totalStayBudget)) {
+    if (
+      parsedIntent.hasMandatoryBudget &&
+      (parsedIntent.maxBudgetPerNight || parsedIntent.totalStayBudget) &&
+      hasBlockerOnAnyCandidate((ev) => ev?.budgetStatus)
+    ) {
       if (parsedIntent.totalStayBudget && parsedIntent.stayDurationNights) {
         activeMandatoryBlockers.push(`Total stay budget under ${formatCurrencyAmount(parsedIntent.totalStayBudget, parsedIntent.budgetCurrency || 'USD')} for ${parsedIntent.stayDurationNights} nights`);
       } else if (parsedIntent.maxBudgetPerNight) {
         activeMandatoryBlockers.push(`Nightly budget under ${formatCurrencyAmount(parsedIntent.maxBudgetPerNight, parsedIntent.budgetCurrency || 'UNKNOWN')}`);
       }
     }
-    if ((parsedIntent.requiresFullKitchen || parsedIntent.requiresKitchen) && !prefSet.has('kitchen')) {
+    if (
+      (parsedIntent.requiresFullKitchen || parsedIntent.requiresKitchen) &&
+      !prefSet.has('kitchen') &&
+      hasBlockerOnAnyCandidate((ev) => ev?.kitchenStatus)
+    ) {
       activeMandatoryBlockers.push('Full in-suite kitchen');
     }
-    if ((parsedIntent.requiresInSuiteLaundry || parsedIntent.requiresLaundry) && !prefSet.has('laundry')) {
+    if (
+      (parsedIntent.requiresInSuiteLaundry || parsedIntent.requiresLaundry) &&
+      !prefSet.has('laundry') &&
+      hasBlockerOnAnyCandidate((ev) => ev?.laundryStatus)
+    ) {
       activeMandatoryBlockers.push('In-suite washer/dryer');
     }
-    if (parsedIntent.hasMandatoryCapacity && parsedIntent.minRoomCapacity) {
+    if (
+      parsedIntent.hasMandatoryCapacity &&
+      parsedIntent.minRoomCapacity &&
+      hasBlockerOnAnyCandidate((ev) => ev?.capacityStatus)
+    ) {
       activeMandatoryBlockers.push(`Room capacity for ${parsedIntent.minRoomCapacity} guests in one room`);
     }
-    if (parsedIntent.requiresWheelchairRoutes && !prefSet.has('wheelchair_access')) {
+    if (
+      parsedIntent.requiresWheelchairRoutes &&
+      !prefSet.has('wheelchair_access') &&
+      hasBlockerOnAnyCandidate((ev) => ev?.wheelchairRoutesStatus)
+    ) {
       activeMandatoryBlockers.push('Wheelchair-accessible routes (verified)');
     }
-    if ((parsedIntent.requiresStepFreeAreas || parsedIntent.requiresStepFreeAccess) && !prefSet.has('step_free_access')) {
+    if (
+      (parsedIntent.requiresStepFreeAreas || parsedIntent.requiresStepFreeAccess) &&
+      !prefSet.has('step_free_access') &&
+      hasBlockerOnAnyCandidate((ev) => ev?.stepFreeStatus)
+    ) {
       activeMandatoryBlockers.push('Step-free public areas (verified)');
     }
-    if (parsedIntent.requiresAccessibleBathroom && !prefSet.has('accessible_bathroom') && !prefSet.has('roll_in_shower')) {
+    if (
+      parsedIntent.requiresAccessibleBathroom &&
+      !prefSet.has('accessible_bathroom') &&
+      !prefSet.has('roll_in_shower') &&
+      hasBlockerOnAnyCandidate((ev) => ev?.accessibleBathroomStatus)
+    ) {
       activeMandatoryBlockers.push('Accessible bathroom features (verified)');
     }
-    if ((parsedIntent.requiresElevatorAccess || parsedIntent.requiresElevator) && !prefSet.has('elevator_access')) {
+    if (
+      (parsedIntent.requiresElevatorAccess || parsedIntent.requiresElevator) &&
+      !prefSet.has('elevator_access') &&
+      hasBlockerOnAnyCandidate((ev) => ev?.elevatorStatus)
+    ) {
       activeMandatoryBlockers.push('Elevator access (verified)');
     }
-    if (parsedIntent.requiresAccessibleRoom && !prefSet.has('accessible_room')) {
+    if (
+      parsedIntent.requiresAccessibleRoom &&
+      !prefSet.has('accessible_room') &&
+      hasBlockerOnAnyCandidate((ev) => ev?.accessibleRoomStatus)
+    ) {
       activeMandatoryBlockers.push('Accessible room availability (verified)');
     }
-    if (parsedIntent.requiresCrib && !prefSet.has('crib')) {
+    if (
+      parsedIntent.requiresCrib &&
+      !prefSet.has('crib') &&
+      hasBlockerOnAnyCandidate((ev) => ev?.cribStatus)
+    ) {
       activeMandatoryBlockers.push('Crib / baby bed (verified)');
     }
-    if (parsedIntent.requiresGuaranteedConnectingRooms || (parsedIntent.requiresConnectingRooms && !prefSet.has('connecting_rooms'))) {
+    if (
+      (parsedIntent.requiresGuaranteedConnectingRooms || (parsedIntent.requiresConnectingRooms && !prefSet.has('connecting_rooms'))) &&
+      hasBlockerOnAnyCandidate((ev) => ev?.connectingRoomsStatus)
+    ) {
       activeMandatoryBlockers.push('Connecting rooms');
     }
 
@@ -1401,6 +1501,7 @@ export async function runHappyTravelerEngine(
           unmetRequirements: activeMandatoryBlockers.length > 0 ? activeMandatoryBlockers : ['Property rate or amenity verification required'],
           relaxableConstraints: ['Contact property directly to confirm live seasonal rates and room arrangements'],
           candidateCount: hotelList.length,
+          propertyBlockers,
         },
         reply,
         recommendedHotels: [],
@@ -1431,6 +1532,7 @@ export async function runHappyTravelerEngine(
         unmetRequirements,
         relaxableConstraints: unmetRequirements.map(r => `Consider relaxing ${r.toLowerCase()}`),
         candidateCount: hotelList.length,
+        propertyBlockers,
       },
       reply,
       recommendedHotels: [],
@@ -2001,6 +2103,29 @@ async function synthesizePersonalizedReply(
     return `We searched our verified catalog for hotels in ${intent.destination || 'your destination'}, but could not find a property meeting all your requirements. Would you like to adjust your preferences, budget, or destination?`;
   }
 
+  const activeAdults = typeof intent.adultsCount === 'number' && intent.adultsCount > 0 ? intent.adultsCount : 2;
+  const activeChildren = typeof intent.childrenCount === 'number' && intent.childrenCount >= 0
+    ? intent.childrenCount
+    : (Array.isArray(intent.kidsAges) ? intent.kidsAges.length : 0);
+  const activeTotalGuests = typeof intent.totalGuests === 'number' && intent.totalGuests > 0
+    ? intent.totalGuests
+    : activeAdults + activeChildren;
+  const savedMembersCount = Array.isArray(familyContext?.familyMembers) ? familyContext.familyMembers.length : 0;
+  const savedChildrenInMembers = Array.isArray(familyContext?.familyMembers)
+    ? familyContext.familyMembers.filter((m: any) => m.category === 'child' || m.category === 'infant' || m.relationship === 'child' || m.relationship === 'infant' || (typeof m.age === 'number' && m.age < 18)).length
+    : 0;
+  const savedPersTotal = personalizationContext?.effectiveOccupancy?.totalGuests;
+  const savedPersChildren = personalizationContext?.effectiveOccupancy?.childrenCount;
+  const partyDivergesFromSavedProfile = Boolean(
+    familyContext?.canonicalState?.suppress_saved_profile ||
+    explicitlyExcludesChildren(userMessage) ||
+    (activeChildren === 0 && (savedChildrenInMembers > 0 || (typeof savedPersChildren === 'number' && savedPersChildren > 0))) ||
+    (typeof savedPersTotal === 'number' && savedPersTotal > 0 && savedPersTotal !== activeTotalGuests) ||
+    (savedMembersCount > 0 && activeChildren === 0 && activeAdults > savedMembersCount + 1)
+  );
+  const canUseSavedTravelerNames = !partyDivergesFromSavedProfile && savedMembersCount > 0 && activeChildren > 0;
+  const canUseSavedPersonalization = !partyDivergesFromSavedProfile && Boolean(personalizationContext?.personalizationActive);
+
   if (openaiClient) {
     try {
       const languageInstruction = `
@@ -2046,6 +2171,7 @@ CRITICAL ARCHITECTURAL DIRECTIVE (FIX 2 & FIX 3: STRICT DATABASE ATTRIBUTE FIDEL
    - Transportation and shuttle services
 4. NO UNRELATED INFORMATION (QA 5 REQUIREMENT):
    - Strictly DO NOT introduce unrelated information such as infant care, babysitting, connecting rooms, or budget unless the user explicitly requested them in their message. Focus exclusively on the features requested by the user and confirmed verified room capacity.
+   - ACTIVE PARTY STRICTNESS: The active trip party is ${activeAdults} ${activeAdults === 1 ? 'adult' : 'adults'}, ${activeChildren} ${activeChildren === 1 ? 'child' : 'children'} (${activeTotalGuests} total guests). ${activeChildren === 0 ? 'There are ZERO children on this trip — refer ONLY to "your group of ' + activeAdults + ' adults" or "your party". NEVER mention children, kids, "family of ...", or any saved family member names.' : 'Refer strictly to this active party composition.'}
 5. NO FABRICATED VALUES:
    - Never generate default ratings such as 4.7.
    - Never invent review counts or prices.
@@ -2055,8 +2181,9 @@ CRITICAL ARCHITECTURAL DIRECTIVE (FIX 2 & FIX 3: STRICT DATABASE ATTRIBUTE FIDEL
 
 USER REQUEST: "${userMessage}"
 REQUESTED DESTINATION: ${intent.destination || 'Not specified'}
-${familyContext?.homeLocation && familyContext.homeLocation !== 'Not set' && familyContext.homeLocation !== 'Global' ? `USER HOME LOCATION: ${familyContext.homeLocation}\n` : ''}${familyContext?.travelStyle ? `USER TRAVEL STYLE: ${familyContext.travelStyle}\n` : ''}${familyContext?.familyMembers && familyContext.familyMembers.length > 0 ? `REGISTERED FAMILY TRAVELERS: ${familyContext.familyMembers.map((m: any) => `${m.name} (${m.relationship}, age ${m.age})`).join(', ')}\n` : ''}${personalizationContext?.personalizationActive ? `PERSONALIZATION CONTEXT:
-- Tailored for registered family of ${personalizationContext.effectiveOccupancy.totalGuests} (${personalizationContext.effectiveOccupancy.adultsCount} adults, ${personalizationContext.effectiveOccupancy.childrenCount} children${personalizationContext.effectiveOccupancy.kidsAges.length > 0 ? `, ages: ${personalizationContext.effectiveOccupancy.kidsAges.join(', ')}` : ''}).
+ACTIVE TRIP PARTY: ${activeAdults} adults, ${activeChildren} children (${activeTotalGuests} total guests)${intent.kidsAges.length > 0 && activeChildren > 0 ? ` (ages: ${intent.kidsAges.join(', ')})` : ''}
+${familyContext?.homeLocation && familyContext.homeLocation !== 'Not set' && familyContext.homeLocation !== 'Global' ? `USER HOME LOCATION: ${familyContext.homeLocation}\n` : ''}${familyContext?.travelStyle ? `USER TRAVEL STYLE: ${familyContext.travelStyle}\n` : ''}${canUseSavedTravelerNames ? `REGISTERED FAMILY TRAVELERS: ${familyContext!.familyMembers!.map((m: any) => `${m.name} (${m.relationship}, age ${m.age})`).join(', ')}\n` : ''}${canUseSavedPersonalization ? `PERSONALIZATION CONTEXT:
+- Tailored for registered family of ${activeTotalGuests} (${activeAdults} adults, ${activeChildren} children${intent.kidsAges.length > 0 ? `, ages: ${intent.kidsAges.join(', ')}` : ''}).
 ${personalizationContext.activePreferences.travelStyle ? `- Preferred travel style: ${personalizationContext.activePreferences.travelStyle}\n` : ''}${personalizationContext.activePreferences.foodPreferences?.length ? `- Dietary preferences: ${personalizationContext.activePreferences.foodPreferences.join(', ')}\n` : ''}Acknowledge this family context naturally without generic boilerplate.` : ''}
 
 VERIFIED DATABASE RECORD FOR TOP RECOMMENDATION:
@@ -2138,14 +2265,14 @@ STRICT STYLE & FORMAT INSTRUCTIONS:
     }
 
     let familyIntroBn = '';
-    if (familyContext?.familyMembers && familyContext.familyMembers.length > 0) {
-      const ads = intent.adultsCount || 2;
-      const chs = intent.kidsAges.length;
+    if (canUseSavedTravelerNames) {
+      const ads = activeAdults;
+      const chs = activeChildren;
       familyIntroBn = `আপনার পারিবারিক প্রোফাইল (${ads} জন প্রাপ্তবয়স্ক${chs > 0 ? `, ${chs} জন শিশু` : ''}) `;
-      if (familyContext.homeLocation && familyContext.homeLocation !== 'Not set' && familyContext.homeLocation !== 'Global') {
+      if (familyContext?.homeLocation && familyContext.homeLocation !== 'Not set' && familyContext.homeLocation !== 'Global') {
         familyIntroBn += `${familyContext.homeLocation} থেকে `;
       }
-      if (familyContext.travelStyle) {
+      if (familyContext?.travelStyle) {
         familyIntroBn += `ও ${familyContext.travelStyle} পছন্দের ভিত্তিতে `;
       }
     }
@@ -2225,21 +2352,21 @@ STRICT STYLE & FORMAT INSTRUCTIONS:
     ? `\n\nClarification Needed: ${intent.clarificationPrompt}`
     : '';
 
-  let familyIntro = personalizationContext?.personalizationActive && personalizationContext.effectiveOccupancy.totalGuests > 1
-    ? `Tailored for your family of ${personalizationContext.effectiveOccupancy.totalGuests}: `
-    : '';
-
-  if (!familyIntro && familyContext?.familyMembers && familyContext.familyMembers.length > 0) {
-    const ads = intent.adultsCount || 2;
-    const chs = intent.kidsAges.length;
-    familyIntro = `Tailored for your family (${ads} adults${chs > 0 ? `, ${chs} kids` : ''})${familyContext.homeLocation && familyContext.homeLocation !== 'Not set' && familyContext.homeLocation !== 'Global' ? ` traveling from ${familyContext.homeLocation}` : ''}${familyContext.travelStyle ? ` with a ${familyContext.travelStyle} style` : ''}: `;
+  let partyIntro = '';
+  if (activeChildren === 0) {
+    partyIntro = `Tailored for your group of ${activeAdults} ${activeAdults === 1 ? 'adult' : 'adults'}: `;
+  } else if (canUseSavedPersonalization && activeTotalGuests > 1) {
+    partyIntro = `Tailored for your family of ${activeTotalGuests}: `;
+  } else if (canUseSavedTravelerNames) {
+    partyIntro = `Tailored for your family (${activeAdults} adults, ${activeChildren} ${activeChildren === 1 ? 'child' : 'children'})${familyContext?.homeLocation && familyContext.homeLocation !== 'Not set' && familyContext.homeLocation !== 'Global' ? ` traveling from ${familyContext.homeLocation}` : ''}${familyContext?.travelStyle ? ` with a ${familyContext.travelStyle} style` : ''}: `;
   }
 
   if (topHotel.isSynthetic) {
     return `${destinationNote}Notice: ${topHotel.name} is a database test match (NOT VERIFIED — SYNTHETIC TEST DATA). This synthetic test record matches your search requirements, but is not a verified real-world property:\n\n${requirementsMetBullets}${supervisionDisclosure}${clarificationText}`;
   }
 
-  return `${destinationNote}${familyIntro}Yay! 🎉 ${topHotel.name} is a verified match for your family (Match score: ${topHotel.matchScore}%):\n\n${requirementsMetBullets}${supervisionDisclosure}${clarificationText}`;
+  const partyNoun = activeChildren === 0 ? `your group of ${activeAdults} ${activeAdults === 1 ? 'adult' : 'adults'}` : 'your family';
+  return `${destinationNote}${partyIntro}Yay! 🎉 ${topHotel.name} is a verified match for ${partyNoun} (Match score: ${topHotel.matchScore}%):\n\n${requirementsMetBullets}${supervisionDisclosure}${clarificationText}`;
 }
 
 function generateFollowUpSuggestions(

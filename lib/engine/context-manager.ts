@@ -504,15 +504,23 @@ export function mergeConversationalContext(
       }
     }
 
-    // Preserve Accessibility
-    if (!merged.requiresElevator && /elevator|lift\s*access|lift\b/i.test(text)) {
+    // Preserve Accessibility (strictly independent fields; never infer accessible room from roll-in shower)
+    if (!merged.requiresElevator && !isTombstoned('elevator_access') && /elevator|lift\s*access|lift\b/i.test(text)) {
       merged.requiresElevator = true;
+      merged.requiresElevatorAccess = true;
     }
-    if (!merged.requiresStepFreeAccess && /step-free|step\s*free|ramp\s*access/i.test(text)) {
+    if (!merged.requiresStepFreeAccess && !isTombstoned('step_free_access') && /step-free|step\s*free|ramp\s*access/i.test(text)) {
       merged.requiresStepFreeAccess = true;
+      merged.requiresStepFreeAreas = true;
     }
-    if (!merged.requiresAccessibleRoom && /accessible\s*(?:family\s*)?room|accessible\s*suite|roll-in\s*shower/i.test(text)) {
+    if (!merged.requiresAccessibleRoom && !isTombstoned('accessible_room') && /accessible\s*(?:family\s*)?rooms?|accessible\s*suites?|ada\s*rooms?/i.test(text)) {
       merged.requiresAccessibleRoom = true;
+    }
+    if (!merged.requiresAccessibleBathroom && !isTombstoned('accessible_bathroom') && /accessible\s*bath(?:rooms?)?|roll[- ]in\s*shower|grab\s*bars|ada\s*tub/i.test(text)) {
+      merged.requiresAccessibleBathroom = true;
+    }
+    if (!merged.requiresWheelchairRoutes && !isTombstoned('wheelchair_access') && /wheelchair/i.test(text)) {
+      merged.requiresWheelchairRoutes = true;
     }
 
     // Preserve Connecting Rooms if not retracted or tombstoned
