@@ -887,6 +887,48 @@ async function main() {
     pass('Test 34 (Phase 6): Internal Decision Record emits complete traceable Section 8 structure');
   }
 
+  // Test 35: Phase 7 (Section 10) — Cross-customer context isolation (zero leakage across sessions)
+  {
+    const hA: any[] = [];
+    const rA = await runTurn('qa-customer-A', 'Orlando for 2 adults and 2 children. Full kitchen and crib are mandatory.', null, hA);
+    assert.strictEqual(rA.res.parsedIntent.requiresKitchen, true);
+    assert.strictEqual(rA.res.parsedIntent.requiresCrib, true);
+
+    const hB: any[] = [];
+    const rB = await runTurn('qa-customer-B', 'Find hotels in Miami for 1 adult only, no children.', null, hB);
+    assert.strictEqual(rB.res.parsedIntent.destination, 'Miami');
+    assert.strictEqual(rB.res.parsedIntent.adultsCount, 1);
+    assert.strictEqual(rB.res.parsedIntent.childrenCount, 0);
+    assert.strictEqual(Boolean(rB.res.parsedIntent.requiresKitchen), false, 'Customer A kitchen must never leak to Customer B');
+    assert.strictEqual(Boolean(rB.res.parsedIntent.requiresCrib), false, 'Customer A crib must never leak to Customer B');
+    pass('Test 35 (Phase 7): Cross-customer context isolation prevents any leakage between sessions');
+  }
+
+  // Test 36: Phase 7 (Section 10) — General question answered directly without invoking hotel search
+  {
+    const h: any[] = [];
+    const r1 = await runTurn('qa-p7-general', 'What is the weather like in Orlando in December?', null, h);
+    assert.strictEqual(r1.res.recommendedHotels.length, 0, 'General travel weather question must not trigger hotel search');
+    assert.strictEqual(r1.res.decisionRecord?.decision.database_search_allowed, false);
+    assert.strictEqual(r1.res.decisionRecord?.decision.action, 'ANSWER_DIRECTLY');
+    pass('Test 36 (Phase 7): General travel question answered directly without invoking hotel search');
+  }
+
+  // Test 37: Phase 7 (Section 10) — Conversation resumes after a break restoring valid canonical context
+  {
+    const h1: any[] = [];
+    const r1 = await runTurn('qa-p7-resume', 'San Diego for 2 adults and 1 child age 5. Swimming pool is mandatory.', null, h1);
+    const savedState = JSON.parse(JSON.stringify(r1.canonicalState));
+
+    // Simulate resuming later from persisted canonicalState with fresh turn history
+    const r2 = await runTurn('qa-p7-resume', 'Find matching hotels', savedState, []);
+    assert.strictEqual(r2.res.parsedIntent.destination, 'San Diego');
+    assert.strictEqual(r2.res.parsedIntent.adultsCount, 2);
+    assert.strictEqual(r2.res.parsedIntent.childrenCount, 1);
+    assert.strictEqual(r2.res.parsedIntent.requiresPool, true);
+    pass('Test 37 (Phase 7): Resuming conversation restores valid canonical context accurately');
+  }
+
   console.log('\n========================================================================');
   console.log(`📊 CONSOLIDATED QA REGRESSION SUMMARY: ${passed} / ${passed} Passed (100%)`);
   console.log('========================================================================\n');

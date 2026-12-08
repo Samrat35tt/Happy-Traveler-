@@ -932,6 +932,7 @@ export async function runHappyTravelerEngine(
         decision: 'ANSWER',
         phase6Output: orchestration.output,
         canonicalState: activeCanonicalState,
+        decisionRecord: orchestration.decisionRecord,
       };
     }
 
@@ -976,6 +977,7 @@ export async function runHappyTravelerEngine(
       decision: preClassification.decision,
       phase6Output: orchestration.output,
       canonicalState: activeCanonicalState,
+      decisionRecord: orchestration.decisionRecord,
     };
   }
 
@@ -1421,6 +1423,7 @@ export async function runHappyTravelerEngine(
       decision: 'ANSWER',
       phase6Output: orchestration.output,
       canonicalState: activeCanonicalState,
+      decisionRecord: orchestration.decisionRecord,
     };
   }
 
@@ -1443,6 +1446,7 @@ export async function runHappyTravelerEngine(
       decision: classification.decision,
       phase6Output: orchestration.output,
       canonicalState: activeCanonicalState,
+      decisionRecord: orchestration.decisionRecord,
     };
   }
 
@@ -1453,6 +1457,7 @@ export async function runHappyTravelerEngine(
     return {
       ...comparisonResult,
       canonicalState: activeCanonicalState,
+      decisionRecord: orchestration.decisionRecord,
     };
   }
 
@@ -1488,6 +1493,7 @@ export async function runHappyTravelerEngine(
       decision: classification.decision,
       phase6Output: orchestration.output,
       canonicalState: activeCanonicalState,
+      decisionRecord: orchestration.decisionRecord,
     };
   }
 
@@ -1534,6 +1540,7 @@ export async function runHappyTravelerEngine(
       decision: 'CLARIFY',
       phase6Output: orchestration.output,
       canonicalState: activeCanonicalState,
+      decisionRecord: orchestration.decisionRecord,
     };
   }
 
@@ -1863,6 +1870,7 @@ export async function runHappyTravelerEngine(
         decision: classification.decision,
         phase6Output: orchestration.output,
         canonicalState: activeCanonicalState,
+        decisionRecord: orchestration.decisionRecord,
       };
     }
 
@@ -1894,6 +1902,7 @@ export async function runHappyTravelerEngine(
       decision: classification.decision,
       phase6Output: orchestration.output,
       canonicalState: activeCanonicalState,
+      decisionRecord: orchestration.decisionRecord,
     };
   }
 
