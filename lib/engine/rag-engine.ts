@@ -1524,10 +1524,22 @@ export function evaluateMandatoryRequirements(
   });
 
   if (hasMandatoryBudget) {
-    const maxBudget = intent.maxBudgetPerNight;
+    const nightsCount = typeof intent.stayDurationNights === 'number' && intent.stayDurationNights > 0
+      ? intent.stayDurationNights
+      : null;
+    const totalBudget = typeof intent.totalStayBudget === 'number' && intent.totalStayBudget > 0
+      ? intent.totalStayBudget
+      : null;
+    const maxBudget = (typeof intent.maxBudgetPerNight === 'number' && intent.maxBudgetPerNight > 0)
+      ? intent.maxBudgetPerNight
+      : (totalBudget && nightsCount ? Math.round((totalBudget / nightsCount) * 100) / 100 : null);
 
     const requestedCurrency = String(intent.budgetCurrency || '').toUpperCase();
     const listedCurrency = String(hotel.currency || '').toUpperCase();
+    const stayTotalCost = (priceClassification.price !== null && nightsCount)
+      ? Math.round(priceClassification.price * nightsCount * 100) / 100
+      : null;
+
     if (priceClassification.price === null) {
       budgetStatus = 'UNKNOWN';
       budgetNotes = 'Nightly price is unlisted or missing in property catalog.';
@@ -1542,10 +1554,18 @@ export function evaluateMandatoryRequirements(
         ? 'Hotel price currency is not recorded; cross-currency comparison is unavailable.'
         : `Hotel rate is listed in ${listedCurrency}, while the budget is in ${requestedCurrency}; no conversion was applied.`;
       requirementsUnknown.push('Budget (Currency mismatch or hotel currency missing; comparison unavailable)');
-    } else if (typeof maxBudget === 'number' && priceClassification.price > maxBudget) {
+    } else if (
+      (typeof maxBudget === 'number' && priceClassification.price > maxBudget) ||
+      (totalBudget !== null && stayTotalCost !== null && stayTotalCost > totalBudget)
+    ) {
       budgetStatus = 'FAIL';
-      budgetNotes = `${priceClassification.isReliableApplicablePrice ? 'Verified applicable rate' : 'Catalog starting rate'} ${formatCurrencyAmount(priceClassification.price, listedCurrency)}/night exceeds your maximum budget of ${formatCurrencyAmount(maxBudget, requestedCurrency)}.`;
-      requirementsNotMet.push(`Budget (${formatCurrencyAmount(priceClassification.price, listedCurrency)}/night > ${formatCurrencyAmount(maxBudget, requestedCurrency)})`);
+      if (totalBudget !== null && stayTotalCost !== null && nightsCount) {
+        budgetNotes = `${priceClassification.isReliableApplicablePrice ? 'Verified applicable rate' : 'Catalog starting rate'} ${formatCurrencyAmount(priceClassification.price, listedCurrency)}/night (${formatCurrencyAmount(stayTotalCost, listedCurrency)} for ${nightsCount} nights) exceeds your total stay budget of ${formatCurrencyAmount(totalBudget, requestedCurrency)}.`;
+        requirementsNotMet.push(`Budget (${formatCurrencyAmount(stayTotalCost, listedCurrency)} total for ${nightsCount} nights > ${formatCurrencyAmount(totalBudget, requestedCurrency)} total budget)`);
+      } else {
+        budgetNotes = `${priceClassification.isReliableApplicablePrice ? 'Verified applicable rate' : 'Catalog starting rate'} ${formatCurrencyAmount(priceClassification.price, listedCurrency)}/night exceeds your maximum budget of ${formatCurrencyAmount(maxBudget!, requestedCurrency)}.`;
+        requirementsNotMet.push(`Budget (${formatCurrencyAmount(priceClassification.price, listedCurrency)}/night > ${formatCurrencyAmount(maxBudget!, requestedCurrency)})`);
+      }
     } else if (!priceClassification.isReliableApplicablePrice) {
       // Invariant: A static seed price or indicative estimate must not qualify a hotel against a mandatory budget.
       budgetStatus = 'UNKNOWN';
@@ -1555,8 +1575,13 @@ export function evaluateMandatoryRequirements(
       );
     } else if (typeof maxBudget === 'number') {
       budgetStatus = 'PASS';
-      budgetNotes = `Verified applicable rate ${formatCurrencyAmount(priceClassification.price, listedCurrency)}/night is within your budget of ${formatCurrencyAmount(maxBudget, requestedCurrency)}.`;
-      requirementsMet.push(`Budget (Verified ${formatCurrencyAmount(priceClassification.price, listedCurrency)}/night <= ${formatCurrencyAmount(maxBudget, requestedCurrency)})`);
+      if (totalBudget !== null && stayTotalCost !== null && nightsCount) {
+        budgetNotes = `${formatCurrencyAmount(priceClassification.price, listedCurrency)}/night (${formatCurrencyAmount(stayTotalCost, listedCurrency)} for ${nightsCount} nights) is within your total budget of ${formatCurrencyAmount(totalBudget, requestedCurrency)}.`;
+        requirementsMet.push(`Budget (${formatCurrencyAmount(stayTotalCost, listedCurrency)} for ${nightsCount} nights <= ${formatCurrencyAmount(totalBudget, requestedCurrency)})`);
+      } else {
+        budgetNotes = `Verified applicable rate ${formatCurrencyAmount(priceClassification.price, listedCurrency)}/night is within your budget of ${formatCurrencyAmount(maxBudget, requestedCurrency)}.`;
+        requirementsMet.push(`Budget (Verified ${formatCurrencyAmount(priceClassification.price, listedCurrency)}/night <= ${formatCurrencyAmount(maxBudget, requestedCurrency)})`);
+      }
     }
   }
 
@@ -1913,9 +1938,10 @@ export function evaluateMandatoryRequirements(
   if (intent.requiresWheelchairRoutes && isMandatory('wheelchair_routes')) activeChecks.push({ name: 'Wheelchair-Accessible Routes', status: wheelchairRoutesStatus });
 
   // Other Policy Checks
-  if (intent.requiresGuaranteedConnectingRooms && (isMandatory('guaranteed_connecting_rooms') || isMandatory('connecting_rooms') || intent.requiresGuaranteedConnectingRooms)) {
+  const prefSet = new Set(intent.preferenceRequirements || []);
+  if (intent.requiresGuaranteedConnectingRooms && (isMandatory('guaranteed_connecting_rooms') || isMandatory('connecting_rooms'))) {
     activeChecks.push({ name: 'Guaranteed Connecting Rooms', status: connectingRoomsStatus });
-  } else if (intent.requiresConnectingRooms && (isMandatory('connecting_rooms') || intent.requiresConnectingRooms)) {
+  } else if (intent.requiresConnectingRooms && !prefSet.has('connecting_rooms') && isMandatory('connecting_rooms')) {
     activeChecks.push({ name: 'Connecting Rooms', status: connectingRoomsStatus });
   }
 
@@ -1925,6 +1951,7 @@ export function evaluateMandatoryRequirements(
   const isBudgetMand = Boolean(
     intent.hasMandatoryBudget ||
     (typeof intent.maxBudgetPerNight === 'number' && intent.maxBudgetPerNight > 0) ||
+    (typeof intent.totalStayBudget === 'number' && intent.totalStayBudget > 0) ||
     isMandatory('budget') ||
     isMandatory('nightly_budget')
   );

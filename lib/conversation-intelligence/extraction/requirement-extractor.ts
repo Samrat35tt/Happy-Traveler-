@@ -199,13 +199,36 @@ export function extractRequirementsFromMessage(
 
     if (!isNegated) {
       const isGuaranteed = /\bguaranteed|confirmed\s+at\s+booking\b/i.test(lower);
-      const priority = determinePriority(lower);
+      const connClauseMatch = lower.match(/([^.,;!?]*(?:connecting\s*rooms?|adjoining\s*rooms?)[^.,;!?]*)/i);
+      const priority = determinePriority(connClauseMatch ? connClauseMatch[1] : lower);
 
       requirements.push({
         name: isGuaranteed ? 'guaranteed_connecting_rooms' : 'connecting_rooms',
         field: 'connecting_rooms',
         value: isGuaranteed ? 'GUARANTEED' : 'REQUESTED',
         classification: priority,
+        source_type: 'explicit',
+        status: 'CONFIRMED',
+        confidence: 0.95,
+        source_message_id: sourceMessageId,
+        created_at: now,
+        updated_at: now,
+      });
+    }
+  }
+
+  // 6b. Bedroom Count (kept separate from connecting_rooms)
+  const bedroomMatches = [...lower.matchAll(/\b(one|two|three|four|1|2|3|4)\s+bedrooms?\b/gi)];
+  if (bedroomMatches.length > 0) {
+    const lastBed = bedroomMatches[bedroomMatches.length - 1];
+    const wordMap: Record<string, number> = { one: 1, two: 2, three: 3, four: 4 };
+    const count = wordMap[lastBed[1].toLowerCase()] ?? parseInt(lastBed[1], 10);
+    if (Number.isFinite(count) && count > 0) {
+      requirements.push({
+        name: 'bedroom_count',
+        field: 'bedroom_count',
+        value: count,
+        classification: 'MUST_HAVE',
         source_type: 'explicit',
         status: 'CONFIRMED',
         confidence: 0.95,
@@ -289,24 +312,34 @@ export function extractRequirementsFromMessage(
     }
   }
 
-  // 9. Accessibility Features
-  if (/\b(?:wheelchair|accessible|step[- ]free|roll[- ]in\s*shower|elevator)\b/i.test(lower)) {
-    const isRollIn = /\broll[- ]in\s*shower\b/i.test(lower);
-    const isStepFree = /\bstep[- ]free\b/i.test(lower);
-    const priority = determinePriority(lower);
+  // 9. Accessibility Features (extracted independently so each requirement persists separately)
+  const accAllMandatory = /\b(?:all\s+accessibility|accessibility\s+requirements?\s+(?:are\s+)?mandatory|keep\s+wheelchair\s+accessibility\s+mandatory)\b/i.test(lower);
+  const accChecks: Array<{ regex: RegExp; name: string; field: string; value: string }> = [
+    { regex: /\bwheelchair\b/i, name: 'wheelchair_access', field: 'wheelchair_access', value: 'WHEELCHAIR_ACCESS' },
+    { regex: /\bstep[- ]free\b/i, name: 'step_free_access', field: 'step_free_access', value: 'STEP_FREE' },
+    { regex: /\baccessible\s*bath(?:room)?\b|\bada\s*(?:bath|tub)\b|\bgrab\s*bars\b/i, name: 'accessible_bathroom', field: 'accessible_bathroom', value: 'ACCESSIBLE_BATHROOM' },
+    { regex: /\broll[- ]in\s*shower\b/i, name: 'roll_in_shower', field: 'roll_in_shower', value: 'ROLL_IN_SHOWER' },
+    { regex: /\belevator\b/i, name: 'elevator_access', field: 'elevator_access', value: 'ELEVATOR_ACCESS' },
+    { regex: /\baccessible\s*rooms?\b|\bada\s*rooms?\b/i, name: 'accessible_room', field: 'accessible_room', value: 'ACCESSIBLE_ROOM' },
+  ];
 
-    requirements.push({
-      name: isRollIn ? 'roll_in_shower' : isStepFree ? 'step_free_access' : 'accessible_room',
-      field: 'accessibility',
-      value: isRollIn ? 'ROLL_IN_SHOWER' : isStepFree ? 'STEP_FREE' : 'ACCESSIBLE_ROOM',
-      classification: priority,
-      source_type: 'explicit',
-      status: 'CONFIRMED',
-      confidence: 0.94,
-      source_message_id: sourceMessageId,
-      created_at: now,
-      updated_at: now,
-    });
+  for (const chk of accChecks) {
+    if (chk.regex.test(lower)) {
+      const clauseMatch = lower.match(new RegExp(`([^.,;!?]*(?:${chk.regex.source})[^.,;!?]*)`, 'i'));
+      const priority = accAllMandatory ? 'MUST_HAVE' : determinePriority(clauseMatch ? clauseMatch[1] : lower);
+      requirements.push({
+        name: chk.name,
+        field: chk.field,
+        value: chk.value,
+        classification: priority,
+        source_type: 'explicit',
+        status: 'CONFIRMED',
+        confidence: 0.95,
+        source_message_id: sourceMessageId,
+        created_at: now,
+        updated_at: now,
+      });
+    }
   }
 
 

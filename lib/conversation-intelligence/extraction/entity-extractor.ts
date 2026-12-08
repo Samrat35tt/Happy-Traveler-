@@ -89,6 +89,10 @@ export function normalizeBengaliDigitsAndWords(text: string): string {
   // Normalize "বয়স ৪ এবং ৯" -> "ages 4 and 9"
   res = res.replace(/(?:বয়স|বয়স)\s*([0-9]+(?:\s*(?:and|,)\s*[0-9]+)*)/gi, 'ages $1');
 
+  // Normalize Hinglish child & adult terms
+  res = res.replace(/\b(?:bachhe|bacche|bache|bacha|baccha|bachon)\b/gi, 'children');
+  res = res.replace(/\b(?:log|logo)\b/gi, 'guests');
+
   return res;
 }
 
@@ -283,15 +287,20 @@ export function extractTripEntities(
     }
   }
 
-  // Adults detection (on normalized string)
-  const adultMatch = normalized.match(/\b([0-9]+)\s*adults?\b|\b(?:two|three|four|five)\s*adults?\b/);
-  if (adultMatch) {
+  // Adults detection (on normalized string) — prefer latest correction when multiple appear
+  const adultMatches = [...normalized.matchAll(/\b(?:([0-9]+)|two|three|four|five|six|seven|eight)\s*adults?\b/gi)];
+  if (adultMatches.length > 0) {
+    const lastAdultMatch = adultMatches[adultMatches.length - 1];
     adultsFound = true;
-    if (/\b(?:two)\b/.test(adultMatch[0])) adults = 2;
-    else if (/\b(?:three)\b/.test(adultMatch[0])) adults = 3;
-    else if (/\b(?:four)\b/.test(adultMatch[0])) adults = 4;
-    else if (/\b(?:five)\b/.test(adultMatch[0])) adults = 5;
-    else if (adultMatch[1]) adults = parseInt(adultMatch[1], 10);
+    const rawWord = lastAdultMatch[0].toLowerCase();
+    if (/\btwo\b/.test(rawWord)) adults = 2;
+    else if (/\bthree\b/.test(rawWord)) adults = 3;
+    else if (/\bfour\b/.test(rawWord)) adults = 4;
+    else if (/\bfive\b/.test(rawWord)) adults = 5;
+    else if (/\bsix\b/.test(rawWord)) adults = 6;
+    else if (/\bseven\b/.test(rawWord)) adults = 7;
+    else if (/\beight\b/.test(rawWord)) adults = 8;
+    else if (lastAdultMatch[1]) adults = parseInt(lastAdultMatch[1], 10);
   } else if (/\bjust\s+(?:my\s+partner\s+and\s+me|me\s+and\s+my\s+wife|my\s+husband\s+and\s+me|the\s+two\s+of\s+us)\b/i.test(normalized)) {
     adults = 2;
     adultsFound = true;
@@ -378,20 +387,30 @@ export function extractTripEntities(
     };
   }
 
-  // 4. Budget Extraction (supports English and Bengali)
+  // 4. Budget Extraction (supports English, Bengali, and compound latest-wins corrections)
   let rawVal: string | undefined;
+  let winningBudgetClause = normalized;
+  const compoundUpdateMatch = normalized.match(
+    /(?:change\s+(?:it|the\s+budget|budget)\s+to|switch\s+(?:it\s+)?to|make\s+(?:it|the\s+budget)\s+|actually[,\s]+(?:make\s+it\s+|my\s+budget\s+is\s+|budget\s+is\s+)?|instead\s+(?:use\s+|make\s+it\s+)?|i\s+meant\s+)([^.!?]*(?:(?:\$|₹|\bUSD\b|\bINR\b|\bEUR\b|\bGBP\b)\s*[0-9,]+|[0-9,]+\s*(?:per\s*night|\/night|nightly|total|entire\s*(?:stay|trip)|dollars?|bucks?))[^.!?]*)/i
+  );
   const correctionMatch = normalized.match(/(?:from\s+\$?([0-9,]+)\s+to\s+\$?([0-9,]+))|(?:to\s+\$?([0-9,]+)\s+from\s+\$?([0-9,]+))/i);
-  if (correctionMatch) {
+  if (compoundUpdateMatch) {
+    winningBudgetClause = compoundUpdateMatch[1];
+    const m = winningBudgetClause.match(/(?:₹|INR\s*|\$)?\s*([0-9,]+(?:\.\d{1,2})?)/i);
+    if (m) rawVal = m[1];
+  } else if (correctionMatch) {
     rawVal = correctionMatch[2] || correctionMatch[3];
   } else {
     const updateMatch = normalized.match(/(?:update|change|increase|decrease|raise|make)\s+(?:the\s+)?budget\s+to\s+\$?([0-9,]+)/i);
     if (updateMatch) {
       rawVal = updateMatch[1];
     } else {
-      const budgetRegex = /₹\s*([0-9,]+(?:\.\d{1,2})?)|\bINR\s*([0-9,]+(?:\.\d{1,2})?)|\$([0-9,]+(?:\.\d{1,2})?)(?:\s*(?:\/|per)\s*night|\s*(?:a\s*night|nightly))?|\b(?:budget\s*(?:is|of)?\s*(?:₹|INR\s*|\$)?([0-9,]+(?:\.\d{1,2})?))\b|(?:বাজেট|টাকা|ডলার)\s*(?:হলো|হবে|হচ্ছে|is)?\s*(?:₹|INR\s*|\$)?([0-9,]+(?:\.\d{1,2})?)|([0-9,]+(?:\.\d{1,2})?)\s*(?:(?:USD|INR|AUD|CAD|NZD|SGD|HKD|EUR|GBP|AED|JPY|CNY|RMB|CHF|MXN|BRL|ZAR|THB|KRW|TRY|IDR|MYR|PHP|VND|SAR|QAR|KWD|BHD|OMR|BDT|PKR|LKR|NPR|AFN|ALL|AMD|ANG|AOA|ARS|AWG|AZN|BAM|BBD|BIF|BMD|BND|BOB|BSD|BTN|BWP|BYN|BZD|CDF|CLP|COP|CRC|CUP|CVE|CZK|DJF|DKK|DOP|DZD|EGP|ERN|ETB|FJD|FKP|GEL|GHS|GIP|GMD|GNF|GTQ|GYD|HNL|HTG|HUF|ILS|IQD|IRR|ISK|JMD|JOD|KES|KGS|KHR|KMF|KPW|KYD|KZT|LAK|LBP|LRD|LSL|LYD|MAD|MDL|MGA|MKD|MMK|MNT|MOP|MRU|MUR|MVR|MWK|MZN|NAD|NGN|NIO|NOK|PAB|PEN|PGK|PLN|PYG|RON|RSD|RUB|RWF|SBD|SCR|SDG|SEK|SHP|SLE|SOS|SRD|SSP|STN|SVC|SYP|SZL|TJS|TMT|TND|TOP|TTD|TWD|TZS|UAH|UGX|UYU|UZS|VES|WST|XAF|XCD|XOF|XPF|YER|ZMW|ZWL)|ডলার|বাজেট|রুপি|টাকা)/i;
-      const budgetMatch = normalized.match(budgetRegex);
-      if (budgetMatch) {
-        rawVal = budgetMatch[1] || budgetMatch[2] || budgetMatch[3] || budgetMatch[4] || budgetMatch[5] || budgetMatch[6];
+      const budgetRegex = /₹\s*([0-9,]+(?:\.\d{1,2})?)|\bINR\s*([0-9,]+(?:\.\d{1,2})?)|\$([0-9,]+(?:\.\d{1,2})?)(?:\s*(?:\/|per)\s*night|\s*(?:a\s*night|nightly))?|\b(?:budget\s*(?:is|of)?\s*(?:₹|INR\s*|\$)?([0-9,]+(?:\.\d{1,2})?))\b|(?:বাজেট|টাকা|ডলার)\s*(?:হলো|হবে|হচ্ছে|is)?\s*(?:₹|INR\s*|\$)?([0-9,]+(?:\.\d{1,2})?)|([0-9,]+(?:\.\d{1,2})?)\s*(?:(?:USD|INR|AUD|CAD|NZD|SGD|HKD|EUR|GBP|AED|JPY|CNY|RMB|CHF|MXN|BRL|ZAR|THB|KRW|TRY|IDR|MYR|PHP|VND|SAR|QAR|KWD|BHD|OMR|BDT|PKR|LKR|NPR|AFN|ALL|AMD|ANG|AOA|ARS|AWG|AZN|BAM|BBD|BIF|BMD|BND|BOB|BSD|BTN|BWP|BYN|BZD|CDF|CLP|COP|CRC|CUP|CVE|CZK|DJF|DKK|DOP|DZD|EGP|ERN|ETB|FJD|FKP|GEL|GHS|GIP|GMD|GNF|GTQ|GYD|HNL|HTG|HUF|ILS|IQD|IRR|ISK|JMD|JOD|KES|KGS|KHR|KMF|KPW|KYD|KZT|LAK|LBP|LRD|LSL|LYD|MAD|MDL|MGA|MKD|MMK|MNT|MOP|MRU|MUR|MVR|MWK|MZN|NAD|NGN|NIO|NOK|PAB|PEN|PGK|PLN|PYG|RON|RSD|RUB|RWF|SBD|SCR|SDG|SEK|SHP|SLE|SOS|SRD|SSP|STN|SVC|SYP|SZL|TJS|TMT|TND|TOP|TTD|TWD|TZS|UAH|UGX|UYU|UZS|VES|WST|XAF|XCD|XOF|XPF|YER|ZMW|ZWL)|ডলার|বাজেট|রুপি|টাকা)/gi;
+      const allMatches = [...normalized.matchAll(budgetRegex)];
+      if (allMatches.length > 0) {
+        const lastMatch = allMatches[allMatches.length - 1];
+        rawVal = lastMatch[1] || lastMatch[2] || lastMatch[3] || lastMatch[4] || lastMatch[5] || lastMatch[6];
+        winningBudgetClause = normalized.slice(Math.max(0, (lastMatch.index ?? 0) - 20));
       }
     }
   }
@@ -403,9 +422,11 @@ export function extractTripEntities(
   const amount = Number.isFinite(amountFromRaw) ? amountFromRaw : parsedMoney?.amount;
 
   if (typeof amount === 'number' && Number.isFinite(amount)) {
-    // Determine scope
-    const isPerNight = /\b(?:per\s*night|\/night|a\s*night|nightly)\b/i.test(normalized) || /(?:প্রতি\s*রাত|\/রাত)/.test(raw);
-    const isTotal = /\b(?:total|entire\s*stay|total\s*budget|all\s*together|total\s+accommodation\s+budget)\b/i.test(normalized) || /(?:টোটাল|মোট|সম্পূর্ণ)/.test(raw);
+    // Determine scope from the winning budget clause, guarding against "not per night" / "not total"
+    const isPerNight = (/\b(?:per\s*night|\/night|a\s*night|nightly)\b/i.test(winningBudgetClause) &&
+      !/\bnot\s+(?:per\s*night|nightly|a\s*night)\b/i.test(winningBudgetClause)) || /(?:প্রতি\s*রাত|\/রাত)/.test(raw);
+    const isTotal = (/\b(?:total|entire\s*(?:stay|trip)|total\s*budget|all\s*together|total\s+accommodation\s+budget)\b/i.test(winningBudgetClause) &&
+      !/\bnot\s+(?:total|for\s+the\s+entire)\b/i.test(winningBudgetClause)) || /(?:টোটাল|মোট|সম্পূর্ণ)/.test(raw);
     const scope: 'total_stay' | 'per_night' | 'unspecified' = isTotal ? 'total_stay' : isPerNight ? 'per_night' : 'unspecified';
 
     result.budget = {

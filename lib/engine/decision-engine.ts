@@ -17,6 +17,7 @@ import { validateGeneratedResponse, validateHotelCardData } from './hotel-valida
 import { classifyUserMessage, generateNonSearchResponse, isRequirementRecallRequest } from './input-classifier';
 import { retrieveHotelsFromDatabase, isSyntheticHotelRecord } from './hotel-retriever';
 import { understandTravelRequirements } from './orchestrator';
+import { isNewTripReset } from '../conversation-intelligence/context/context-resolver';
 import { executeMatchingEngine } from '../matching/matching-engine';
 import { evaluateRecommendationQuality } from '../intelligence/recommendation-evaluator';
 import {
@@ -826,8 +827,8 @@ export async function runHappyTravelerEngine(
     parsedIntent.destination = null;
   }
 
-  // Merge conversational context across turns if history is present, respecting canonical tombstones
-  if (history.length > 0) {
+  // Merge conversational context across turns if history is present, respecting canonical tombstones and new-trip resets
+  if (history.length > 0 && !isNewTripReset(userMessage)) {
     parsedIntent = mergeConversationalContext(parsedIntent, history, userMessage, activeCanonicalState);
     parsedIntent.phase6 = orchestration.output;
   }
@@ -901,6 +902,26 @@ export async function runHappyTravelerEngine(
   }
   if (canonicalIntent.requiresInfantCare) {
     parsedIntent.requiresInfantCare = true;
+  }
+  if (canonicalIntent.requiresCrib) {
+    parsedIntent.requiresCrib = true;
+  }
+  if (canonicalIntent.requiresWheelchairRoutes) {
+    parsedIntent.requiresWheelchairRoutes = true;
+  }
+  if (canonicalIntent.requiresStepFreeAreas || canonicalIntent.requiresStepFreeAccess) {
+    parsedIntent.requiresStepFreeAreas = true;
+    parsedIntent.requiresStepFreeAccess = true;
+  }
+  if (canonicalIntent.requiresAccessibleBathroom) {
+    parsedIntent.requiresAccessibleBathroom = true;
+  }
+  if (canonicalIntent.requiresElevatorAccess || canonicalIntent.requiresElevator) {
+    parsedIntent.requiresElevatorAccess = true;
+    parsedIntent.requiresElevator = true;
+  }
+  if (canonicalIntent.requiresAccessibleRoom) {
+    parsedIntent.requiresAccessibleRoom = true;
   }
   if (canonicalIntent.requiresKitchen || canonicalIntent.requiresFullKitchen) {
     parsedIntent.requiresKitchen = true;
@@ -1210,17 +1231,41 @@ export async function runHappyTravelerEngine(
     (Array.isArray(parsedIntent.mandatoryRequirements) && parsedIntent.mandatoryRequirements.length > 0)
   );
 
-  const eligibleHotels = hasMandatoryConstraints
-    ? evaluatedHotels.filter(h => h.evaluationDetail?.overallQualified === true && h.evaluationDetail?.overallEligibilityStatus === 'PASS')
-    : evaluatedHotels.filter(h => h.matchScore >= 50 && h.evaluationDetail?.overallQualified !== false && h.evaluationDetail?.overallEligibilityStatus === 'PASS');
+  // Evidence-based filtering (BUG-026): exclude properties lacking verified evidence for requested attribute
+  const unverifiedFilterMatch = userMessage.match(/\b(?:remove|exclude|filter\s+out|hide)\s+(?:hotels?|properties?|options?)\s+(?:with\s+)?unverified\s+([a-z\s]+?)\s*(?:evidence|info|claims?)?(?:\.|$)/i);
+  const requireVerifiedKitchen = Boolean(
+    unverifiedFilterMatch && /kitchen/i.test(unverifiedFilterMatch[1])
+  ) || (/\bshow\s+(?:me\s+)?(?:the\s+)?remaining\s+options\b/i.test(userMessage) && history.some(h => /unverified\s+kitchen/i.test(h.text)));
+  const requireVerifiedCapacity = /\b(?:only\s+include\s+hotels?\s+with\s+verified\s+(?:room\s+)?capacity|verified\s+room\s+capacity)\b/i.test(userMessage) ||
+    Boolean(unverifiedFilterMatch && /capacity|room/i.test(unverifiedFilterMatch[1]));
 
-  const needsVerificationHotels = evaluatedHotels.filter(h => {
-    const detail = h.evaluationDetail;
-    if (!detail) return false;
-    const hasFail = detail.requirementsNotMet && detail.requirementsNotMet.length > 0;
-    const hasUnknown = detail.requirementsUnknown && detail.requirementsUnknown.length > 0;
-    return !hasFail && (hasUnknown || detail.overallEligibilityStatus === 'NEEDS_VERIFICATION');
-  });
+  let filteredEligibleHotels = (hasMandatoryConstraints
+    ? evaluatedHotels.filter(h => h.evaluationDetail?.overallQualified === true && h.evaluationDetail?.overallEligibilityStatus === 'PASS')
+    : evaluatedHotels.filter(h => h.matchScore >= 50 && h.evaluationDetail?.overallQualified !== false && h.evaluationDetail?.overallEligibilityStatus === 'PASS'));
+
+  if (requireVerifiedKitchen) {
+    filteredEligibleHotels = filteredEligibleHotels.filter(h =>
+      h.claimProvenance?.kitchen_type?.status === 'VERIFIED' &&
+      h.evaluationDetail?.kitchenStatus === 'PASS'
+    );
+  }
+  if (requireVerifiedCapacity) {
+    filteredEligibleHotels = filteredEligibleHotels.filter(h =>
+      h.claimProvenance?.room_setup?.status === 'VERIFIED' &&
+      h.evaluationDetail?.capacityStatus === 'PASS'
+    );
+  }
+  const eligibleHotels = filteredEligibleHotels;
+
+  const needsVerificationHotels = requireVerifiedKitchen || requireVerifiedCapacity
+    ? []
+    : evaluatedHotels.filter(h => {
+        const detail = h.evaluationDetail;
+        if (!detail) return false;
+        const hasFail = detail.requirementsNotMet && detail.requirementsNotMet.length > 0;
+        const hasUnknown = detail.requirementsUnknown && detail.requirementsUnknown.length > 0;
+        return !hasFail && (hasUnknown || detail.overallEligibilityStatus === 'NEEDS_VERIFICATION');
+      });
 
   // If no hotel passes all mandatory requirements, return a clear no-match or needs-verification response.
   if (eligibleHotels.length === 0) {
@@ -1262,14 +1307,19 @@ export async function runHappyTravelerEngine(
       };
     }
 
+    const prefSet = new Set(parsedIntent.preferenceRequirements || []);
     const unmetRequirements: string[] = [];
-    if (parsedIntent.hasMandatoryBudget && parsedIntent.maxBudgetPerNight) {
-      unmetRequirements.push(`Nightly budget under ${formatCurrencyAmount(parsedIntent.maxBudgetPerNight, parsedIntent.budgetCurrency || 'UNKNOWN')}`);
+    if (parsedIntent.hasMandatoryBudget && (parsedIntent.maxBudgetPerNight || parsedIntent.totalStayBudget)) {
+      if (parsedIntent.totalStayBudget && parsedIntent.stayDurationNights) {
+        unmetRequirements.push(`Total stay budget under ${formatCurrencyAmount(parsedIntent.totalStayBudget, parsedIntent.budgetCurrency || 'USD')} for ${parsedIntent.stayDurationNights} nights`);
+      } else if (parsedIntent.maxBudgetPerNight) {
+        unmetRequirements.push(`Nightly budget under ${formatCurrencyAmount(parsedIntent.maxBudgetPerNight, parsedIntent.budgetCurrency || 'UNKNOWN')}`);
+      }
     }
-    if (parsedIntent.requiresFullKitchen || parsedIntent.requiresKitchen) {
+    if ((parsedIntent.requiresFullKitchen || parsedIntent.requiresKitchen) && !prefSet.has('kitchen')) {
       unmetRequirements.push('Full in-suite kitchen');
     }
-    if (parsedIntent.requiresInSuiteLaundry || parsedIntent.requiresLaundry) {
+    if ((parsedIntent.requiresInSuiteLaundry || parsedIntent.requiresLaundry) && !prefSet.has('laundry')) {
       unmetRequirements.push('In-suite washer/dryer');
     }
     if (parsedIntent.hasMandatoryCapacity && parsedIntent.minRoomCapacity) {
@@ -1304,8 +1354,13 @@ export async function runHappyTravelerEngine(
     };
   }
 
-  // 4. Match and Rank strictly eligible hotels
-  eligibleHotels.sort((a, b) => b.matchScore - a.matchScore);
+  // 4. Match and Rank strictly eligible hotels (or sort by cheapest price for comparison requests)
+  const isCheapestComparison = /\b(?:compare|comparison)\b.{0,60}\b(?:cheapest|lowest|affordable|eligible)\b/i.test(userMessage);
+  if (isCheapestComparison) {
+    eligibleHotels.sort((a, b) => (a.starting_price ?? Number.MAX_SAFE_INTEGER) - (b.starting_price ?? Number.MAX_SAFE_INTEGER));
+  } else {
+    eligibleHotels.sort((a, b) => b.matchScore - a.matchScore);
+  }
   const recommendedHotels = eligibleHotels.slice(0, 3);
 
   // 5. Generate Personalized Conversational Recommendation via OpenAI

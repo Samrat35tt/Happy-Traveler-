@@ -140,14 +140,15 @@ export function mergeContextEntities(
     } else {
       const eT = existing.travelers.value;
       const fT = fresh.travelers.value;
-      const isChanged = eT.adults !== fT.adults || eT.children_count !== fT.children_count || JSON.stringify(eT.children) !== JSON.stringify(fT.children);
+      const explicitlyZeroChildren = /\b(?:no\s+(?:kids?|children)|zero\s+(?:kids?|children)|0\s*(?:kids?|children)|(?:kids?|children)\s*[:=]\s*0|adults?\s+only|only\s+adults?|without\s+(?:kids?|children)|just\s+(?:the\s+)?adults?|just\s+(?:my\s+)?partner\s+and\s+(?:me|i)|just\s+(?:the\s+)?two\s+of\s+us)\b/i.test(userMessage);
+      const isChanged = explicitlyZeroChildren || eT.adults !== fT.adults || eT.children_count !== fT.children_count || JSON.stringify(eT.children) !== JSON.stringify(fT.children);
 
       if (isChanged) {
         // If fresh only has children or only adults, merge sensibly
         const mergedAdults = fT.adults > 0 ? fT.adults : eT.adults;
         const indexedAgeCorrection = userMessage.match(/\b(first|older|eldest|oldest|second|younger|youngest)\s+child\s+(?:is\s+(?:actually\s+)?|age(?:d)?\s*)([0-9]+)\b/i);
-        let mergedChildren = fT.children.length > 0 ? fT.children : eT.children;
-        let mergedCount = fT.children_count > 0 ? fT.children_count : (fT.children.length > 0 ? fT.children.length : eT.children_count);
+        let mergedChildren = explicitlyZeroChildren ? [] : (fT.children.length > 0 ? fT.children : eT.children);
+        let mergedCount = explicitlyZeroChildren ? 0 : (fT.children_count > 0 ? fT.children_count : (fT.children.length > 0 ? fT.children.length : eT.children_count));
 
         // Prefer structured relational references, then explicit natural-language child index corrections.
         const relationalChild = fT.children.find(c => c.target_ref);

@@ -219,14 +219,25 @@ export function RecommendationResultsView({
         </div>
       )}
 
-      {/* Eligible Matches (Clean Cards Only - No Map Switcher per user hard rule) */}
-      {hotels.length > 0 && (
+      {/* Eligible / Verified Matches (Clean Cards Only - No Map Switcher per user hard rule) */}
+      {hotels.length > 0 && (() => {
+        const allStrictlyVerified = hotels.every(
+          (h) =>
+            h.evaluationDetail?.overallQualified === true &&
+            h.evaluationDetail?.overallEligibilityStatus === 'PASS' &&
+            (!h.evaluationDetail?.requirementsUnknown || h.evaluationDetail.requirementsUnknown.length === 0)
+        );
+        return (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              {allStrictlyVerified ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              ) : (
+                <AlertCircle className="w-4 h-4 text-amber-600" />
+              )}
               <h4 className="font-bold text-gray-900 text-sm">
-                Verified Matches ({hotels.length})
+                {allStrictlyVerified ? `Verified Matches (${hotels.length})` : `Potential Matches (${hotels.length})`}
               </h4>
             </div>
             {onOpenRequirementReview && (
@@ -254,7 +265,8 @@ export function RecommendationResultsView({
             ))}
           </div>
         </div>
-      )}
+        );
+      })()}
 
       {/* Potential Matches / Candidates (Visual Cards) */}
       {potentialMatches.length > 0 && (

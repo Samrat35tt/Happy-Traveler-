@@ -282,7 +282,18 @@ export function hasExplicitSearchIntent(text: string): boolean {
   const bengaliExplicitSearch =
     /(?:হোটেল\s*(?:খুঁজুন|খুঁজে\s*দাও|দেখাও|দেখান|সার্চ\s*করুন|লিস্ট\s*করুন|রেকমেন্ড\s*করুন)|কোথায়\s*(?:থাকব|থাকা\s*যায়)|থাকার\s*জায়গা\s*(?:খুঁজুন|দেখাও))/i.test(raw);
 
-  return englishExplicitSearch || bengaliExplicitSearch;
+  // Explicit Hinglish search verbs / instructions
+  const hinglishExplicitSearch =
+    /\b(?:hotel|hotels|resort|resorts)\s+(?:dhundo|dhundho|khojo|chahiye|dikhao|batao)\b/i.test(lower) ||
+    /\b(?:dhundo|khojo|dikhao)\s+(?:hotel|hotels|resort|resorts)\b/i.test(lower);
+
+  // Explicit comparison or evidence-filtering requests over hotel results
+  const comparisonOrEvidenceFilter =
+    /\b(?:compare|comparison)\b.{0,50}\b(?:cheapest|eligible|options?|hotels?|resorts?|properties?|top)\b/i.test(lower) ||
+    /\b(?:remove|exclude|filter\s+out|hide)\s+(?:hotels?|properties?|options?)\s+(?:with\s+)?unverified\b/i.test(lower) ||
+    /\bshow\s+(?:me\s+)?(?:the\s+)?remaining\s+(?:options?|hotels?|properties?)\b/i.test(lower);
+
+  return englishExplicitSearch || bengaliExplicitSearch || hinglishExplicitSearch || comparisonOrEvidenceFilter;
 }
 
 /**
@@ -550,8 +561,10 @@ export function classifyUserMessage(
     /\b(?:(?:find|search(?:\s+for)?|recommend|suggest|show\s+me|look\s+for|book)\b.{0,60}\b(?:hotels?|accommodations?|resorts?|places?\s+to\s+stay)\b|where\s+to\s+stay|hotels?\s+(?:in|for|with)\b|resorts?\s+(?:in|for|with)\b)\b/i.test(lower) ||
     /(?:হোটেল\s*(?:খুঁজুন|দেখান|সার্চ|খুঁজে\s*দাও)|রিসোর্ট\s*(?:খুঁজুন|দেখান|সার্চ)|কোথায়\s*থাকব)/.test(rawText);
 
+  const isExplicitSearch = hasExplicitSearchIntent(rawText);
+
   // If user only stated family size/requirements without explicit search verb:
-  if (hasOccupancyMention && (options.history && options.history.length > 0)) {
+  if (!isExplicitSearch && hasOccupancyMention && (options.history && options.history.length > 0)) {
     return {
       category: 'FAMILY_TRAVEL_REQUIREMENT',
       decision: 'CONTINUE',
@@ -563,6 +576,7 @@ export function classifyUserMessage(
 
   // 14. Follow-Up Constraint (e.g. "What about connecting rooms?", "Which one has a pool?", "Our budget is $450 per night", "We also need a full kitchen")
   if (
+    !isExplicitSearch &&
     (/\b(?:what\s+about|do\s+any\s+of\s+them|how\s+about|is\s+there|which\s+(?:one|of\s+(?:these|them))|can\s+you\s+also|also\s+include|make\s+sure\s+it\s+has|budget|nightly|per\s+night|under\s+\$?[0-9]+|less\s+than\s+\$?[0-9]+|max\s+budget)\b/i.test(lower) ||
      /\b(?:connecting\s+rooms?|suite|kitchen|washer|dryer|pool|crib|parking|breakfast|kids\s*club|laundry|bedroom|bedrooms)\b/i.test(lower) ||
      /\$[0-9]+/.test(lower)) &&
@@ -600,8 +614,6 @@ export function classifyUserMessage(
     /\$[0-9]+|\b(?:budget|dollars?|per\s+night|nightly)\b/i.test(lower) ||
     /\b(?:connecting\s*rooms?|kitchen|pool|laundry|crib|breakfast|parking|kids\s*club|infant\s*care)\b/i.test(lower) ||
     /(?:প্রাপ্তবয়স্ক|বাচ্চা|শিশু|বাজেট|কানেক্টিং|সুইমিং\s*পুল|রান্নাঘর)/.test(rawText);
-
-  const isExplicitSearch = hasExplicitSearchIntent(rawText);
 
   if (
     isExplicitSearch ||

@@ -20,9 +20,18 @@ import { extractRequirementsFromMessage } from '../extraction/requirement-extrac
 import { mergeContextEntities } from './context-merger';
 import { mergeRequirementsWithLifecycle, removeRequirementWithTombstone } from '../requirements/requirement-lifecycle';
 
+export function isNewTripReset(message: string): boolean {
+  const lower = (message || '').toLowerCase();
+  return (
+    /\b(?:start\s+(?:a\s+)?(?:completely\s+)?new\s+trip|completely\s+new\s+trip|new\s+trip\s+from\s+scratch|reset\s+(?:the\s+|my\s+)?trip|start\s+over)\b/i.test(lower) ||
+    /\bno\s+previous\s+(?:accommodation\s+)?(?:preferences|requirements|context)\b/i.test(lower)
+  );
+}
+
 export function shouldIgnoreSavedFamilyContext(message: string): boolean {
   const lower = (message || '').toLowerCase();
-  return /\b(?:do not|don't|dont)\s+(?:use|import|reuse|carry over)\b[^.!?]{0,140}\b(?:previous|prior|saved|existing)\b[^.!?]{0,100}\b(?:conversation|chat|trip)?\s*(?:requirements|context|preferences|family preferences)\b/i.test(lower) ||
+  return isNewTripReset(message) ||
+    /\b(?:do not|don't|dont)\s+(?:use|import|reuse|carry over)\b[^.!?]{0,140}\b(?:previous|prior|saved|existing)\b[^.!?]{0,100}\b(?:conversation|chat|trip)?\s*(?:requirements|context|preferences|family preferences)\b/i.test(lower) ||
     /\bignore\s+(?:my\s+)?(?:previous|prior|saved|existing)\s+(?:conversation\s+)?(?:requirements|context|family\s+preferences)\b/i.test(lower) ||
     /\b(?:do not|don't|dont)\s+use\s+(?:any\s+)?(?:previous|saved|existing)\s+family\s+preferences\b/i.test(lower);
 }
@@ -52,19 +61,22 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
     sourceMessageId = null,
   } = input;
 
-  const currentVersion = existingContext?.state_version ?? 0;
+  const isTripReset = isNewTripReset(userMessage);
+  const effectiveExisting = isTripReset ? null : existingContext;
+
+  const currentVersion = effectiveExisting?.state_version ?? 0;
   const nextVersion = currentVersion + 1;
 
   // 1. Semantic Understanding (Module 01)
-  const semantic = analyzeSemanticUnderstanding(userMessage, conversationHistory);
+  const semantic = analyzeSemanticUnderstanding(userMessage, isTripReset ? [] : conversationHistory);
 
   // 2. Information Decomposer (Module 02)
   const decomposed = decomposeUserMessage(userMessage);
 
   // 3. Intent Classifier (Module 03)
   const intentResult = classifyConversationIntent(userMessage, {
-    history: conversationHistory,
-    hasExistingContext: Boolean(existingContext?.context.destination?.value),
+    history: isTripReset ? [] : conversationHistory,
+    hasExistingContext: Boolean(effectiveExisting?.context.destination?.value),
   });
 
   // 4. Entity Extraction (Module 05A)
@@ -74,12 +86,12 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
   const freshRequirements = extractRequirementsFromMessage(userMessage, sourceMessageId);
 
   // 6. Context Merging (Module 04)
-  const existingEntities = existingContext?.context || {};
+  const existingEntities = effectiveExisting?.context || {};
   const mergedEntities = mergeContextEntities(existingEntities, freshEntities, sourceMessageId, userMessage);
 
   // 7. Requirement Lifecycle & Tombstones (Module 06)
-  const existingActive = existingContext?.requirements?.filter(r => r.status !== 'REMOVED') || [];
-  const existingRemoved = existingContext?.requirements?.filter(r => r.status === 'REMOVED') || [];
+  const existingActive = effectiveExisting?.requirements?.filter(r => r.status !== 'REMOVED') || [];
+  const existingRemoved = effectiveExisting?.requirements?.filter(r => r.status === 'REMOVED') || [];
 
   // Check if user explicitly asked to remove/forget any requirement (e.g. "Actually, forget the kitchen")
   let updatedRequirementsResult = mergeRequirementsWithLifecycle(
@@ -217,6 +229,50 @@ export function resolveConversationTurn(input: ResolveTurnInput): CanonicalConve
       'crib',
       sourceMessageId
     );
+  }
+
+  // "Make all accessibility requirements mandatory" -> upgrade all active accessibility fields
+  if (/\b(?:make\s+all\s+accessibility|accessibility\s+requirements?\s+(?:are\s+)?mandatory|keep\s+wheelchair\s+accessibility\s+mandatory)\b/i.test(lower)) {
+    const accFields = new Set(['wheelchair_access', 'step_free_access', 'accessible_bathroom', 'roll_in_shower', 'elevator_access', 'accessible_room', 'accessibility']);
+    updatedRequirementsResult = {
+      ...updatedRequirementsResult,
+      activeRequirements: updatedRequirementsResult.activeRequirements.map(r =>
+        accFields.has(r.field) ? { ...r, classification: 'MUST_HAVE', status: 'CONFIRMED' } : r
+      ),
+    };
+  }
+
+  // Bulk amenity/requirement reset ("don't care about amenities", "ignore all requirements", "remove all preferences")
+  if (
+    /\b(?:don'?t\s+care\s+about\s+amenities|no\s+amenity\s+preferences|remove\s+all\s+(?:amenities|preferences|requirements)|clear\s+all\s+(?:amenities|preferences|requirements)|ignore\s+all\s+requirements)\b/i.test(lower)
+  ) {
+    const amenityFields = updatedRequirementsResult.activeRequirements
+      .filter(r => !['destination', 'adults_count', 'children_count', 'kids_ages', 'budget', 'stay_duration', 'dates'].includes(r.field))
+      .map(r => r.field);
+    for (const f of amenityFields) {
+      updatedRequirementsResult = removeRequirementWithTombstone(
+        updatedRequirementsResult.activeRequirements,
+        updatedRequirementsResult.removedRequirements,
+        f,
+        sourceMessageId
+      );
+    }
+  }
+
+  // "Now I only need <X>" / "only need <X>" narrows accommodation/amenity preferences to freshRequirements
+  if (/\b(?:now\s+i\s+only\s+need|i\s+only\s+need|only\s+require)\b/i.test(lower) && freshRequirements.length > 0) {
+    const keepFields = new Set(freshRequirements.map(r => r.field));
+    const fieldsToDrop = updatedRequirementsResult.activeRequirements
+      .filter(r => ['kitchen', 'pool', 'laundry', 'breakfast', 'parking', 'kids_club', 'connecting_rooms', 'shuttle'].includes(r.field) && !keepFields.has(r.field))
+      .map(r => r.field);
+    for (const f of fieldsToDrop) {
+      updatedRequirementsResult = removeRequirementWithTombstone(
+        updatedRequirementsResult.activeRequirements,
+        updatedRequirementsResult.removedRequirements,
+        f,
+        sourceMessageId
+      );
+    }
   }
 
   // 8. Readiness Evaluation

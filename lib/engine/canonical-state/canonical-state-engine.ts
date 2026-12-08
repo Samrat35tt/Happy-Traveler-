@@ -65,9 +65,15 @@ export function mapCanonicalStateToParsedIntent(
   const laundryReq = active.find((r) => r.field === 'laundry');
   const connectingReq = active.find((r) => r.field === 'connecting_rooms');
   const infantCareReq = active.find((r) => r.field === 'infant_care');
+  const cribReq = active.find((r) => r.field === 'crib');
   const kidsClubReq = active.find((r) => r.field === 'kids_club');
   const shuttleReq = active.find((r) => r.field === 'shuttle');
   const accessibilityReq = active.find((r) => r.field === 'accessibility');
+  const wheelchairReq = active.find((r) => r.field === 'wheelchair_access');
+  const stepFreeReq = active.find((r) => r.field === 'step_free_access');
+  const accessibleBathReq = active.find((r) => r.field === 'accessible_bathroom' || r.field === 'roll_in_shower');
+  const elevatorReq = active.find((r) => r.field === 'elevator_access');
+  const accessibleRoomReq = active.find((r) => r.field === 'accessible_room');
 
   let checkInDate: string | null = null;
   let checkOutDate: string | null = null;
@@ -97,7 +103,7 @@ export function mapCanonicalStateToParsedIntent(
     } else if (r.priority === 'PREFERRED') {
       preferences.push(r.field);
     }
-    if (['pool', 'kitchen', 'laundry', 'connecting_rooms', 'beachfront', 'parking', 'kids_club', 'infant_care', 'shuttle', 'breakfast', 'room_type', 'accessibility', 'pet_friendly', 'fitness', 'spa'].includes(r.field) && r.value) {
+    if (['pool', 'kitchen', 'laundry', 'connecting_rooms', 'bedroom_count', 'beachfront', 'parking', 'kids_club', 'infant_care', 'crib', 'shuttle', 'breakfast', 'room_type', 'accessibility', 'wheelchair_access', 'step_free_access', 'accessible_bathroom', 'roll_in_shower', 'elevator_access', 'accessible_room', 'pet_friendly', 'fitness', 'spa'].includes(r.field) && r.value) {
       const label = r.field.charAt(0).toUpperCase() + r.field.slice(1).replace(/_/g, ' ');
       if (!keyAmenities.includes(label)) keyAmenities.push(label);
     }
@@ -169,6 +175,7 @@ export function mapCanonicalStateToParsedIntent(
     childrenCount: typeof childrenReq?.value === 'number' ? childrenReq.value : 0,
     kidsAges: Array.isArray(kidsAgesReq?.value) ? kidsAgesReq.value : [],
     requiresInfantCare: Boolean(infantCareReq?.value),
+    requiresCrib: Boolean(cribReq?.value),
     requiresConnectingRooms: Boolean(connectingReq?.value),
     requiresGuaranteedConnectingRooms: Boolean(connectingReq?.value && connectingReq.priority === 'MUST_HAVE'),
     requiresKitchen: Boolean(kitchenReq?.value),
@@ -182,7 +189,13 @@ export function mapCanonicalStateToParsedIntent(
     requiresPool: Boolean(poolReq?.value),
     requiresKidsClub: Boolean(kidsClubReq?.value),
     requiresShuttle: Boolean(shuttleReq?.value),
-    requiresAccessibleRoom: Boolean(accessibilityReq?.value),
+    requiresAccessibleRoom: Boolean(accessibleRoomReq?.value || accessibilityReq?.value === 'ACCESSIBLE_ROOM'),
+    requiresWheelchairRoutes: Boolean(wheelchairReq?.value),
+    requiresStepFreeAccess: Boolean(stepFreeReq?.value || accessibilityReq?.value === 'STEP_FREE'),
+    requiresStepFreeAreas: Boolean(stepFreeReq?.value || accessibilityReq?.value === 'STEP_FREE'),
+    requiresAccessibleBathroom: Boolean(accessibleBathReq?.value || accessibilityReq?.value === 'ROLL_IN_SHOWER'),
+    requiresElevatorAccess: Boolean(elevatorReq?.value),
+    requiresElevator: Boolean(elevatorReq?.value),
     preferredCategory: null,
     keyAmenities,
     mandatoryRequirements: mandatory,
