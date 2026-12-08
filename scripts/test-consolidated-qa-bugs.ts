@@ -31,6 +31,8 @@ import { detectConversationLoops, buildExecutionSignature } from '../lib/engine/
 import { buildLoopRecoveryPlan } from '../lib/engine/canonical-state/recovery-manager';
 import { evaluateOperationReadiness } from '../lib/engine/canonical-state/readiness-evaluator';
 import { createEmptyCanonicalState } from '../lib/engine/canonical-state/lifecycle-engine';
+import { buildSpecialistExecutionPlan } from '../lib/engine/canonical-state/execution-planner';
+import { validateSpecialistResults } from '../lib/engine/canonical-state/result-validator';
 
 async function runTurn(sessionId: string, msg: string, canonicalState: any, history: any[]) {
   const ctx = ensureCanonicalContext(canonicalState, sessionId);
@@ -816,6 +818,73 @@ async function main() {
     assert.strictEqual(loopRes.depth_limit_exceeded, true);
     assert.strictEqual(loopRes.tool_limit_exceeded, true);
     pass('Test 31 (Phase 4): Loop Detector catches duplicate questions, duplicate executions, depth and tool limits');
+  }
+
+  // Test 32: Phase 5 — Specialist Execution Planner invokes only required engines per decision action
+  {
+    const searchPlan = buildSpecialistExecutionPlan({ action: 'SEARCH_DATABASE', authorized: true, reason: 'ok' });
+    assert.strictEqual(searchPlan.engines_to_invoke.length, 5);
+
+    const retrievePlan = buildSpecialistExecutionPlan({ action: 'RETRIEVE_INFORMATION', authorized: true, reason: 'ok' });
+    assert.deepStrictEqual(retrievePlan.engines_to_invoke, ['HotelIntelligenceEngine']);
+
+    const verifyPlan = buildSpecialistExecutionPlan({ action: 'VERIFY_REQUIREMENT', authorized: true, reason: 'ok' });
+    assert.deepStrictEqual(verifyPlan.engines_to_invoke, [
+      'TravelerUnderstandingEngine',
+      'HotelIntelligenceEngine',
+      'DeterministicEligibilityEngine',
+    ]);
+
+    const comparePlan = buildSpecialistExecutionPlan({ action: 'COMPARE_RESULTS', authorized: true, reason: 'ok' });
+    assert.deepStrictEqual(comparePlan.engines_to_invoke, [
+      'HotelIntelligenceEngine',
+      'DeterministicEligibilityEngine',
+      'RecommendationMatchingEngine',
+    ]);
+
+    const clarPlan = buildSpecialistExecutionPlan({ action: 'ASK_CLARIFICATION', authorized: false, reason: 'missing dest' });
+    assert.deepStrictEqual(clarPlan.engines_to_invoke, []);
+    pass('Test 32 (Phase 5): Execution Planner invokes only the exact specialist engines needed per action');
+  }
+
+  // Test 33: Phase 6 — Result Validator drops synthetic & unqualified hotels and preserves unknown disclosures
+  {
+    const validationReport = validateSpecialistResults({
+      hasMandatoryConstraints: true,
+      hotels: [
+        { id: 'syn-1', name: 'Synthetic Hotel', isSynthetic: true } as any,
+        {
+          id: 'fail-1',
+          name: 'Unqualified Hotel',
+          evaluationDetail: { overallQualified: false, overallEligibilityStatus: 'FAIL', requirementsNotMet: ['Pool'], requirementsUnknown: [] },
+        } as any,
+        {
+          id: 'pass-1',
+          name: 'Verified Resort',
+          evaluationDetail: { overallQualified: true, overallEligibilityStatus: 'PASS', requirementsNotMet: [], requirementsUnknown: ['Kids club age limit'] },
+        } as any,
+      ],
+    });
+    assert.strictEqual(validationReport.valid, false);
+    assert.strictEqual(validationReport.sanitizedHotels.length, 1);
+    assert.strictEqual(validationReport.sanitizedHotels[0].id, 'pass-1');
+    assert.strictEqual(validationReport.unknownDisclosures.length, 1);
+    pass('Test 33 (Phase 6): Result Validator filters synthetic/unqualified hotels and retains unknown disclosures');
+  }
+
+  // Test 34: Phase 6 — Internal Decision Record emitted with complete Blueprint Section 8 contract
+  {
+    const h: any[] = [];
+    const r1 = await runTurn('qa-p6-rec', 'Find hotels in Orlando for 2 adults with a swimming pool.', null, h);
+    const rec = r1.res.decisionRecord;
+    assert.ok(rec, 'decisionRecord must be attached to EngineDecisionResult');
+    assert.strictEqual(rec!.context.destination, 'Orlando');
+    assert.strictEqual(rec!.validation.meaningful, true);
+    assert.strictEqual(rec!.decision.action, 'SEARCH_DATABASE');
+    assert.strictEqual(rec!.execution.authorized, true);
+    assert.strictEqual(rec!.execution.engines_invoked.length, 5);
+    assert.ok(rec!.progress && rec!.readiness && rec!.understanding, 'decisionRecord must include understanding, readiness, and progress');
+    pass('Test 34 (Phase 6): Internal Decision Record emits complete traceable Section 8 structure');
   }
 
   console.log('\n========================================================================');

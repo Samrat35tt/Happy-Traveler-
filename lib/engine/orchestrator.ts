@@ -20,6 +20,8 @@ import { evaluateConversationProgress } from './canonical-state/progress-intelli
 import { detectConversationLoops, buildExecutionSignature, LoopDetectionResult } from './canonical-state/loop-detector';
 import { buildLoopRecoveryPlan, RecoveryPlan } from './canonical-state/recovery-manager';
 import { ConversationProgressState } from './canonical-state/types';
+import { buildSpecialistExecutionPlan, ExecutionPlan } from './canonical-state/execution-planner';
+import { buildInternalDecisionRecord, InternalDecisionRecord } from './canonical-state/decision-record';
 
 export interface OrchestrationInput {
   userMessage: string;
@@ -40,6 +42,8 @@ export interface OrchestrationResult {
   conversationProgress?: ConversationProgressState;
   loopDetection?: LoopDetectionResult;
   recoveryPlan?: RecoveryPlan;
+  executionPlan?: ExecutionPlan;
+  decisionRecord?: InternalDecisionRecord;
 }
 
 /**
@@ -658,6 +662,35 @@ export async function understandTravelRequirements(
         })
       : undefined;
 
+  const executionPlan = buildSpecialistExecutionPlan({
+    action: executionPermission.action,
+    authorized: executionPermission.authorized,
+    reason: executionPermission.reason,
+  });
+
+  const decisionRecord = buildInternalDecisionRecord({
+    conversationId: familyContext?.sessionId || familyContext?.canonicalState?.session_id || 'ephemeral',
+    turnId: `turn_${Date.now()}`,
+    originalMessage: userMessage,
+    language: detectedLanguage,
+    meaning: rawOutput.classification.reasoning,
+    intent,
+    intentConfidence: preClassification.confidence,
+    parsedIntent: reconciledIntent,
+    canonicalState: familyContext?.canonicalState || null,
+    validation: meaningValidation,
+    ambiguity,
+    operation: intent,
+    readinessStatus: searchAuth.isSearchAuthorized ? 'READY' : (missingInfo.hasCriticalMissing ? 'INSUFFICIENT_INPUT' : 'CONTEXT_ONLY'),
+    readinessReason: searchAuth.searchBlockReason || 'Ready for execution',
+    progress: conversationProgress,
+    decisionAction: executionPermission.action,
+    decisionReason: executionPermission.reason,
+    databaseSearchAllowed: executionPermission.database_search_allowed,
+    authorized: executionPermission.authorized,
+    enginesInvoked: executionPlan.engines_to_invoke,
+  });
+
   return {
     output: rawOutput,
     parsedIntent: reconciledIntent,
@@ -669,5 +702,7 @@ export async function understandTravelRequirements(
     conversationProgress,
     loopDetection,
     recoveryPlan,
+    executionPlan,
+    decisionRecord,
   };
 }

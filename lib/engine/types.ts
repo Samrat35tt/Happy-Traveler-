@@ -544,6 +544,7 @@ export interface EngineDecisionResult {
   phase6Output?: StructuredTravelRequirementOutput;
   phase7Response?: any;
   canonicalState?: CanonicalConversationState;
+  decisionRecord?: import('./canonical-state/decision-record').InternalDecisionRecord;
 }
 
 // =============================================================================

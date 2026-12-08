@@ -41,6 +41,7 @@ import { createEmptyCanonicalState, getActiveRequirementForField } from './canon
 import { classifyContextChange } from './canonical-state/change-classifier';
 import { manageClarificationForReadiness } from './canonical-state/clarification-manager';
 import { applyGenericTombstoneSuppression, isFieldTombstoned } from './canonical-state/tombstone-enforcer';
+import { validateSpecialistResults } from './canonical-state/result-validator';
 import { explicitlyExcludesChildren } from '../conversation-intelligence/context/context-resolver';
 import { formatMoney as formatCurrencyAmount } from '../utils/currency';
 import type { CanonicalConversationState, OperationReadinessResult } from './canonical-state/types';
@@ -1903,7 +1904,11 @@ export async function runHappyTravelerEngine(
   } else {
     eligibleHotels.sort((a, b) => b.matchScore - a.matchScore);
   }
-  const recommendedHotels = eligibleHotels.slice(0, 3);
+  const validatedResults = validateSpecialistResults({
+    hotels: eligibleHotels,
+    hasMandatoryConstraints,
+  });
+  const recommendedHotels = validatedResults.sanitizedHotels.slice(0, 3);
 
   // 5. Generate Personalized Conversational Recommendation via OpenAI
   let reply = await synthesizePersonalizedReply(userMessage, parsedIntent, recommendedHotels, hotelList, familyContext?.personalizationContext, familyContext);
@@ -1955,6 +1960,7 @@ export async function runHappyTravelerEngine(
     phase6Output: orchestration.output,
     phase7Response,
     canonicalState: activeCanonicalState,
+    decisionRecord: orchestration.decisionRecord,
   };
 }
 
