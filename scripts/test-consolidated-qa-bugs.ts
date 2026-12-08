@@ -539,6 +539,87 @@ async function main() {
     pass('Test 21 (BUG-039): Isolated kitchen/laundry exclusion persists, suppresses saved profile, and leaves pool untouched');
   }
 
+  // Test 22: BUG-044 Fresh trip excluding kitchen, laundry & connecting rooms + summary before search + Caribe Royale Orlando eligibility
+  {
+    const h: any[] = [];
+    const savedProfile = {
+      familyMembers: [
+        { id: 'f-1', name: 'Rick', relationship: 'partner', age: 36 },
+        { id: 'f-2', name: 'Lulu', relationship: 'child', age: 6 },
+      ],
+      userPreferences: {
+        kitchenPreference: 'full_kitchen',
+        laundryPreference: 'in_suite',
+        requiresConnectingRooms: true,
+        prefLevels: { kitchen: 'MANDATORY', laundry: 'MANDATORY', connectingRooms: 'MANDATORY' },
+      },
+    };
+    const msg =
+      'Find hotels in Orlando for exactly 2 adults and no children. Do not carry over any previous party size, children, or accommodation requirements.\n\n' +
+      'Swimming pool is mandatory. Kitchen, laundry, and connecting rooms are not requirements.\n\n' +
+      'Show my complete trip summary before searching.';
+    const ctx1 = ensureCanonicalContext(null, 'qa-s22');
+    const res1 = resolveConversationTurn({ conversationId: 'qa-s22', turnId: 't1', userMessage: msg, existingContext: ctx1, conversationHistory: h });
+    const ad1 = adaptContextToCanonicalState(res1);
+    const out1 = await runHappyTravelerEngine(msg, { ...savedProfile, canonicalState: ad1, sessionId: 'qa-s22', conversationHistory: h }, h);
+
+    assert.strictEqual(out1.parsedIntent.adultsCount, 2, 'Adults must be 2');
+    assert.strictEqual(out1.parsedIntent.childrenCount, 0, 'Children must be 0');
+    assert.strictEqual(out1.parsedIntent.totalGuests, 2, 'Total guests must be 2');
+    assert.strictEqual(out1.parsedIntent.requiresPool, true, 'Pool must be mandatory');
+    assert.strictEqual(Boolean(out1.parsedIntent.requiresKitchen), false, 'Kitchen must be excluded');
+    assert.strictEqual(Boolean(out1.parsedIntent.requiresLaundry), false, 'Laundry must be excluded');
+    assert.strictEqual(Boolean(out1.parsedIntent.requiresConnectingRooms), false, 'Connecting rooms must be excluded');
+    assert.strictEqual(Boolean(out1.parsedIntent.requiresGuaranteedConnectingRooms), false, 'Guaranteed connecting rooms must be excluded');
+    assert.strictEqual(out1.canonicalState?.suppress_saved_profile, true, 'Saved profile must be suppressed');
+    const blockers = out1.noMatchDetails?.unmetRequirements || [];
+    assert.ok(!blockers.some((b: string) => /connecting/i.test(b)), `Connecting rooms must never appear in blockers: ${JSON.stringify(blockers)}`);
+    assert.strictEqual(out1.eligibilityStatus, 'MATCHES_FOUND', `Orlando pool search with 2 adults must find eligible matches, got ${out1.eligibilityStatus}`);
+
+    // Validate Caribe Royale Orlando (capacity 5, verified pool, unknown connecting rooms) is NOT disqualified
+    const caribeRoyale: any = {
+      id: 'HT-1005',
+      name: 'Caribe Royale Orlando',
+      destination: 'Orlando, FL',
+      location: 'Orlando, FL',
+      category: 'Resort',
+      status: 'Active',
+      starting_price: 229,
+      currency: 'USD',
+      room_setup: 'One-bedroom suite sleeps up to 5 guests',
+      pool_features: 'Heated lagoon swimming pool with 75-foot waterslide',
+      connecting_rooms_status: null,
+    };
+    const ev = evaluateMandatoryRequirements(caribeRoyale, out1.parsedIntent);
+    assert.strictEqual(ev.overallQualified, true, `Caribe Royale Orlando must qualify when connecting rooms are not required: ${JSON.stringify(ev)}`);
+    assert.ok(!ev.requirementsUnknown.some((u: string) => /connecting/i.test(u)), 'Connecting rooms must not be evaluated as unknown blocker');
+    assert.ok(!ev.requirementsNotMet.some((f: string) => /connecting/i.test(f)), 'Connecting rooms must not be evaluated as failed blocker');
+
+    // Summary must display before search recommendations
+    assert.ok(out1.reply.includes('• Destination: Orlando'), `Complete trip summary must appear before search: ${out1.reply}`);
+    assert.ok(out1.reply.includes('• Pool: Swimming pool (Mandatory)'), `Pool mandatory must appear in summary: ${out1.reply}`);
+    assert.ok(/Removed:.*connecting[\s_]rooms/i.test(out1.reply), `Excluded connecting rooms must appear in summary removed list: ${out1.reply}`);
+    pass('Test 22 (BUG-044): Excluded connecting rooms removed from eligibility, Caribe Royale Orlando qualifies, and summary renders before search');
+  }
+
+  // Test 23: BUG-044 Explicitly excluding connecting rooms after previously requiring them
+  {
+    const h: any[] = [];
+    let s: any = null;
+    const r1 = await runTurn('qa-s23', 'Orlando for 2 adults. Connecting rooms and swimming pool are mandatory.', s, h);
+    s = r1.canonicalState;
+    assert.strictEqual(r1.res.parsedIntent.requiresConnectingRooms, true);
+
+    const r2 = await runTurn('qa-s23', 'Actually, connecting rooms are not required anymore. Keep swimming pool mandatory. Find matching hotels in Orlando.', s, h);
+    assert.strictEqual(Boolean(r2.res.parsedIntent.requiresConnectingRooms), false, 'Connecting rooms must be false after explicit exclusion');
+    assert.strictEqual(Boolean(r2.res.parsedIntent.requiresGuaranteedConnectingRooms), false, 'Guaranteed connecting rooms must be false after explicit exclusion');
+    assert.strictEqual(r2.res.parsedIntent.requiresPool, true, 'Pool must remain mandatory');
+    const blockers = r2.res.noMatchDetails?.unmetRequirements || [];
+    assert.ok(!blockers.some((b: string) => /connecting/i.test(b)), `Connecting rooms must never appear in blockers after removal: ${JSON.stringify(blockers)}`);
+    assert.strictEqual(r2.res.eligibilityStatus, 'MATCHES_FOUND', 'Search must find eligible matches after removing connecting rooms');
+    pass('Test 23 (BUG-044): Explicitly excluding previously required connecting rooms clears eligibility blockers');
+  }
+
   console.log('\n========================================================================');
   console.log(`📊 CONSOLIDATED QA REGRESSION SUMMARY: ${passed} / ${passed} Passed (100%)`);
   console.log('========================================================================\n');

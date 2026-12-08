@@ -1259,6 +1259,8 @@ export async function runHappyTravelerEngine(
       accessibleRoom: false,
       crib: false,
       infantCare: false,
+      connectingRooms: false,
+      guaranteedConnectingRooms: false,
     };
     if (!suppressSavedProfile && Array.isArray(familyContext?.familyMembers)) {
       for (const member of familyContext.familyMembers) {
@@ -1270,14 +1272,22 @@ export async function runHappyTravelerEngine(
           if (l.includes('accessible_room') || l.includes('accessible room')) profAcc.accessibleRoom = true;
         }
         for (const r of (member.accommodationRequirements || [])) {
-          if (String(r).toLowerCase().includes('crib')) profAcc.crib = true;
+          const l = String(r).toLowerCase();
+          if (l.includes('crib') && !isFieldTombstoned('crib', activeCanonicalState)) profAcc.crib = true;
+          if (l.includes('connecting') && !isFieldTombstoned('connecting_rooms', activeCanonicalState)) profAcc.connectingRooms = true;
         }
       }
     }
-    if (!suppressSavedProfile && familyContext?.userPreferences && !isFieldTombstoned('infant_care', activeCanonicalState)) {
+    if (!suppressSavedProfile && familyContext?.userPreferences) {
       const up = familyContext.userPreferences;
-      if (up.prefLevels?.infantCare === 'MANDATORY' || up.selectedPrefs?.infantCare || up.requiresInfantCare) {
+      if (!isFieldTombstoned('infant_care', activeCanonicalState) && (up.prefLevels?.infantCare === 'MANDATORY' || up.selectedPrefs?.infantCare || up.requiresInfantCare)) {
         profAcc.infantCare = true;
+      }
+      if (!isFieldTombstoned('connecting_rooms', activeCanonicalState) && (up.prefLevels?.connectingRooms === 'MANDATORY' || up.selectedPrefs?.connectingRooms || up.requiresConnectingRooms)) {
+        profAcc.connectingRooms = true;
+        if (up.prefLevels?.connectingRooms === 'MANDATORY') {
+          profAcc.guaranteedConnectingRooms = true;
+        }
       }
     }
     parsedIntent.requiresCrib = Boolean(canonicalIntent.requiresCrib || profAcc.crib);
@@ -1285,6 +1295,8 @@ export async function runHappyTravelerEngine(
     parsedIntent.requiresSupervisedInfantCare = Boolean(canonicalIntent.requiresSupervisedInfantCare);
     parsedIntent.requiresBabysitting = Boolean(canonicalIntent.requiresBabysitting);
     parsedIntent.requiresInfantCareOrBabysitting = Boolean(canonicalIntent.requiresInfantCareOrBabysitting);
+    parsedIntent.requiresConnectingRooms = !isFieldTombstoned('connecting_rooms', activeCanonicalState) && Boolean(canonicalIntent.requiresConnectingRooms || profAcc.connectingRooms);
+    parsedIntent.requiresGuaranteedConnectingRooms = !isFieldTombstoned('connecting_rooms', activeCanonicalState) && Boolean(canonicalIntent.requiresGuaranteedConnectingRooms || profAcc.guaranteedConnectingRooms);
     parsedIntent.requiresWheelchairRoutes = Boolean(canonicalIntent.requiresWheelchairRoutes || profAcc.wheelchair);
     parsedIntent.requiresStepFreeAreas = Boolean(canonicalIntent.requiresStepFreeAreas || canonicalIntent.requiresStepFreeAccess || profAcc.stepFree);
     parsedIntent.requiresStepFreeAccess = parsedIntent.requiresStepFreeAreas;
@@ -1772,6 +1784,12 @@ export async function runHappyTravelerEngine(
       reply = validation.sanitizedReply;
     }
     const isBengali = /[\u0980-\u09FF]/.test(userMessage);
+    if (/\b(?:show|display|give|include|list)\b[^.!?]{0,60}\b(?:complete\s+)?(?:trip|requirements?)\s+summary\b/i.test(userMessage)) {
+      const preSearchSummary = generateRequirementSummaryText(activeCanonicalState, isBengali, undefined, userMessage)
+        .replace(/\n\nWhen you're ready,[\s\S]*$/i, '')
+        .trim();
+      reply = `${preSearchSummary}\n\n---\n\n${reply}`;
+    }
     const followUpSuggestions = generateFollowUpSuggestions(parsedIntent, [], isBengali, familyContext);
 
     if (needsVerificationHotels.length > 0) {
@@ -1844,6 +1862,12 @@ export async function runHappyTravelerEngine(
   const validation = validateGeneratedResponse(reply, recommendedHotels, parsedIntent, hotelList);
   if (!validation.isValid) {
     reply = validation.sanitizedReply;
+  }
+  if (/\b(?:show|display|give|include|list)\b[^.!?]{0,60}\b(?:complete\s+)?(?:trip|requirements?)\s+summary\b/i.test(userMessage)) {
+    const preSearchSummary = generateRequirementSummaryText(activeCanonicalState, isBengali, undefined, userMessage)
+      .replace(/\n\nWhen you're ready,[\s\S]*$/i, '')
+      .trim();
+    reply = `${preSearchSummary}\n\n---\n\n${reply}`;
   }
 
   // 6. Intelligent follow-up suggestions (matches user query language)

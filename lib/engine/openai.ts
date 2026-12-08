@@ -254,11 +254,18 @@ Extraction Rules:
     }
     const minRoomCapacity = typeof parsed.minRoomCapacity === 'number' ? parsed.minRoomCapacity : totalGuests;
     const explicitlyRejectsKitchen =
-      /\b(?:no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,35}\b(?:full\s+|small\s+)?kitchen\b/i.test(userMessage);
+      /\b(?:have\s+no|no|no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,35}\b(?:full\s+|small\s+)?kitchen\b/i.test(userMessage) ||
+      /\bkitchen\b[^.!?]{0,65}\b(?:(?:is|are)\s+)?(?:not\s+(?:a\s+)?requirements?|not\s+required|not\s+needed|not\s+necessary|no\s+longer\s+required)\b/i.test(userMessage);
     const explicitlyRejectsLaundry =
-      /\b(?:no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,35}\b(?:laundry|washer|dryer)\b/i.test(userMessage);
+      /\b(?:have\s+no|no|no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,35}\b(?:laundry|washer|dryer)\b/i.test(userMessage) ||
+      /\b(?:laundry|washer|dryer)\b[^.!?]{0,65}\b(?:(?:is|are)\s+)?(?:not\s+(?:a\s+)?requirements?|not\s+required|not\s+needed|not\s+necessary|no\s+longer\s+required)\b/i.test(userMessage);
+    const explicitlyRejectsConnectingRooms =
+      /\b(?:have\s+no|no|no\s+longer\s+need|don't\s+need|dont\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,35}\b(?:connecting|adjoining)\s*rooms?\b/i.test(userMessage) ||
+      /\b(?:connecting|adjoining)\s*rooms?\b[^.!?]{0,50}\b(?:(?:is|are)\s+)?(?:not\s+(?:a\s+)?requirements?|not\s+required|not\s+needed|not\s+necessary|no\s+longer\s+required)\b/i.test(userMessage);
     const reqKitchen = !explicitlyRejectsKitchen && Boolean(parsed.requiresKitchen || parsed.requiresKitchenetteOrFull || parsed.requiresFullKitchenOnly);
     const reqLaundry = !explicitlyRejectsLaundry && Boolean(parsed.requiresLaundry || parsed.requiresInSuiteLaundry);
+    const reqConnectingRooms = !explicitlyRejectsConnectingRooms && Boolean(parsed.requiresConnectingRooms);
+    const reqGuaranteedConnectingRooms = !explicitlyRejectsConnectingRooms && Boolean(parsed.requiresGuaranteedConnectingRooms);
     const requiresCrib = Boolean(parsed.requiresCrib);
     const requiresBabysitting = Boolean(parsed.requiresBabysitting);
     const explicitlyRejectsInfantCare =
@@ -350,12 +357,13 @@ Extraction Rules:
       requiresAccessibleBathroom,
       requiresWheelchairRoutes,
       mandatoryRequirements,
-      requiresConnectingRooms: Boolean(parsed.requiresConnectingRooms),
+      requiresConnectingRooms: reqConnectingRooms,
+      requiresGuaranteedConnectingRooms: reqGuaranteedConnectingRooms,
       requiresKitchen: reqKitchen,
-      requiresKitchenetteOrFull: Boolean(parsed.requiresKitchenetteOrFull || reqKitchen),
-      requiresFullKitchenOnly: Boolean(parsed.requiresFullKitchenOnly),
+      requiresKitchenetteOrFull: !explicitlyRejectsKitchen && Boolean(parsed.requiresKitchenetteOrFull || reqKitchen),
+      requiresFullKitchenOnly: !explicitlyRejectsKitchen && Boolean(parsed.requiresFullKitchenOnly),
       requiresLaundry: reqLaundry,
-      requiresInSuiteLaundry: Boolean(parsed.requiresInSuiteLaundry),
+      requiresInSuiteLaundry: !explicitlyRejectsLaundry && Boolean(parsed.requiresInSuiteLaundry),
       hasTeens: Boolean(parsed.hasTeens) || finalKidsAges.some((a: number) => a >= 13 && a <= 17),
       requiresKidsClub: !explicitlyRejectsKidsClub && Boolean(parsed.requiresKidsClub || /kids\s*club|children['’\s]*club|child\s*care|supervised\s*(?:play|program|activities)|কিডস\s*ক্লাব/i.test(userMessage)),
       requiresPool: reqPool,
@@ -644,8 +652,11 @@ export function fallbackRuleBasedParser(message: string, profileAges: number[], 
   const minRoomCapacity = hasMandatoryCapacity && totalGuests ? totalGuests : null;
 
   // 4b. Connecting Rooms Requirement
-  const requiresGuaranteedConnectingRooms = /guaranteed\s*connecting|confirmed\s*connecting|guaranteed\s*2\s*connecting/i.test(lower);
-  const requiresConnectingRooms = requiresGuaranteedConnectingRooms || /connecting|adjoining|2\s*bedroom|two\s*bedroom|interconnected|family\s*suite|side-by-side|কানেক্টিং/i.test(lower);
+  const explicitlyRejectsConnectingRooms =
+    /\b(?:have\s+no|no|no\s+longer\s+need|don'?t\s+need|do\s+not\s+need|not\s+needed|not\s+required|remove|forget|drop|avoid|without)\b.{0,35}\b(?:connecting|adjoining)\s*rooms?\b/i.test(lower) ||
+    /\b(?:connecting|adjoining)\s*rooms?\b[^.!?]{0,50}\b(?:(?:is|are)\s+)?(?:not\s+(?:a\s+)?requirements?|not\s+required|not\s+needed|not\s+necessary|no\s+longer\s+required)\b/i.test(lower);
+  const requiresGuaranteedConnectingRooms = !explicitlyRejectsConnectingRooms && /guaranteed\s*connecting|confirmed\s*connecting|guaranteed\s*2\s*connecting/i.test(lower);
+  const requiresConnectingRooms = !explicitlyRejectsConnectingRooms && (requiresGuaranteedConnectingRooms || /connecting|adjoining|2\s*bedroom|two\s*bedroom|interconnected|family\s*suite|side-by-side|কানেক্টিং/i.test(lower));
 
   // 4bb. Car Seats & Dietary/Allergy Requirements
   const requiresCarSeat = /car\s*seat|car-seat|child\s*seat|booster\s*seat/i.test(lower);

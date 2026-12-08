@@ -53,7 +53,7 @@ export function extractRequirementsFromMessage(
   const kitchenNegated =
     /\b(?:have\s+no|no)\s+(?:full\s+|small\s+)?kitchen\b/i.test(lower) ||
     /\b(?:no\s+longer\s+need|don'?t\s+need|do\s+not\s+need|remove|forget|drop|do\s+not\s+add|don't\s+add|do\s+not\s+include|don't\s+include)\s+(?:(?:a|an|the)\s+)?(?:full\s+|small\s+)?kitchen\b/i.test(lower) ||
-    /\bkitchen(?:\s*(?:,|and|or)\s*laundry)?\s*[:=-]?\s*(?:(?:is\s+|are\s+)?)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower);
+    /\bkitchen\b[^.!?]{0,65}\b(?:(?:is|are)\s+)?(?:not\s+(?:a\s+)?requirements?|not\s+required|not\s+needed|not\s+necessary|no\s+longer\s+required|no\s+longer\s+needed)\b/i.test(lower);
   const removesKitchen = kitchenNegated;
   if (!removesKitchen && (/\b(?:full\s*kitchen|cooking\s*facilities|kitchenette|kitchen|stove|oven)\b|কিচেন|রান্নাঘর/i.test(lower))) {
     const isNegated = kitchenNegated ||
@@ -114,8 +114,7 @@ export function extractRequirementsFromMessage(
     const laundryNegated =
       /\b(?:have\s+no|no)\s+(?:kitchen\s*(?:,|and|or)\s*)?(?:in[- ]suite\s+|guest\s+)?(?:laundry|washer|dryer)\b/i.test(lower) ||
       /\b(?:do\s+not|don't)\s+(?:add|include)\b[^.!?]{0,100}\blaundry\b/i.test(lower) || /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required)\s+(?:a\s+|an\s+|the\s+)?(?:in[- ]suite\s+|guest\s+)?(?:laundry|washer|dryer)\b/i.test(lower) ||
-      /\blaundry\s*[:=-]?\s*(?:(?:is\s+|are\s+)?)?(?:no\s+longer\s+required|not\s+needed|not\s+required|not\s+necessary)\b/i.test(lower) ||
-      /\bkitchen\s*(?:,|and|or)\s*laundry\s+(?:are\s+)?(?:not\s+required|not\s+needed|not\s+necessary)\b/i.test(lower) ||
+      /\b(?:laundry|washer|dryer)\b[^.!?]{0,65}\b(?:(?:is|are)\s+)?(?:not\s+(?:a\s+)?requirements?|no\s+longer\s+required|no\s+longer\s+needed|not\s+needed|not\s+required|not\s+necessary)\b/i.test(lower) ||
       /(?:লন্ড্রি|লন্ড্রী)\s*(?:আর\s*)?(?:লাগবে\s*না|দরকার\s*নেই|চাই\s*না)/.test(raw);
     const isNegated = laundryNegated;
 
@@ -209,7 +208,9 @@ export function extractRequirementsFromMessage(
   // 6. Connecting Rooms
   if (/\b(?:connecting\s*rooms?|adjoining\s*rooms?)\b|কানেক্টিং/i.test(lower)) {
     const isNegated =
-      /\b(?:forget|remove|don'?t\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required)\s+(?:a\s+|an\s+|the\s+)?connecting\s*rooms?\b/i.test(lower);
+      /\b(?:have\s+no|no)\s+(?:connecting|adjoining)\s*rooms?\b/i.test(lower) ||
+      /\b(?:forget|remove|don'?t\s+need|do\s+not\s+need|no\s+longer\s+need|drop|without|no\s+need\s+for|not\s+needed|not\s+required|do\s+not\s+add|don'?t\s+add|do\s+not\s+include|don'?t\s+include)\s+(?:a\s+|an\s+|the\s+)?(?:connecting|adjoining)\s*rooms?\b/i.test(lower) ||
+      /\b(?:connecting|adjoining)\s*rooms?\b[^.!?]{0,50}\b(?:(?:is|are)\s+)?(?:not\s+(?:a\s+)?requirements?|not\s+required|not\s+needed|not\s+necessary|no\s+longer\s+required|no\s+longer\s+needed)\b/i.test(lower);
 
     if (!isNegated) {
       const isGuaranteed = /\bguaranteed|confirmed\s+at\s+booking\b/i.test(lower);

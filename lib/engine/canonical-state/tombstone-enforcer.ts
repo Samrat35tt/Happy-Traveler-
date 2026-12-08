@@ -117,6 +117,10 @@ export function applyGenericTombstoneSuppression<T extends Partial<ParsedTripInt
       (intent as any).requiresFullKitchenOnly = false;
       (intent as any).requiresKitchenetteOrFull = false;
     }
+    if (rawField === 'connecting_rooms') {
+      (intent as any).requiresConnectingRooms = false;
+      (intent as any).requiresGuaranteedConnectingRooms = false;
+    }
 
     // 5. Key Amenities List
     if (Array.isArray(intent.keyAmenities)) {
