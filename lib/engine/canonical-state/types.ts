@@ -197,6 +197,30 @@ export interface CanonicalNightlyBudget {
   source: 'calculated_average' | 'user_explicit';
 }
 
+export type ProgressEvent =
+  | 'INFORMATION_ADDED'
+  | 'INFORMATION_CORRECTED'
+  | 'INTENT_CLARIFIED'
+  | 'REQUIREMENT_UPDATED'
+  | 'OPERATION_COMPLETED'
+  | 'DIRECTION_CHANGED'
+  | 'NO_MEANINGFUL_PROGRESS';
+
+export interface ConversationProgressState {
+  event: ProgressEvent;
+  status: 'PROGRESSING' | 'STALLED' | 'COMPLETED';
+  consecutive_no_progress_turns: number;
+  last_meaningful_turn_at?: string;
+}
+
+export interface LoopControlState {
+  last_execution_signature?: string;
+  last_question_asked?: string;
+  recent_questions?: string[];
+  tool_calls_this_turn?: number;
+  orchestration_depth?: number;
+}
+
 export interface CanonicalConversationState {
   version: number;
   session_id: string;
@@ -208,6 +232,8 @@ export interface CanonicalConversationState {
   last_operation?: TravelOperation;
   last_readiness?: Record<TravelOperation, OperationReadinessResult>;
   readiness?: OperationReadinessResult;
+  conversation_progress?: ConversationProgressState;
+  loop_control?: LoopControlState;
   last_updated_at: string;
   turn_count: number;
   schema_version?: number; // Explicit JSONB versioning (defaults to 1)

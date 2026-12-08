@@ -16,6 +16,10 @@ import { mergeConversationalContext, isNewSearchRequest, KNOWN_DESTINATION_MAP }
 import { validateMeaningAndCompleteness, MeaningValidationResult } from './canonical-state/meaning-validator';
 import { detectAmbiguityAndContradictions, AmbiguityDetectionResult } from './canonical-state/ambiguity-detector';
 import { evaluateExecutionPermission, ExecutionPermissionResult } from './canonical-state/execution-permission';
+import { evaluateConversationProgress } from './canonical-state/progress-intelligence';
+import { detectConversationLoops, buildExecutionSignature, LoopDetectionResult } from './canonical-state/loop-detector';
+import { buildLoopRecoveryPlan, RecoveryPlan } from './canonical-state/recovery-manager';
+import { ConversationProgressState } from './canonical-state/types';
 
 export interface OrchestrationInput {
   userMessage: string;
@@ -33,6 +37,9 @@ export interface OrchestrationResult {
   meaningValidation?: MeaningValidationResult;
   ambiguity?: AmbiguityDetectionResult;
   executionPermission?: ExecutionPermissionResult;
+  conversationProgress?: ConversationProgressState;
+  loopDetection?: LoopDetectionResult;
+  recoveryPlan?: RecoveryPlan;
 }
 
 /**
@@ -606,6 +613,29 @@ export async function understandTravelRequirements(
     canonicalState: familyContext?.canonicalState || null,
   });
 
+  const conversationProgress = evaluateConversationProgress({
+    intent,
+    previousState: familyContext?.canonicalState || null,
+    contextChanges: Object.keys(rawExtracted.registry),
+    operationCompleted: false,
+    meaningful: meaningValidation.meaningful,
+  });
+
+  const executionSignature = searchAuth.isSearchAuthorized
+    ? buildExecutionSignature({
+        operation: intent,
+        destination: travelIntent.destination.resolvedDestination,
+        criteriaKey: JSON.stringify(reconciledIntent.mandatoryRequirements || []),
+      })
+    : null;
+
+  const loopDetection = detectConversationLoops({
+    canonicalState: familyContext?.canonicalState || null,
+    candidateQuestion: missingInfo.clarificationPrompt || null,
+    executionSignature,
+    contextChangedThisTurn: contextChange !== 'NONE',
+  });
+
   const executionPermission = evaluateExecutionPermission({
     userMessage,
     category: preClassification.category,
@@ -614,7 +644,19 @@ export async function understandTravelRequirements(
     ambiguity,
     isExplicitSearchAuthorized: preClassification.isSearchAuthorized,
     isSearchAuthorized: searchAuth.isSearchAuthorized,
+    consecutiveNoProgressTurns: conversationProgress.consecutive_no_progress_turns,
   });
+
+  const recoveryPlan =
+    conversationProgress.consecutive_no_progress_turns >= 1 || loopDetection.loop_detected
+      ? buildLoopRecoveryPlan({
+          attemptCount: conversationProgress.consecutive_no_progress_turns,
+          consecutiveNoProgressTurns: conversationProgress.consecutive_no_progress_turns,
+          unresolvedField: meaningValidation.missing_information[0] || 'trip details',
+          originalQuestion: missingInfo.clarificationPrompt || undefined,
+          isBengali: detectedLanguage === 'bn',
+        })
+      : undefined;
 
   return {
     output: rawOutput,
@@ -624,5 +666,8 @@ export async function understandTravelRequirements(
     meaningValidation,
     ambiguity,
     executionPermission,
+    conversationProgress,
+    loopDetection,
+    recoveryPlan,
   };
 }

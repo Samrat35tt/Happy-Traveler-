@@ -26,6 +26,11 @@ import {
 import { validateMeaningAndCompleteness } from '../lib/engine/canonical-state/meaning-validator';
 import { detectAmbiguityAndContradictions } from '../lib/engine/canonical-state/ambiguity-detector';
 import { evaluateExecutionPermission } from '../lib/engine/canonical-state/execution-permission';
+import { evaluateConversationProgress } from '../lib/engine/canonical-state/progress-intelligence';
+import { detectConversationLoops, buildExecutionSignature } from '../lib/engine/canonical-state/loop-detector';
+import { buildLoopRecoveryPlan } from '../lib/engine/canonical-state/recovery-manager';
+import { evaluateOperationReadiness } from '../lib/engine/canonical-state/readiness-evaluator';
+import { createEmptyCanonicalState } from '../lib/engine/canonical-state/lifecycle-engine';
 
 async function runTurn(sessionId: string, msg: string, canonicalState: any, history: any[]) {
   const ctx = ensureCanonicalContext(canonicalState, sessionId);
@@ -742,6 +747,75 @@ async function main() {
     assert.strictEqual(evaluateExecutionPermission({ userMessage: 'hmm', category: 'FOLLOW_UP', intent: 'FOLLOW_UP_SEARCH', validation: clearValid, ambiguity: clearAmb, isExplicitSearchAuthorized: false, isSearchAuthorized: false, consecutiveNoProgressTurns: 2 }).action, 'RECOVER_CONVERSATION');
     assert.strictEqual(evaluateExecutionPermission({ userMessage: 'still unsure', category: 'FOLLOW_UP', intent: 'FOLLOW_UP_SEARCH', validation: clearValid, ambiguity: clearAmb, isExplicitSearchAuthorized: false, isSearchAuthorized: false, clarificationAbandoned: true }).action, 'HANDOFF_OR_PAUSE');
     pass('Test 28 (Phase 3): Execution Permission Gate accurately routes all 12 Blueprint Decision Outcomes');
+  }
+
+  // Test 29: Phase 4 — Progress Intelligence (all 7 events) & separating conversation_progress from operation_readiness
+  {
+    const p1 = evaluateConversationProgress({ intent: 'NEW_TRAVEL_SEARCH', contextChanges: ['budget'], meaningful: true });
+    assert.strictEqual(p1.event, 'INFORMATION_ADDED');
+    assert.strictEqual(p1.status, 'PROGRESSING');
+
+    // Separate progress from readiness: budget added = PROGRESSING, even when destination is missing = INSUFFICIENT_INPUT
+    const emptyState = createEmptyCanonicalState('qa-p4-1');
+    const readiness = evaluateOperationReadiness(emptyState, 'HOTEL_DISCOVERY');
+    assert.strictEqual(readiness.status, 'INSUFFICIENT_INPUT', 'Readiness must remain blocked without destination');
+    assert.strictEqual(p1.status, 'PROGRESSING', 'Conversation progress must remain PROGRESSING independently of readiness');
+
+    assert.strictEqual(evaluateConversationProgress({ intent: 'BUDGET_CHANGE', meaningful: true }).event, 'INFORMATION_CORRECTED');
+    assert.strictEqual(evaluateConversationProgress({ intent: 'CLARIFICATION_RESPONSE', meaningful: true }).event, 'INTENT_CLARIFIED');
+    assert.strictEqual(evaluateConversationProgress({ intent: 'RETRACTION', meaningful: true }).event, 'REQUIREMENT_UPDATED');
+    assert.strictEqual(evaluateConversationProgress({ intent: 'NEW_TRAVEL_SEARCH', operationCompleted: true, meaningful: true }).event, 'OPERATION_COMPLETED');
+    assert.strictEqual(evaluateConversationProgress({ intent: 'DESTINATION_CHANGE', meaningful: true }).event, 'DIRECTION_CHANGED');
+
+    const stall1 = evaluateConversationProgress({ intent: 'UNCLEAR_INTENT', meaningful: false });
+    assert.strictEqual(stall1.event, 'NO_MEANINGFUL_PROGRESS');
+    assert.strictEqual(stall1.consecutive_no_progress_turns, 1);
+    pass('Test 29 (Phase 4): Progress Intelligence emits all 7 events and keeps progress separate from readiness');
+  }
+
+  // Test 30: Phase 4 — 3-Attempt Recovery Escalation Policy (Rephrase -> Examples/Skip -> Pause/Alternative)
+  {
+    const r1 = buildLoopRecoveryPlan({ attemptCount: 1, consecutiveNoProgressTurns: 1, unresolvedField: 'destination' });
+    assert.strictEqual(r1.strategy, 'REPHRASE');
+    assert.strictEqual(r1.recommended_action, 'ASK_CLARIFICATION');
+
+    const r2 = buildLoopRecoveryPlan({ attemptCount: 2, consecutiveNoProgressTurns: 2, unresolvedField: 'destination' });
+    assert.strictEqual(r2.strategy, 'EXAMPLES_OR_SKIP');
+    assert.strictEqual(r2.recommended_action, 'RECOVER_CONVERSATION');
+    assert.ok(/example|skip/i.test(r2.message));
+
+    const r3 = buildLoopRecoveryPlan({ attemptCount: 3, consecutiveNoProgressTurns: 3, unresolvedField: 'destination' });
+    assert.strictEqual(r3.strategy, 'STOP_AND_ALTERNATIVE');
+    assert.strictEqual(r3.recommended_action, 'HANDOFF_OR_PAUSE');
+    assert.ok(/pausing|won't keep repeating/i.test(r3.message));
+    pass('Test 30 (Phase 4): 3-attempt recovery policy escalates cleanly from rephrase to examples/skip to pause');
+  }
+
+  // Test 31: Phase 4 — Loop Detector (duplicate question, duplicate execution, orchestration depth & tool limits)
+  {
+    const sig = buildExecutionSignature({ operation: 'NEW_TRAVEL_SEARCH', destination: 'Orlando', criteriaKey: 'pool' });
+    const stateWithLoop: any = {
+      ...createEmptyCanonicalState('qa-p4-loop'),
+      loop_control: {
+        last_question_asked: 'Which destination city are you planning to visit?',
+        recent_questions: ['Which destination city are you planning to visit?'],
+        last_execution_signature: sig,
+      },
+    };
+    const loopRes = detectConversationLoops({
+      canonicalState: stateWithLoop,
+      candidateQuestion: 'Which destination city are you planning to visit?',
+      executionSignature: sig,
+      orchestrationDepth: 5,
+      toolCallsThisTurn: 9,
+      contextChangedThisTurn: false,
+    });
+    assert.strictEqual(loopRes.loop_detected, true);
+    assert.strictEqual(loopRes.duplicate_question_detected, true);
+    assert.strictEqual(loopRes.duplicate_execution_detected, true);
+    assert.strictEqual(loopRes.depth_limit_exceeded, true);
+    assert.strictEqual(loopRes.tool_limit_exceeded, true);
+    pass('Test 31 (Phase 4): Loop Detector catches duplicate questions, duplicate executions, depth and tool limits');
   }
 
   console.log('\n========================================================================');
