@@ -411,6 +411,46 @@ export async function retrieveHotelsFromDatabase(
                 }
               }
             }
+
+            // Reviews Integration: Load ONLY published reviews and admin-verified observations
+            const { data: pubReviews } = await supabase
+              .from('hotel_reviews')
+              .select('id, hotel_id, overall_rating, improvement_text, hotel_review_observations(attribute_key, answer, comment, verification_status)')
+              .in('hotel_id', candidateHotelIds)
+              .eq('status', 'published');
+
+            if (pubReviews && pubReviews.length > 0) {
+              const revMap: Record<string, { ratings: number[]; verifiedObs: Array<{ attributeKey: string; answer: string; comment?: string | null }>; issues: string[] }> = {};
+              for (const pr of pubReviews as any[]) {
+                if (!pr.hotel_id) continue;
+                if (!revMap[pr.hotel_id]) revMap[pr.hotel_id] = { ratings: [], verifiedObs: [], issues: [] };
+                if (typeof pr.overall_rating === 'number') revMap[pr.hotel_id].ratings.push(pr.overall_rating);
+                if (pr.improvement_text) revMap[pr.hotel_id].issues.push(String(pr.improvement_text).slice(0, 140));
+                for (const obs of (pr.hotel_review_observations || [])) {
+                  if (obs.verification_status === 'verified') {
+                    revMap[pr.hotel_id].verifiedObs.push({
+                      attributeKey: obs.attribute_key,
+                      answer: obs.answer,
+                      comment: obs.comment || null,
+                    });
+                  }
+                }
+              }
+              for (const row of selectedRows) {
+                const entry = revMap[row.id];
+                if (entry) {
+                  const avg = entry.ratings.length > 0
+                    ? Math.round((entry.ratings.reduce((a, b) => a + b, 0) / entry.ratings.length) * 10) / 10
+                    : null;
+                  row.published_review_summary = {
+                    publishedCount: entry.ratings.length,
+                    averageRating: avg,
+                    verifiedObservations: entry.verifiedObs,
+                    reportedIssues: entry.issues.slice(0, 3),
+                  };
+                }
+              }
+            }
           } catch (verifErr: any) {
             console.warn('[Structured Hotel Retrieval note]: Could not load attribute verifications:', verifErr?.message || verifErr);
           }

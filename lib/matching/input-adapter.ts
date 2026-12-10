@@ -149,7 +149,9 @@ export function normalizeMatchingRequirements(
     if (legacy.maxBudgetPerNight) {
       maxBudgetPerNight = legacy.maxBudgetPerNight;
     }
-    if (legacy.hasMandatoryBudget || (legacy.maxBudgetPerNight && legacy.maxBudgetPerNight > 0)) {
+    if (legacy.hasMandatoryBudget === false) {
+      isMandatoryBudget = false;
+    } else if (legacy.hasMandatoryBudget || (legacy.maxBudgetPerNight && legacy.maxBudgetPerNight > 0)) {
       isMandatoryBudget = true;
     }
   }

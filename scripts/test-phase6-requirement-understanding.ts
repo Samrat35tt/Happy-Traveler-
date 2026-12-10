@@ -571,15 +571,21 @@ async function runPhase6EvaluationSuite() {
   // ===========================================================================
   console.log('\n--- Section 2: End-to-End User Journeys A Through I (§24) ---\n');
 
-  // Scenario A: First-Time Family Trip Planning (Single-Turn Complete)
+  // Scenario A: First-Time Family Trip Planning (Single-Turn Complete -> Records Criteria, Then Explicit Search)
   {
     const userPrompt = 'We are planning a vacation in Miami. We are two adults with a four-year-old and a one-year-old baby. We want a hotel with a proper kitchen, laundry facilities, a kids club suitable for our older child, and somewhere safe for the baby. Our budget is around $300 per night.';
     const res = await runHappyTravelerEngine(userPrompt);
+    const resSearch = await runHappyTravelerEngine('Find matching hotels in Miami.', {}, [
+      { sender: 'user', text: userPrompt },
+      { sender: 'assistant', text: res.reply },
+    ]);
     assert('JOURNEY-A', 'TURN-1', 'Single-turn complete produces structured intent with search decision',
-      res.decision === 'SEARCH' &&
+      res.decision === 'ANSWER' &&
       res.parsedIntent.destination?.toLowerCase().includes('miami') === true &&
       res.parsedIntent.phase6?.travelIntent.kitchen.type !== 'NONE' &&
-      res.parsedIntent.phase6?.searchAuthorization.isSearchAuthorized === true
+      res.parsedIntent.phase6?.searchAuthorization.isSearchAuthorized === false &&
+      resSearch.decision === 'SEARCH' &&
+      resSearch.parsedIntent.phase6?.searchAuthorization.isSearchAuthorized === true
     );
   }
 

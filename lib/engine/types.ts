@@ -300,6 +300,12 @@ export interface HotelRecord {
   images?: string[];
   star_rating?: number;
   verified_attributes?: Record<string, HotelAttributeVerificationSummary>;
+  published_review_summary?: {
+    publishedCount: number;
+    averageRating: number | null;
+    verifiedObservations: Array<{ attributeKey: string; answer: string; comment?: string | null }>;
+    reportedIssues: string[];
+  };
 }
 
 export interface HotelAttributeVerificationSummary {
