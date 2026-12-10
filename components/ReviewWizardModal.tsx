@@ -106,15 +106,26 @@ export function ReviewWizardModal({
   const [autosaveStatus, setAutosaveStatus] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/admin/data")
-      .then((r) => r.json())
-      .then((d) => {
-        if (d?.data?.hotels && Array.isArray(d.data.hotels)) {
-          setHotels(d.data.hotels.map((h: any) => ({ id: h.id, name: h.name, destination: h.destination })));
-        }
-      })
-      .catch(() => {});
-  }, []);
+    let active = true;
+    const timer = setTimeout(() => {
+      const q = hotelSearch.trim();
+      const url = q
+        ? `/api/reviews/hotels?q=${encodeURIComponent(q)}&limit=100`
+        : "/api/reviews/hotels?limit=100";
+      fetch(url)
+        .then((r) => r.json())
+        .then((d) => {
+          if (active && d?.success && Array.isArray(d.hotels)) {
+            setHotels(d.hotels.map((h: any) => ({ id: h.id, name: h.name, destination: h.destination })));
+          }
+        })
+        .catch(() => {});
+    }, 150);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [hotelSearch]);
 
   // Local autosave recovery
   useEffect(() => {

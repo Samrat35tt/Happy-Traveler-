@@ -27,7 +27,7 @@ export function ReviewExploreView({ onStartWriteReview }: ReviewExploreViewProps
           : "/api/reviews?scope=published";
         const [revRes, hotRes] = await Promise.all([
           fetch(url).then((r) => r.json()),
-          hotels.length === 0 ? fetch("/api/admin/data").then((r) => r.json()).catch(() => null) : Promise.resolve(null),
+          hotels.length === 0 ? fetch("/api/reviews/hotels?limit=100").then((r) => r.json()).catch(() => null) : Promise.resolve(null),
         ]);
         if (!active) return;
         if (revRes?.success && Array.isArray(revRes.reviews)) {
@@ -35,8 +35,8 @@ export function ReviewExploreView({ onStartWriteReview }: ReviewExploreViewProps
         } else {
           setError(revRes?.error || "Unable to load published reviews.");
         }
-        if (hotRes?.data?.hotels && Array.isArray(hotRes.data.hotels)) {
-          setHotels(hotRes.data.hotels.map((h: any) => ({ id: h.id, name: h.name, destination: h.destination })));
+        if (hotRes?.success && Array.isArray(hotRes.hotels)) {
+          setHotels(hotRes.hotels.map((h: any) => ({ id: h.id, name: h.name, destination: h.destination })));
         }
       } catch {
         if (active) setError("Network error loading reviews.");

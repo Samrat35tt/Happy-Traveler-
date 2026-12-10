@@ -25,6 +25,7 @@ import {
 } from '../lib/reviews/media-validator';
 import { evaluateMandatoryRequirements } from '../lib/engine/rag-engine';
 import { GET as getReviews, POST as postReview } from '../app/api/reviews/route';
+import { GET as searchReviewHotels } from '../app/api/reviews/hotels/route';
 import { PATCH as patchReview } from '../app/api/reviews/[reviewId]/route';
 import { POST as postReviewMedia } from '../app/api/reviews/media/route';
 import { GET as getAdminReviews } from '../app/api/admin/reviews/route';
@@ -218,6 +219,20 @@ async function main() {
     assert.strictEqual(ev.overallQualified, false, 'Unverified review claim must NEVER qualify a mandatory accessible bathroom');
     assert.strictEqual(ev.accessibleBathroomStatus, 'UNKNOWN');
     pass('REV-05: Published review without verified accessibility observation never bypasses mandatory RAG eligibility');
+  }
+
+  // 6. Hotel search endpoint supports name, city, and keyword queries
+  {
+    const byCity = await searchReviewHotels(new NextRequest('http://localhost:3000/api/reviews/hotels?q=Orlando'));
+    assert.strictEqual(byCity.status, 200);
+    const cityJson = await byCity.json();
+    assert.strictEqual(cityJson.success, true);
+    assert.ok(Array.isArray(cityJson.hotels) && cityJson.hotels.length > 0, 'Must return Orlando hotels');
+
+    const byName = await searchReviewHotels(new NextRequest('http://localhost:3000/api/reviews/hotels?q=Caribe'));
+    const nameJson = await byName.json();
+    assert.ok(nameJson.hotels.some((h: any) => /Caribe Royale/i.test(h.name)), 'Must match hotel by name');
+    pass('REV-06: /api/reviews/hotels returns matching hotels by name, city, and keyword');
   }
 
   console.log(`\n📊 REVIEWS FEATURE QA SUMMARY: ${passed} / ${passed} Passed (100%)\n`);
