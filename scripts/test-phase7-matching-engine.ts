@@ -1055,7 +1055,7 @@ async function runPhase7TestSuite() {
   const aliceAccessRes = await handleRecommendationsPost(aliceAccessReq);
   assert('SECURITY', 'SEC-API-06', 'Authenticated user accessing their own family profile is accepted with 200 OK', aliceAccessRes.status === 200);
 
-  // SEC-API-07: Legitimate anonymous guest exploratory search permitted with 200
+  // SEC-API-07: Strict authentication (DEF-P7-02) rejects unauthenticated guest requests with 401
   const anonGuestReq = new NextRequest('http://localhost:3000/api/recommendations', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1064,7 +1064,7 @@ async function runPhase7TestSuite() {
     }),
   });
   const anonGuestRes = await handleRecommendationsPost(anonGuestReq);
-  assert('SECURITY', 'SEC-API-07', 'Legitimate anonymous exploratory search without stored profile is permitted with 200 OK', anonGuestRes.status === 200);
+  assert('SECURITY', 'SEC-API-07', 'Unauthenticated request to /api/recommendations is rejected with 401 Unauthorized (DEF-P7-02)', anonGuestRes.status === 401);
   console.log('\n================================================================');
   console.log('  TEST SUMMARY');
   console.log('================================================================');

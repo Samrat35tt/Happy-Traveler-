@@ -23,6 +23,7 @@ import { ProfileView } from "@/components/ProfileView";
 import { EditProfileView } from "@/components/EditProfileView";
 import { MyTripsView } from "@/components/MyTripsView";
 import { SavedHotelsView } from "@/components/SavedHotelsView";
+import { ReviewsWorkspace } from "@/components/ReviewsWorkspace";
 import { ProductionToast } from "@/components/ProductionToast";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -60,6 +61,7 @@ import {
   SlidersHorizontal,
   Loader2,
   ShieldAlert,
+  Star,
 } from "lucide-react";
 
 export interface ChatMessage {
@@ -252,9 +254,9 @@ function trackClientEvent(eventName: string, properties: Record<string, any> = {
 export default function HappyTravelerApp() {
   const supabase = createClient();
 
-  // Navigation tabs: chats | profile | trips | saved | edit-profile
+  // Navigation tabs: chats | profile | trips | saved | reviews | edit-profile
   const [currentTab, setCurrentTab] = useState<
-    "chats" | "profile" | "trips" | "saved" | "edit-profile"
+    "chats" | "profile" | "trips" | "saved" | "reviews" | "edit-profile"
   >("chats");
 
   // History loading and error states
@@ -750,6 +752,7 @@ export default function HappyTravelerApp() {
     { id: "profile", label: "My Profile", icon: User },
     { id: "trips", label: "My Trips", icon: Calendar },
     { id: "saved", label: "Saved Hotels", icon: Bookmark },
+    { id: "reviews", label: "Reviews", icon: Star },
   ];
 
   const suggestionCards = [
@@ -1827,6 +1830,8 @@ export default function HappyTravelerApp() {
               }}
               onPlanNewTrip={handleNewChat}
             />
+          ) : currentTab === "reviews" ? (
+            <ReviewsWorkspace />
           ) : (
             <SavedHotelsView
               onViewDetails={(hotel) => setSelectedHotel(hotel)}
