@@ -108,8 +108,9 @@ export async function POST(req: NextRequest) {
 
     const researchSession = createResearchAdminSession(inputEmail);
     if (!researchSession) {
+      console.error('[SECURITY ERROR] ADMIN_SESSION_SECRET must be configured with at least 32 characters for admin session signing.');
       return NextResponse.json(
-        { success: false, error: 'Admin session signing is not configured. Set ADMIN_SESSION_SECRET (at least 32 characters).' },
+        { success: false, error: 'Administrative sign-in is temporarily unavailable due to a server configuration issue.' },
         { status: 503 }
       );
     }
